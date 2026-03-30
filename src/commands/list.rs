@@ -15,7 +15,10 @@ pub fn run() -> Result<(), ChangelogError> {
     }
 
     // Print table header
-    println!("{:<10} {:<8} {:<45} {:<15} ISSUE REF", "TYPE", "BUMP", "TITLE", "AUTHOR");
+    println!(
+        "{:<10} {:<8} {:<45} {:<15} ISSUE REF",
+        "TYPE", "BUMP", "TITLE", "AUTHOR"
+    );
     println!("{}", "-".repeat(90));
 
     for (_path, entry) in &entries {
@@ -32,11 +35,7 @@ pub fn run() -> Result<(), ChangelogError> {
         };
         println!(
             "{:<10} {:<8} {:<45} {:<15} {}",
-            entry.entry_type,
-            bump_str,
-            title,
-            entry.author,
-            issue
+            entry.entry_type, bump_str, title, entry.author, issue
         );
     }
 
