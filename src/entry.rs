@@ -52,7 +52,7 @@ impl EntryType {
             EntryType::Fix => 2,
             EntryType::Chore => 3,
             EntryType::Docs => 4,
-            EntryType::Custom(_) => 5,
+            EntryType::Custom(_) => 99,
         }
     }
 }
@@ -128,18 +128,15 @@ pub fn generate_filename(entry: &Entry) -> String {
     let timestamp = Local::now().format("%Y%m%d%H%M%S").to_string();
 
     let issue_part = entry.issue_ref.as_deref().map(|r| {
-        // Strip '#' and replace '/' with '-'
         r.trim_start_matches('#').replace('/', "-")
     });
 
-    // Build slug: lowercase, spaces→hyphens, alphanumeric+hyphens, max 40 chars
     let slug: String = entry
         .title
         .to_lowercase()
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '-' })
         .collect::<String>()
-        // Collapse multiple consecutive hyphens into one
         .split('-')
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
@@ -156,6 +153,58 @@ pub fn generate_filename(entry: &Entry) -> String {
     }
 }
 
+// --- Config-aware resolver functions ---
+
+/// Resolve the CHANGELOG section heading for an entry type.
+/// Priority: type_definitions[id].heading → built-in display_heading() → raw type string
+pub fn resolve_heading<'a>(
+    entry_type: &'a EntryType,
+    config: &'a crate::config::Config,
+) -> std::borrow::Cow<'a, str> {
+    let type_str = entry_type.to_string();
+    if let Some(def) = config.type_definitions.get(&type_str) {
+        if let Some(ref h) = def.heading {
+            return std::borrow::Cow::Borrowed(h.as_str());
+        }
+    }
+    std::borrow::Cow::Borrowed(entry_type.display_heading())
+}
+
+/// Resolve the default bump level for the gen prompt pre-selection.
+/// Priority: type_definitions[id].bump → built-in default_bump()
+pub fn resolve_default_bump(entry_type: &EntryType, config: &crate::config::Config) -> BumpLevel {
+    let type_str = entry_type.to_string();
+    if let Some(def) = config.type_definitions.get(&type_str) {
+        if let Some(ref b) = def.bump {
+            return b.clone();
+        }
+    }
+    entry_type.default_bump()
+}
+
+/// Resolve the sort order for CHANGELOG section ordering.
+/// Priority: type_definitions[id].order → built-in sort_order() → 99
+pub fn resolve_order(entry_type: &EntryType, config: &crate::config::Config) -> i32 {
+    let type_str = entry_type.to_string();
+    if let Some(def) = config.type_definitions.get(&type_str) {
+        if let Some(o) = def.order {
+            return o;
+        }
+    }
+    entry_type.sort_order() as i32
+}
+
+/// Resolve whether an entry type should be omitted from the CHANGELOG.
+/// Omitted types still count for bump resolution.
+pub fn resolve_omit(entry_type: &EntryType, config: &crate::config::Config) -> bool {
+    let type_str = entry_type.to_string();
+    config
+        .type_definitions
+        .get(&type_str)
+        .map(|d| d.is_omit())
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,12 +219,44 @@ mod tests {
             issue_ref: Some("#123".into()),
         };
         let filename = generate_filename(&entry);
-        // Should match <14 digits>-123-add-dark-mode-support.yml
         let re = regex::Regex::new(r"^\d{14}-123-add-dark-mode-support\.yml$").unwrap();
         assert!(
             re.is_match(&filename),
             "filename '{}' did not match pattern",
             filename
         );
+    }
+
+    #[test]
+    fn test_unknown_custom_type_falls_back_to_raw_name() {
+        let config = crate::config::Config::default();
+        let et = EntryType::Custom("refactor".into());
+        let heading = resolve_heading(&et, &config);
+        assert_eq!(heading, "refactor");
+    }
+
+    #[test]
+    fn test_resolve_default_bump_from_type_definitions() {
+        let mut config = crate::config::Config::default();
+        config.type_definitions.insert(
+            "perf".into(),
+            crate::config::TypeDef {
+                heading: None,
+                bump: Some(BumpLevel::Minor),
+                order: None,
+                omit: None,
+            },
+        );
+        let et = EntryType::Custom("perf".into());
+        assert_eq!(resolve_default_bump(&et, &config), BumpLevel::Minor);
+    }
+
+    #[test]
+    fn test_config_without_type_definitions_is_backward_compatible() {
+        let config = crate::config::Config::default();
+        assert!(config.type_definitions.is_empty());
+        assert_eq!(resolve_heading(&EntryType::Feat, &config), "Features");
+        assert_eq!(resolve_default_bump(&EntryType::Feat, &config), BumpLevel::Minor);
+        assert!(!resolve_omit(&EntryType::Chore, &config));
     }
 }

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::config::load_config;
-use crate::entry::load_entries;
+use crate::entry::{load_entries, resolve_heading, resolve_omit};
 use crate::error::ChangelogError;
 
 pub fn run() -> Result<(), ChangelogError> {
@@ -16,10 +16,10 @@ pub fn run() -> Result<(), ChangelogError> {
 
     // Print table header
     println!(
-        "{:<10} {:<8} {:<45} {:<15} ISSUE REF",
-        "TYPE", "BUMP", "TITLE", "AUTHOR"
+        "{:<10} {:<8} {:<30} {:<45} {:<15} ISSUE REF",
+        "TYPE", "BUMP", "HEADING", "TITLE", "AUTHOR"
     );
-    println!("{}", "-".repeat(90));
+    println!("{}", "-".repeat(115));
 
     for (_path, entry) in &entries {
         let bump_str = match entry.bump {
@@ -33,9 +33,15 @@ pub fn run() -> Result<(), ChangelogError> {
         } else {
             entry.title.clone()
         };
+        let heading = resolve_heading(&entry.entry_type, &config);
+        let heading_cell = if resolve_omit(&entry.entry_type, &config) {
+            format!("{} [omit]", heading)
+        } else {
+            heading.into_owned()
+        };
         println!(
-            "{:<10} {:<8} {:<45} {:<15} {}",
-            entry.entry_type, bump_str, title, entry.author, issue
+            "{:<10} {:<8} {:<30} {:<45} {:<15} {}",
+            entry.entry_type, bump_str, heading_cell, title, entry.author, issue
         );
     }
 

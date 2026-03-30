@@ -3,7 +3,7 @@ use std::path::Path;
 use dialoguer::{Input, Select};
 
 use crate::config::load_config;
-use crate::entry::{save_entry, BumpLevel, Entry, EntryType};
+use crate::entry::{resolve_default_bump, resolve_omit, save_entry, BumpLevel, Entry, EntryType};
 use crate::error::ChangelogError;
 use crate::git;
 
@@ -22,7 +22,6 @@ pub fn run(args: GenArgs) -> Result<(), ChangelogError> {
     let issue_ref = if let Some(issue) = args.issue {
         Some(issue)
     } else {
-        // Try to detect from branch
         git::current_branch()
             .ok()
             .and_then(|branch| git::detect_issue_ref(&branch))
@@ -35,7 +34,6 @@ pub fn run(args: GenArgs) -> Result<(), ChangelogError> {
         a
     } else {
         git::git_author().unwrap_or_else(|_| {
-            // Prompt if we can't detect
             Input::new()
                 .with_prompt("Author")
                 .interact_text()
@@ -53,25 +51,35 @@ pub fn run(args: GenArgs) -> Result<(), ChangelogError> {
             .map_err(|e| ChangelogError::Io(std::io::Error::other(e.to_string())))?
     };
 
-    // Prompt for missing type
+    // Prompt for missing type — derived from type_definitions keys or built-in fallback
     let entry_type = if let Some(t) = args.entry_type {
         t
     } else {
-        let type_options: Vec<String> = config.types.clone();
+        let type_options = config.prompt_types();
         let selection = Select::new()
             .with_prompt("Type")
             .items(&type_options)
             .default(0)
             .interact()
             .map_err(|e| ChangelogError::Io(std::io::Error::other(e.to_string())))?;
-        type_options[selection].parse::<EntryType>().unwrap()
+        let selected = type_options[selection].parse::<EntryType>().unwrap();
+
+        // Warn if the selected type is omitted from CHANGELOG
+        if resolve_omit(&selected, &config) {
+            eprintln!(
+                "Note: entries of type '{}' are omitted from the CHANGELOG but still affect version bumping.",
+                type_options[selection]
+            );
+        }
+
+        selected
     };
 
-    // Determine bump (use arg, or smart default from type)
+    // Determine bump — use arg, or smart default from type_definitions / built-in
     let bump = if let Some(b) = args.bump {
         b
     } else {
-        let default_bump = entry_type.default_bump();
+        let default_bump = resolve_default_bump(&entry_type, &config);
         let bump_options = ["patch", "minor", "major"];
         let default_idx = match default_bump {
             BumpLevel::Patch => 0,

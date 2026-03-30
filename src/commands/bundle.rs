@@ -53,12 +53,12 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
 
     let output_text = match args.format {
         OutputFormat::Markdown => {
-            let groups = group_entries(&entry_list);
+            let groups = group_entries(&entry_list, &config);
             let refs: Vec<_> = groups
                 .iter()
                 .map(|(t, e)| (t.clone(), e.to_vec()))
                 .collect();
-            render_markdown(&version, &date, &refs)
+            render_markdown(&version, &date, &refs, &config)
         }
         OutputFormat::Json => {
             let bundle_entries: Vec<BundleEntry> = entry_list
