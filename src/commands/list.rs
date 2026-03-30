@@ -15,10 +15,7 @@ pub fn run() -> Result<(), ChangelogError> {
     }
 
     // Print table header
-    println!(
-        "{:<10} {:<8} {:<45} {:<15} {}",
-        "TYPE", "BUMP", "TITLE", "AUTHOR", "ISSUE REF"
-    );
+    println!("{:<10} {:<8} {:<45} {:<15} ISSUE REF", "TYPE", "BUMP", "TITLE", "AUTHOR");
     println!("{}", "-".repeat(90));
 
     for (_path, entry) in &entries {

@@ -52,7 +52,6 @@ impl Version {
             },
         }
     }
-
 }
 
 impl std::fmt::Display for Version {
