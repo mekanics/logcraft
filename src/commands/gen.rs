@@ -88,7 +88,7 @@ pub fn run(args: GenArgs) -> Result<(), ChangelogError> {
         };
         let selection = Select::new()
             .with_prompt("Bump level")
-            .items(&bump_options)
+            .items(bump_options)
             .default(default_idx)
             .interact()
             .map_err(|e| ChangelogError::Io(std::io::Error::other(e.to_string())))?;
