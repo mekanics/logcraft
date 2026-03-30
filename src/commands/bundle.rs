@@ -107,7 +107,10 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         for path in &paths {
             std::fs::remove_file(path)?;
         }
-        println!("Deleted {} entry file(s) from {}/", count, config.unreleased_dir);
+        println!(
+            "Deleted {} entry file(s) from {}/",
+            count, config.unreleased_dir
+        );
     } else {
         println!("Kept {} entry file(s) (--keep flag set)", paths.len());
     }
@@ -141,10 +144,9 @@ mod tests {
     fn make_entry_yaml(title: &str) -> String {
         format!(
             r#"title: "{title}"
-entry_type: feat
+type: feat
 bump: minor
 author: test
-issue_ref: null
 "#,
             title = title
         )
@@ -165,8 +167,16 @@ issue_ref: null
         std::fs::write(changelogs.join(".changelog.yml"), config_yaml).unwrap();
 
         // Write two entry files
-        std::fs::write(changelogs.join("entry-a.yml"), make_entry_yaml("Add feature A")).unwrap();
-        std::fs::write(changelogs.join("entry-b.yml"), make_entry_yaml("Add feature B")).unwrap();
+        std::fs::write(
+            changelogs.join("entry-a.yml"),
+            make_entry_yaml("Add feature A"),
+        )
+        .unwrap();
+        std::fs::write(
+            changelogs.join("entry-b.yml"),
+            make_entry_yaml("Add feature B"),
+        )
+        .unwrap();
 
         (dir, changelogs)
     }
@@ -193,9 +203,18 @@ issue_ref: null
         )
         .unwrap();
 
-        assert!(!changelogs.join("entry-a.yml").exists(), "entry-a.yml should be deleted");
-        assert!(!changelogs.join("entry-b.yml").exists(), "entry-b.yml should be deleted");
-        assert!(dir.path().join("CHANGELOG.md").exists(), "CHANGELOG.md should be created");
+        assert!(
+            !changelogs.join("entry-a.yml").exists(),
+            "entry-a.yml should be deleted"
+        );
+        assert!(
+            !changelogs.join("entry-b.yml").exists(),
+            "entry-b.yml should be deleted"
+        );
+        assert!(
+            dir.path().join("CHANGELOG.md").exists(),
+            "CHANGELOG.md should be created"
+        );
     }
 
     #[test]
@@ -212,9 +231,18 @@ issue_ref: null
         )
         .unwrap();
 
-        assert!(changelogs.join("entry-a.yml").exists(), "entry-a.yml should still exist");
-        assert!(changelogs.join("entry-b.yml").exists(), "entry-b.yml should still exist");
-        assert!(dir.path().join("CHANGELOG.md").exists(), "CHANGELOG.md should be created");
+        assert!(
+            changelogs.join("entry-a.yml").exists(),
+            "entry-a.yml should still exist"
+        );
+        assert!(
+            changelogs.join("entry-b.yml").exists(),
+            "entry-b.yml should still exist"
+        );
+        assert!(
+            dir.path().join("CHANGELOG.md").exists(),
+            "CHANGELOG.md should be created"
+        );
     }
 
     #[test]
@@ -232,8 +260,14 @@ issue_ref: null
         .unwrap();
 
         // Files must NOT be deleted in dry-run
-        assert!(changelogs.join("entry-a.yml").exists(), "entry-a.yml should not be deleted in dry-run");
-        assert!(changelogs.join("entry-b.yml").exists(), "entry-b.yml should not be deleted in dry-run");
+        assert!(
+            changelogs.join("entry-a.yml").exists(),
+            "entry-a.yml should not be deleted in dry-run"
+        );
+        assert!(
+            changelogs.join("entry-b.yml").exists(),
+            "entry-b.yml should not be deleted in dry-run"
+        );
         // CHANGELOG.md must NOT be written in dry-run
         assert!(!dir.path().join("CHANGELOG.md").exists(), "CHANGELOG.md should not be created in dry-run");
     }

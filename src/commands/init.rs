@@ -42,14 +42,20 @@ mod tests {
     fn test_init_creates_changelogs_dir() {
         run_in_dir(|dir| {
             run().unwrap();
-            assert!(dir.join(".changelogs").exists(), ".changelogs dir should exist");
+            assert!(
+                dir.join(".changelogs").exists(),
+                ".changelogs dir should exist"
+            );
             assert!(
                 dir.join(".changelogs/.changelog.yml").exists(),
                 ".changelogs/.changelog.yml should exist"
             );
             // Verify it contains valid YAML with correct unreleased_dir
             let content = std::fs::read_to_string(dir.join(".changelogs/.changelog.yml")).unwrap();
-            assert!(content.contains(".changelogs"), "config should reference .changelogs");
+            assert!(
+                content.contains(".changelogs"),
+                "config should reference .changelogs"
+            );
         });
     }
 
