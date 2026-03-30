@@ -127,9 +127,10 @@ pub fn save_entry(dir: &Path, entry: &Entry) -> Result<PathBuf, ChangelogError> 
 pub fn generate_filename(entry: &Entry) -> String {
     let timestamp = Local::now().format("%Y%m%d%H%M%S").to_string();
 
-    let issue_part = entry.issue_ref.as_deref().map(|r| {
-        r.trim_start_matches('#').replace('/', "-")
-    });
+    let issue_part = entry
+        .issue_ref
+        .as_deref()
+        .map(|r| r.trim_start_matches('#').replace('/', "-"));
 
     let slug: String = entry
         .title
@@ -256,7 +257,10 @@ mod tests {
         let config = crate::config::Config::default();
         assert!(config.type_definitions.is_empty());
         assert_eq!(resolve_heading(&EntryType::Feat, &config), "Features");
-        assert_eq!(resolve_default_bump(&EntryType::Feat, &config), BumpLevel::Minor);
+        assert_eq!(
+            resolve_default_bump(&EntryType::Feat, &config),
+            BumpLevel::Minor
+        );
         assert!(!resolve_omit(&EntryType::Chore, &config));
     }
 }
