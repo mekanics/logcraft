@@ -369,6 +369,7 @@ dependencies = [
  "chrono",
  "clap",
  "dialoguer",
+ "indexmap",
  "regex",
  "serde",
  "serde_json",

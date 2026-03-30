@@ -69,9 +69,9 @@ enum Commands {
         #[arg(long)]
         dry_run: bool,
 
-        /// Write CHANGELOG.md but don't move entry files
+        /// Keep entry files after bundling (don't delete them)
         #[arg(long)]
-        no_move: bool,
+        keep: bool,
 
         /// Output format (markdown or json)
         #[arg(long, default_value = "markdown")]
@@ -123,7 +123,7 @@ fn main() {
         Commands::Bundle {
             version,
             dry_run,
-            no_move,
+            keep,
             format,
         } => {
             let fmt = match format.to_lowercase().as_str() {
@@ -133,7 +133,7 @@ fn main() {
             commands::bundle::run(BundleArgs {
                 version,
                 dry_run,
-                no_move,
+                keep,
                 format: fmt,
             })
         }

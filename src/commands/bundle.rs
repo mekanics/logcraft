@@ -16,7 +16,7 @@ pub enum OutputFormat {
 pub struct BundleArgs {
     pub version: Option<String>,
     pub dry_run: bool,
-    pub no_move: bool,
+    pub keep: bool,
     pub format: OutputFormat,
 }
 
@@ -80,8 +80,15 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         }
     };
 
+    // Dry-run: show what would happen without making changes
     if args.dry_run {
         println!("{}", output_text);
+        if !args.keep {
+            println!("\n[dry-run] Would delete {} entry file(s):", paths.len());
+            for path in &paths {
+                println!("  {}", path.display());
+            }
+        }
         println!("\n[dry-run] No files were changed.");
         return Ok(());
     }
@@ -94,21 +101,15 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         println!("{}", output_text);
     }
 
-    // Move entry files to released/<version>/
-    if !args.no_move {
-        let released_dir = Path::new(&config.released_dir).join(&version);
-        std::fs::create_dir_all(&released_dir)?;
+    // Delete or keep entry files
+    if !args.keep {
+        let count = paths.len();
         for path in &paths {
-            if let Some(filename) = path.file_name() {
-                let dest = released_dir.join(filename);
-                std::fs::rename(path, &dest)?;
-            }
+            std::fs::remove_file(path)?;
         }
-        println!(
-            "Moved {} entry file(s) to {}/",
-            paths.len(),
-            released_dir.display()
-        );
+        println!("Deleted {} entry file(s) from {}/", count, config.unreleased_dir);
+    } else {
+        println!("Kept {} entry file(s) (--keep flag set)", paths.len());
     }
 
     Ok(())
@@ -129,4 +130,111 @@ fn prepend_to_changelog(path: &str, content: &str) -> Result<(), ChangelogError>
 
     std::fs::write(path, new_content)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use tempfile::TempDir;
+
+    fn make_entry_yaml(title: &str) -> String {
+        format!(
+            r#"title: "{title}"
+entry_type: feat
+bump: minor
+author: test
+issue_ref: null
+"#,
+            title = title
+        )
+    }
+
+    fn setup_bundle_dir() -> (TempDir, std::path::PathBuf) {
+        let dir = TempDir::new().unwrap();
+        let changelogs = dir.path().join(".changelogs");
+        std::fs::create_dir_all(&changelogs).unwrap();
+
+        // Write a config
+        let config = Config {
+            current_version: Some("1.0.0".into()),
+            unreleased_dir: ".changelogs".into(),
+            ..Config::default()
+        };
+        let config_yaml = serde_yaml::to_string(&config).unwrap();
+        std::fs::write(changelogs.join(".changelog.yml"), config_yaml).unwrap();
+
+        // Write two entry files
+        std::fs::write(changelogs.join("entry-a.yml"), make_entry_yaml("Add feature A")).unwrap();
+        std::fs::write(changelogs.join("entry-b.yml"), make_entry_yaml("Add feature B")).unwrap();
+
+        (dir, changelogs)
+    }
+
+    fn run_bundle_in(dir: &std::path::Path, args: BundleArgs) -> Result<(), ChangelogError> {
+        let prev = std::env::current_dir().unwrap();
+        std::env::set_current_dir(dir).unwrap();
+        let result = run(args);
+        std::env::set_current_dir(prev).unwrap();
+        result
+    }
+
+    #[test]
+    fn test_bundle_deletes_entry_files() {
+        let (dir, changelogs) = setup_bundle_dir();
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: false,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+
+        assert!(!changelogs.join("entry-a.yml").exists(), "entry-a.yml should be deleted");
+        assert!(!changelogs.join("entry-b.yml").exists(), "entry-b.yml should be deleted");
+        assert!(dir.path().join("CHANGELOG.md").exists(), "CHANGELOG.md should be created");
+    }
+
+    #[test]
+    fn test_bundle_keep_flag_preserves_entry_files() {
+        let (dir, changelogs) = setup_bundle_dir();
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+
+        assert!(changelogs.join("entry-a.yml").exists(), "entry-a.yml should still exist");
+        assert!(changelogs.join("entry-b.yml").exists(), "entry-b.yml should still exist");
+        assert!(dir.path().join("CHANGELOG.md").exists(), "CHANGELOG.md should be created");
+    }
+
+    #[test]
+    fn test_bundle_dry_run_lists_deletions() {
+        let (dir, changelogs) = setup_bundle_dir();
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: true,
+                keep: false,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+
+        // Files must NOT be deleted in dry-run
+        assert!(changelogs.join("entry-a.yml").exists(), "entry-a.yml should not be deleted in dry-run");
+        assert!(changelogs.join("entry-b.yml").exists(), "entry-b.yml should not be deleted in dry-run");
+        // CHANGELOG.md must NOT be written in dry-run
+        assert!(!dir.path().join("CHANGELOG.md").exists(), "CHANGELOG.md should not be created in dry-run");
+    }
 }

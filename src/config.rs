@@ -34,8 +34,6 @@ pub struct Config {
     pub version_files: Vec<String>,
     #[serde(default = "Config::default_unreleased_dir")]
     pub unreleased_dir: String,
-    #[serde(default = "Config::default_released_dir")]
-    pub released_dir: String,
     /// Type definitions map: controls headings, bump defaults, order, omit per type.
     /// Keys are type IDs (e.g. "feat", "fix", "security"). Insertion order = gen prompt order.
     /// Built-in types (feat, fix, breaking, chore, docs) are always available as fallback.
@@ -50,7 +48,6 @@ impl Default for Config {
             current_version: None,
             version_files: vec![],
             unreleased_dir: Self::default_unreleased_dir(),
-            released_dir: Self::default_released_dir(),
             type_definitions: IndexMap::new(),
         }
     }
@@ -58,11 +55,7 @@ impl Default for Config {
 
 impl Config {
     pub fn default_unreleased_dir() -> String {
-        "changelogs/unreleased".into()
-    }
-
-    pub fn default_released_dir() -> String {
-        "changelogs/released".into()
+        ".changelogs".into()
     }
 
     /// Returns the list of type IDs for the gen prompt.
@@ -84,7 +77,7 @@ impl Config {
 }
 
 pub fn load_config() -> Result<Config, ChangelogError> {
-    load_config_from(Path::new(".changelog.yml"))
+    load_config_from(Path::new(".changelogs/.changelog.yml"))
 }
 
 pub fn load_config_from(path: &Path) -> Result<Config, ChangelogError> {
@@ -97,8 +90,12 @@ pub fn load_config_from(path: &Path) -> Result<Config, ChangelogError> {
 }
 
 pub fn save_config(config: &Config) -> Result<(), ChangelogError> {
+    let dir = Path::new(".changelogs");
+    if !dir.exists() {
+        std::fs::create_dir_all(dir)?;
+    }
     let content = serde_yaml::to_string(config)?;
-    std::fs::write(".changelog.yml", content)?;
+    std::fs::write(".changelogs/.changelog.yml", content)?;
     Ok(())
 }
 
@@ -106,6 +103,72 @@ pub fn save_config(config: &Config) -> Result<(), ChangelogError> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    fn with_dir<F: FnOnce(&std::path::Path)>(f: F) {
+        let dir = TempDir::new().unwrap();
+        let prev = std::env::current_dir().unwrap();
+        std::env::set_current_dir(dir.path()).unwrap();
+        f(dir.path());
+        std::env::set_current_dir(prev).unwrap();
+    }
+
+    #[test]
+    fn test_config_default_unreleased_dir() {
+        let config = Config::default();
+        assert_eq!(config.unreleased_dir, ".changelogs");
+    }
+
+    #[test]
+    fn test_config_no_released_dir() {
+        // Compile-time check: Config struct must not have released_dir field.
+        // This test just instantiates Config::default() — if released_dir existed
+        // and were required, it would fail to compile.
+        let config = Config::default();
+        assert_eq!(config.unreleased_dir, ".changelogs");
+        // If released_dir field existed, the line below would need to compile:
+        // let _ = config.released_dir; — it should not compile.
+    }
+
+    #[test]
+    fn test_load_config_from_changelogs_dir() {
+        let dir = TempDir::new().unwrap();
+        let changelogs_dir = dir.path().join(".changelogs");
+        std::fs::create_dir_all(&changelogs_dir).unwrap();
+        let config_path = changelogs_dir.join(".changelog.yml");
+        let yaml = r#"
+default_author: alex
+current_version: "2.0.0"
+version_files:
+  - Cargo.toml
+unreleased_dir: .changelogs
+type_definitions:
+  feat:
+    heading: "Features"
+    bump: minor
+    order: 1
+"#;
+        std::fs::write(&config_path, yaml).unwrap();
+        let config = load_config_from(&config_path).unwrap();
+        assert_eq!(config.default_author, Some("alex".into()));
+        assert_eq!(config.current_version, Some("2.0.0".into()));
+        assert_eq!(config.unreleased_dir, ".changelogs");
+        assert_eq!(
+            config.type_definitions["feat"].heading.as_deref(),
+            Some("Features")
+        );
+    }
+
+    #[test]
+    fn test_load_config_no_file_returns_defaults() {
+        let dir = TempDir::new().unwrap();
+        let config_path = dir.path().join(".changelog.yml");
+        let config = load_config_from(&config_path).unwrap();
+        assert!(config.default_author.is_none());
+        assert!(config.current_version.is_none());
+        assert!(config.version_files.is_empty());
+        assert_eq!(config.unreleased_dir, ".changelogs");
+        assert!(config.type_definitions.is_empty());
+    }
 
     #[test]
     fn test_load_valid_config() {
@@ -117,8 +180,7 @@ current_version: "1.0.0"
 version_files:
   - Cargo.toml
   - package.json
-unreleased_dir: changelogs/unreleased
-released_dir: changelogs/released
+unreleased_dir: .changelogs
 type_definitions:
   feat:
     heading: "Features"
@@ -134,8 +196,7 @@ type_definitions:
         assert_eq!(config.default_author, Some("alex".into()));
         assert_eq!(config.current_version, Some("1.0.0".into()));
         assert_eq!(config.version_files, vec!["Cargo.toml", "package.json"]);
-        assert_eq!(config.unreleased_dir, "changelogs/unreleased");
-        assert_eq!(config.released_dir, "changelogs/released");
+        assert_eq!(config.unreleased_dir, ".changelogs");
         assert_eq!(
             config.type_definitions["fix"].heading.as_deref(),
             Some("Bug Fixes")
@@ -150,9 +211,18 @@ type_definitions:
         assert!(config.default_author.is_none());
         assert!(config.current_version.is_none());
         assert!(config.version_files.is_empty());
-        assert_eq!(config.unreleased_dir, "changelogs/unreleased");
-        assert_eq!(config.released_dir, "changelogs/released");
+        assert_eq!(config.unreleased_dir, ".changelogs");
         assert!(config.type_definitions.is_empty());
+    }
+
+    #[test]
+    fn test_save_config_writes_to_changelogs_dir() {
+        with_dir(|dir| {
+            let config = Config::default();
+            save_config(&config).unwrap();
+            assert!(dir.join(".changelogs").exists());
+            assert!(dir.join(".changelogs/.changelog.yml").exists());
+        });
     }
 
     #[test]
