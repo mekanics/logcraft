@@ -28,6 +28,7 @@ pub fn run() -> Result<(), ChangelogError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
     use tempfile::TempDir;
 
     fn run_in_dir<F: FnOnce(&std::path::Path)>(f: F) {
@@ -39,6 +40,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_init_creates_changelogs_dir() {
         run_in_dir(|dir| {
             run().unwrap();
@@ -60,6 +62,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_init_idempotent() {
         run_in_dir(|dir| {
             run().unwrap();

@@ -139,6 +139,7 @@ fn prepend_to_changelog(path: &str, content: &str) -> Result<(), ChangelogError>
 mod tests {
     use super::*;
     use crate::config::Config;
+    use serial_test::serial;
     use tempfile::TempDir;
 
     fn make_entry_yaml(title: &str) -> String {
@@ -190,6 +191,7 @@ author: test
     }
 
     #[test]
+    #[serial]
     fn test_bundle_deletes_entry_files() {
         let (dir, changelogs) = setup_bundle_dir();
         run_bundle_in(
@@ -218,6 +220,7 @@ author: test
     }
 
     #[test]
+    #[serial]
     fn test_bundle_keep_flag_preserves_entry_files() {
         let (dir, changelogs) = setup_bundle_dir();
         run_bundle_in(
@@ -246,6 +249,7 @@ author: test
     }
 
     #[test]
+    #[serial]
     fn test_bundle_dry_run_lists_deletions() {
         let (dir, changelogs) = setup_bundle_dir();
         run_bundle_in(
@@ -269,6 +273,9 @@ author: test
             "entry-b.yml should not be deleted in dry-run"
         );
         // CHANGELOG.md must NOT be written in dry-run
-        assert!(!dir.path().join("CHANGELOG.md").exists(), "CHANGELOG.md should not be created in dry-run");
+        assert!(
+            !dir.path().join("CHANGELOG.md").exists(),
+            "CHANGELOG.md should not be created in dry-run"
+        );
     }
 }

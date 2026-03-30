@@ -103,13 +103,14 @@ pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError>
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        // Skip hidden files (dot-prefixed) that may live alongside entries in .changelogs/
-        let is_hidden = path
+        // Skip hidden files and the config file that live alongside entries in .changelogs/
+        let filename = path
             .file_name()
             .and_then(|n| n.to_str())
-            .map(|n| n.starts_with('.'))
-            .unwrap_or(false);
-        if !is_hidden && path.extension().and_then(|e| e.to_str()) == Some("yml") {
+            .unwrap_or("");
+        let is_hidden = filename.starts_with('.');
+        let is_config = filename == "config.yml";
+        if !is_hidden && !is_config && path.extension().and_then(|e| e.to_str()) == Some("yml") {
             let content = std::fs::read_to_string(&path)?;
             match serde_yaml::from_str::<Entry>(&content) {
                 Ok(e) => entries.push((path, e)),

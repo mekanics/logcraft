@@ -102,6 +102,7 @@ pub fn save_config(config: &Config) -> Result<(), ChangelogError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
     use tempfile::TempDir;
 
     fn with_dir<F: FnOnce(&std::path::Path)>(f: F) {
@@ -216,6 +217,7 @@ type_definitions:
     }
 
     #[test]
+    #[serial]
     fn test_save_config_writes_to_changelogs_dir() {
         with_dir(|dir| {
             let config = Config::default();
