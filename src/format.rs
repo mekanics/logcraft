@@ -96,7 +96,8 @@ mod tests {
             Some("#123"),
             "alex",
         );
-        let groups = group_entries(&[entry]);
+        let entries = [entry];
+        let groups = group_entries(&entries);
         let refs: Vec<(EntryType, Vec<&Entry>)> = groups
             .iter()
             .map(|(t, e)| (t.clone(), e.iter().copied().collect()))
@@ -112,7 +113,8 @@ mod tests {
         let feat = make_entry("New feature", EntryType::Feat, None, "alice");
         let fix = make_entry("Bug fix", EntryType::Fix, None, "bob");
         // Pass fix before feat to confirm sorting works
-        let groups = group_entries(&[fix, feat]);
+        let entries = [fix, feat];
+        let groups = group_entries(&entries);
         let refs: Vec<(EntryType, Vec<&Entry>)> = groups
             .iter()
             .map(|(t, e)| (t.clone(), e.iter().copied().collect()))

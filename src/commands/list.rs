@@ -35,7 +35,7 @@ pub fn run() -> Result<(), ChangelogError> {
         };
         println!(
             "{:<10} {:<8} {:<45} {:<15} {}",
-            entry.entry_type.to_string(),
+            entry.entry_type,
             bump_str,
             title,
             entry.author,

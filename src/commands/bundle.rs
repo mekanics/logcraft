@@ -56,7 +56,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
             let groups = group_entries(&entry_list);
             let refs: Vec<_> = groups
                 .iter()
-                .map(|(t, e)| (t.clone(), e.iter().copied().collect::<Vec<_>>()))
+                .map(|(t, e)| (t.clone(), e.to_vec()))
                 .collect();
             render_markdown(&version, &date, &refs)
         }

@@ -50,12 +50,7 @@ pub fn run(args: GenArgs) -> Result<(), ChangelogError> {
         Input::new()
             .with_prompt("Title")
             .interact_text()
-            .map_err(|e| {
-                ChangelogError::Io(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    e.to_string(),
-                ))
-            })?
+            .map_err(|e| ChangelogError::Io(std::io::Error::other(e.to_string())))?
     };
 
     // Prompt for missing type
@@ -68,12 +63,7 @@ pub fn run(args: GenArgs) -> Result<(), ChangelogError> {
             .items(&type_options)
             .default(0)
             .interact()
-            .map_err(|e| {
-                ChangelogError::Io(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    e.to_string(),
-                ))
-            })?;
+            .map_err(|e| ChangelogError::Io(std::io::Error::other(e.to_string())))?;
         type_options[selection].parse::<EntryType>().unwrap()
     };
 
@@ -93,12 +83,7 @@ pub fn run(args: GenArgs) -> Result<(), ChangelogError> {
             .items(&bump_options)
             .default(default_idx)
             .interact()
-            .map_err(|e| {
-                ChangelogError::Io(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    e.to_string(),
-                ))
-            })?;
+            .map_err(|e| ChangelogError::Io(std::io::Error::other(e.to_string())))?;
         match selection {
             0 => BumpLevel::Patch,
             1 => BumpLevel::Minor,
