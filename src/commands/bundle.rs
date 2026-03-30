@@ -42,7 +42,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
             .or_else(|| config.current_version.clone())
             .ok_or_else(|| {
                 ChangelogError::InvalidVersion(
-                    "No current version found. Use `changelog bundle <VERSION>` or set current_version in .changelog.yml.".into(),
+                    "No current version found. Use `changelog bundle <VERSION>` or set current_version in .changelogs/config.yml.".into(),
                 )
             })?;
         let ver = Version::parse(&current_version)?;
@@ -164,7 +164,7 @@ author: test
             ..Config::default()
         };
         let config_yaml = serde_yaml::to_string(&config).unwrap();
-        std::fs::write(changelogs.join(".changelog.yml"), config_yaml).unwrap();
+        std::fs::write(changelogs.join("config.yml"), config_yaml).unwrap();
 
         // Write two entry files
         std::fs::write(

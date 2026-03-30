@@ -77,7 +77,7 @@ impl Config {
 }
 
 pub fn load_config() -> Result<Config, ChangelogError> {
-    load_config_from(Path::new(".changelogs/.changelog.yml"))
+    load_config_from(Path::new(".changelogs/config.yml"))
 }
 
 pub fn load_config_from(path: &Path) -> Result<Config, ChangelogError> {
@@ -95,7 +95,7 @@ pub fn save_config(config: &Config) -> Result<(), ChangelogError> {
         std::fs::create_dir_all(dir)?;
     }
     let content = serde_yaml::to_string(config)?;
-    std::fs::write(".changelogs/.changelog.yml", content)?;
+    std::fs::write(".changelogs/config.yml", content)?;
     Ok(())
 }
 
@@ -134,7 +134,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let changelogs_dir = dir.path().join(".changelogs");
         std::fs::create_dir_all(&changelogs_dir).unwrap();
-        let config_path = changelogs_dir.join(".changelog.yml");
+        let config_path = changelogs_dir.join("config.yml");
         let yaml = r#"
 default_author: alex
 current_version: "2.0.0"
@@ -161,7 +161,7 @@ type_definitions:
     #[test]
     fn test_load_config_no_file_returns_defaults() {
         let dir = TempDir::new().unwrap();
-        let config_path = dir.path().join(".changelog.yml");
+        let config_path = dir.path().join("config.yml");
         let config = load_config_from(&config_path).unwrap();
         assert!(config.default_author.is_none());
         assert!(config.current_version.is_none());
@@ -173,7 +173,7 @@ type_definitions:
     #[test]
     fn test_load_valid_config() {
         let dir = TempDir::new().unwrap();
-        let config_path = dir.path().join(".changelog.yml");
+        let config_path = dir.path().join("config.yml");
         let yaml = r#"
 default_author: alex
 current_version: "1.0.0"
@@ -206,7 +206,7 @@ type_definitions:
     #[test]
     fn test_load_missing_config_returns_defaults() {
         let dir = TempDir::new().unwrap();
-        let config_path = dir.path().join(".changelog.yml");
+        let config_path = dir.path().join("config.yml");
         let config = load_config_from(&config_path).unwrap();
         assert!(config.default_author.is_none());
         assert!(config.current_version.is_none());
@@ -221,7 +221,7 @@ type_definitions:
             let config = Config::default();
             save_config(&config).unwrap();
             assert!(dir.join(".changelogs").exists());
-            assert!(dir.join(".changelogs/.changelog.yml").exists());
+            assert!(dir.join(".changelogs/config.yml").exists());
         });
     }
 

@@ -2,7 +2,7 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ChangelogError {
-    #[error("No .changelog.yml found. Run `logcraft init` first.")]
+    #[error("No .changelogs/config.yml found. Run `logcraft init` first.")]
     #[allow(dead_code)]
     ConfigNotFound,
 

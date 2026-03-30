@@ -64,14 +64,14 @@ Bundled entry files are moved to `changelogs/released/<version>/` — kept for h
 
 | Command | Description |
 |---|---|
-| `logcraft init` | Initialize `.changelog.yml` + directory structure |
+| `logcraft init` | Initialize `.changelogs/config.yml` + directory structure |
 | `logcraft gen` | Create a new changelog entry (interactive or flags) |
 | `logcraft list` | Show all unreleased entries |
 | `logcraft status` | Summary of unreleased entries + next version preview |
 | `logcraft version` | Print next version string (CI-safe, no decorations) |
 | `logcraft bundle [VERSION]` | Assemble entries into `CHANGELOG.md` |
 
-## Configuration (`.changelog.yml`)
+## Configuration (`.changelogs/config.yml`)
 
 ```yaml
 default_author: alex

@@ -16,7 +16,7 @@ pub fn run() -> Result<(), ChangelogError> {
     // Find current version: version_files → config.current_version
     let current_version = detect_version_from_files(&config.version_files)
         .or_else(|| config.current_version.clone())
-        .ok_or_else(|| ChangelogError::InvalidVersion("No current version found. Set current_version in .changelog.yml or add version_files.".into()))?;
+        .ok_or_else(|| ChangelogError::InvalidVersion("No current version found. Set current_version in .changelogs/config.yml or add version_files.".into()))?;
 
     let ver = Version::parse(&current_version)?;
     let next = ver.bump(&bump);

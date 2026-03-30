@@ -103,7 +103,7 @@ pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError>
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        // Skip hidden files (e.g. .changelog.yml config living alongside entries)
+        // Skip hidden files (dot-prefixed) that may live alongside entries in .changelogs/
         let is_hidden = path
             .file_name()
             .and_then(|n| n.to_str())

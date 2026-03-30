@@ -4,7 +4,7 @@ use crate::config::{save_config, Config};
 use crate::error::ChangelogError;
 
 pub fn run() -> Result<(), ChangelogError> {
-    let config_path = Path::new(".changelogs/.changelog.yml");
+    let config_path = Path::new(".changelogs/config.yml");
 
     // Create .changelogs/ directory first
     let dir = Path::new(".changelogs");
@@ -15,11 +15,11 @@ pub fn run() -> Result<(), ChangelogError> {
 
     // Write config if it doesn't exist
     if config_path.exists() {
-        eprintln!("Warning: .changelogs/.changelog.yml already exists, skipping.");
+        eprintln!("Warning: .changelogs/config.yml already exists, skipping.");
     } else {
         let config = Config::default();
         save_config(&config)?;
-        println!("Created .changelogs/.changelog.yml");
+        println!("Created .changelogs/config.yml");
     }
 
     Ok(())
@@ -47,11 +47,11 @@ mod tests {
                 ".changelogs dir should exist"
             );
             assert!(
-                dir.join(".changelogs/.changelog.yml").exists(),
-                ".changelogs/.changelog.yml should exist"
+                dir.join(".changelogs/config.yml").exists(),
+                ".changelogs/config.yml should exist"
             );
             // Verify it contains valid YAML with correct unreleased_dir
-            let content = std::fs::read_to_string(dir.join(".changelogs/.changelog.yml")).unwrap();
+            let content = std::fs::read_to_string(dir.join(".changelogs/config.yml")).unwrap();
             assert!(
                 content.contains(".changelogs"),
                 "config should reference .changelogs"
@@ -64,12 +64,12 @@ mod tests {
         run_in_dir(|dir| {
             run().unwrap();
             let content_before =
-                std::fs::read_to_string(dir.join(".changelogs/.changelog.yml")).unwrap();
+                std::fs::read_to_string(dir.join(".changelogs/config.yml")).unwrap();
 
             // Run again — should not error or overwrite
             run().unwrap();
             let content_after =
-                std::fs::read_to_string(dir.join(".changelogs/.changelog.yml")).unwrap();
+                std::fs::read_to_string(dir.join(".changelogs/config.yml")).unwrap();
 
             assert_eq!(
                 content_before, content_after,
