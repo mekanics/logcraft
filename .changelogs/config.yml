@@ -1,0 +1,29 @@
+current_version: "0.1.0"
+version_files:
+  - Cargo.toml
+
+unreleased_dir: .changelogs
+
+type_definitions:
+  breaking:
+    heading: "Breaking Changes"
+    bump: major
+    order: 0
+  feat:
+    heading: "Features"
+    bump: minor
+    order: 1
+  fix:
+    heading: "Bug Fixes"
+    bump: patch
+    order: 2
+  chore:
+    heading: "Chores"
+    bump: patch
+    order: 3
+    omit: true
+  docs:
+    heading: "Documentation"
+    bump: patch
+    order: 4
+    omit: true
