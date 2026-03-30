@@ -20,7 +20,10 @@ pub struct BundleEntry {
     pub bump: crate::entry::BumpLevel,
 }
 
-pub fn group_entries<'a>(entries: &'a [Entry], config: &Config) -> Vec<(EntryType, Vec<&'a Entry>)> {
+pub fn group_entries<'a>(
+    entries: &'a [Entry],
+    config: &Config,
+) -> Vec<(EntryType, Vec<&'a Entry>)> {
     let mut groups: Vec<(EntryType, Vec<&Entry>)> = vec![];
 
     for entry in entries {
@@ -100,7 +103,12 @@ mod tests {
 
     #[test]
     fn test_render_markdown_single_feat() {
-        let entry = make_entry("Add dark mode support", EntryType::Feat, Some("#123"), "alex");
+        let entry = make_entry(
+            "Add dark mode support",
+            EntryType::Feat,
+            Some("#123"),
+            "alex",
+        );
         let entries = [entry];
         let config = Config::default();
         let groups = group_entries(&entries, &config);
@@ -144,7 +152,12 @@ mod tests {
                 omit: None,
             },
         );
-        let entry = make_entry("Speed up parsing", EntryType::Custom("perf".into()), None, "alex");
+        let entry = make_entry(
+            "Speed up parsing",
+            EntryType::Custom("perf".into()),
+            None,
+            "alex",
+        );
         let entries = [entry];
         let groups = group_entries(&entries, &config);
         let refs: Vec<(EntryType, Vec<&Entry>)> = groups
@@ -219,8 +232,7 @@ mod tests {
             },
         );
         let feat = make_entry("New feature", EntryType::Feat, None, "alice");
-        let security =
-            make_entry("CVE fix", EntryType::Custom("security".into()), None, "bob");
+        let security = make_entry("CVE fix", EntryType::Custom("security".into()), None, "bob");
         let entries = [feat, security];
         let groups = group_entries(&entries, &config);
         let refs: Vec<(EntryType, Vec<&Entry>)> = groups
