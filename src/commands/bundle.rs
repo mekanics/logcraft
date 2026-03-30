@@ -2,7 +2,7 @@ use chrono::Local;
 use std::path::Path;
 
 use crate::config::load_config;
-use crate::entry::{load_entries, BumpLevel};
+use crate::entry::load_entries;
 use crate::error::ChangelogError;
 use crate::format::{group_entries, render_json, render_markdown, BundleEntry, BundleOutput};
 use crate::semver::{detect_version_from_files, resolve_bump, Version};

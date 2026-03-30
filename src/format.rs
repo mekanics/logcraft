@@ -24,9 +24,7 @@ pub fn group_entries(entries: &[Entry]) -> Vec<(EntryType, Vec<&Entry>)> {
 
     for entry in entries {
         // Find existing group for this type
-        let pos = groups
-            .iter()
-            .position(|(t, _)| t == &entry.entry_type);
+        let pos = groups.iter().position(|(t, _)| t == &entry.entry_type);
 
         if let Some(idx) = pos {
             groups[idx].1.push(entry);
@@ -40,11 +38,7 @@ pub fn group_entries(entries: &[Entry]) -> Vec<(EntryType, Vec<&Entry>)> {
     groups
 }
 
-pub fn render_markdown(
-    version: &str,
-    date: &str,
-    groups: &[(EntryType, Vec<&Entry>)],
-) -> String {
+pub fn render_markdown(version: &str, date: &str, groups: &[(EntryType, Vec<&Entry>)]) -> String {
     let mut out = String::new();
     out.push_str(&format!("## [{}] - {}\n", version, date));
 
@@ -96,11 +90,16 @@ mod tests {
 
     #[test]
     fn test_render_markdown_single_feat() {
-        let entry = make_entry("Add dark mode support", EntryType::Feat, Some("#123"), "alex");
+        let entry = make_entry(
+            "Add dark mode support",
+            EntryType::Feat,
+            Some("#123"),
+            "alex",
+        );
         let groups = group_entries(&[entry]);
         let refs: Vec<(EntryType, Vec<&Entry>)> = groups
             .iter()
-            .map(|(t, e)| (t.clone(), e.iter().collect()))
+            .map(|(t, e)| (t.clone(), e.iter().copied().collect()))
             .collect();
         let md = render_markdown("1.2.0", "2026-03-29", &refs);
         assert!(md.contains("## [1.2.0] - 2026-03-29"));
@@ -116,7 +115,7 @@ mod tests {
         let groups = group_entries(&[fix, feat]);
         let refs: Vec<(EntryType, Vec<&Entry>)> = groups
             .iter()
-            .map(|(t, e)| (t.clone(), e.iter().collect()))
+            .map(|(t, e)| (t.clone(), e.iter().copied().collect()))
             .collect();
         let md = render_markdown("1.0.0", "2026-03-29", &refs);
         // Features should appear before Fixes

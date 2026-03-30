@@ -10,7 +10,10 @@ pub fn current_branch() -> Result<String, ChangelogError> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ChangelogError::Git(format!("git rev-parse failed: {}", stderr.trim())));
+        return Err(ChangelogError::Git(format!(
+            "git rev-parse failed: {}",
+            stderr.trim()
+        )));
     }
 
     let branch = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -77,22 +80,34 @@ mod tests {
 
     #[test]
     fn test_detect_issue_ref_plain_number() {
-        assert_eq!(detect_issue_ref("feat/123-add-dark-mode"), Some("#123".into()));
+        assert_eq!(
+            detect_issue_ref("feat/123-add-dark-mode"),
+            Some("#123".into())
+        );
     }
 
     #[test]
     fn test_detect_issue_ref_gh_prefix() {
-        assert_eq!(detect_issue_ref("fix/GH-456-login-bug"), Some("#456".into()));
+        assert_eq!(
+            detect_issue_ref("fix/GH-456-login-bug"),
+            Some("#456".into())
+        );
     }
 
     #[test]
     fn test_detect_issue_ref_gl_prefix() {
-        assert_eq!(detect_issue_ref("feat/GL-789-api-change"), Some("#789".into()));
+        assert_eq!(
+            detect_issue_ref("feat/GL-789-api-change"),
+            Some("#789".into())
+        );
     }
 
     #[test]
     fn test_detect_issue_ref_jira() {
-        assert_eq!(detect_issue_ref("feat/PROJ-101-refactor"), Some("PROJ-101".into()));
+        assert_eq!(
+            detect_issue_ref("feat/PROJ-101-refactor"),
+            Some("PROJ-101".into())
+        );
     }
 
     #[test]

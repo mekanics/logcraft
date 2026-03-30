@@ -172,6 +172,10 @@ mod tests {
         let filename = generate_filename(&entry);
         // Should match <14 digits>-123-add-dark-mode-support.yml
         let re = regex::Regex::new(r"^\d{14}-123-add-dark-mode-support\.yml$").unwrap();
-        assert!(re.is_match(&filename), "filename '{}' did not match pattern", filename);
+        assert!(
+            re.is_match(&filename),
+            "filename '{}' did not match pattern",
+            filename
+        );
     }
 }

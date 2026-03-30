@@ -42,8 +42,8 @@ pub fn run() -> Result<(), ChangelogError> {
     };
 
     // Find current version
-    let current_version = detect_version_from_files(&config.version_files)
-        .or_else(|| config.current_version.clone());
+    let current_version =
+        detect_version_from_files(&config.version_files).or_else(|| config.current_version.clone());
 
     if let Some(ver_str) = current_version {
         match Version::parse(&ver_str) {
@@ -52,7 +52,10 @@ pub fn run() -> Result<(), ChangelogError> {
                 println!("Next version: {} ({} bump)", next, bump_str);
             }
             Err(_) => {
-                println!("Next bump: {} (current version could not be parsed: {})", bump_str, ver_str);
+                println!(
+                    "Next bump: {} (current version could not be parsed: {})",
+                    bump_str, ver_str
+                );
             }
         }
     } else {

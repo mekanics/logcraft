@@ -26,7 +26,11 @@ impl Version {
         let patch = parts[2]
             .parse::<u64>()
             .map_err(|_| ChangelogError::InvalidVersion(s.to_string()))?;
-        Ok(Self { major, minor, patch })
+        Ok(Self {
+            major,
+            minor,
+            patch,
+        })
     }
 
     pub fn bump(&self, level: &BumpLevel) -> Self {
@@ -130,16 +134,38 @@ mod tests {
 
     #[test]
     fn test_version_bump_minor() {
-        let v = Version { major: 1, minor: 2, patch: 3 };
+        let v = Version {
+            major: 1,
+            minor: 2,
+            patch: 3,
+        };
         let bumped = v.bump(&BumpLevel::Minor);
-        assert_eq!(bumped, Version { major: 1, minor: 3, patch: 0 });
+        assert_eq!(
+            bumped,
+            Version {
+                major: 1,
+                minor: 3,
+                patch: 0
+            }
+        );
     }
 
     #[test]
     fn test_version_bump_major() {
-        let v = Version { major: 1, minor: 2, patch: 3 };
+        let v = Version {
+            major: 1,
+            minor: 2,
+            patch: 3,
+        };
         let bumped = v.bump(&BumpLevel::Major);
-        assert_eq!(bumped, Version { major: 2, minor: 0, patch: 0 });
+        assert_eq!(
+            bumped,
+            Version {
+                major: 2,
+                minor: 0,
+                patch: 0
+            }
+        );
     }
 
     #[test]

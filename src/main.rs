@@ -13,7 +13,11 @@ use entry::{BumpLevel, EntryType};
 use std::process;
 
 #[derive(Parser)]
-#[command(name = "changelog", about = "Conflict-free changelog management CLI", version)]
+#[command(
+    name = "changelog",
+    about = "Conflict-free changelog management CLI",
+    version
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -80,7 +84,10 @@ fn parse_bump(s: &str) -> Result<BumpLevel, String> {
         "patch" => Ok(BumpLevel::Patch),
         "minor" => Ok(BumpLevel::Minor),
         "major" => Ok(BumpLevel::Major),
-        other => Err(format!("Invalid bump level: '{}'. Use patch, minor, or major.", other)),
+        other => Err(format!(
+            "Invalid bump level: '{}'. Use patch, minor, or major.",
+            other
+        )),
     }
 }
 
@@ -90,7 +97,13 @@ fn main() {
     let result = match cli.command {
         Commands::Init => commands::init::run(),
 
-        Commands::Gen { title, r#type, bump, author, issue } => {
+        Commands::Gen {
+            title,
+            r#type,
+            bump,
+            author,
+            issue,
+        } => {
             let entry_type = r#type.map(|t| t.parse::<EntryType>().unwrap());
             commands::gen::run(GenArgs {
                 title,
@@ -107,7 +120,12 @@ fn main() {
 
         Commands::Version => commands::version::run(),
 
-        Commands::Bundle { version, dry_run, no_move, format } => {
+        Commands::Bundle {
+            version,
+            dry_run,
+            no_move,
+            format,
+        } => {
             let fmt = match format.to_lowercase().as_str() {
                 "json" => OutputFormat::Json,
                 _ => OutputFormat::Markdown,
