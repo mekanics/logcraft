@@ -22,6 +22,7 @@ pub struct BundleArgs {
 
 pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     let config = load_config()?;
+    let changelog_path = config.changelog_path()?;
     let unreleased_dir = Path::new(&config.unreleased_dir);
     let entry_pairs = load_entries(unreleased_dir)?;
 
@@ -93,10 +94,10 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         return Ok(());
     }
 
-    // Write to CHANGELOG.md
+    // Write to the changelog file
     if args.format == OutputFormat::Markdown {
-        prepend_to_changelog("CHANGELOG.md", &output_text)?;
-        println!("Updated CHANGELOG.md");
+        prepend_to_changelog(changelog_path, &output_text)?;
+        println!("Updated {}", changelog_path);
     } else {
         println!("{}", output_text);
     }
@@ -118,8 +119,15 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     Ok(())
 }
 
-fn prepend_to_changelog(path: &str, content: &str) -> Result<(), ChangelogError> {
-    let existing = if Path::new(path).exists() {
+fn prepend_to_changelog(path: impl AsRef<Path>, content: &str) -> Result<(), ChangelogError> {
+    let path = path.as_ref();
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+
+    let existing = if path.exists() {
         std::fs::read_to_string(path)?
     } else {
         String::new()
@@ -322,6 +330,161 @@ author: test
             message.contains("logcraft bundle"),
             "error should suggest a command the user can actually run, got: {}",
             message
+        );
+    }
+
+    fn setup_bundle_dir_with_changelog_path(path: &str) -> TempDir {
+        let (dir, _) = setup_bundle_dir();
+        let config = Config {
+            current_version: Some("1.0.0".into()),
+            unreleased_dir: ".changelogs".into(),
+            changelog_path: Some(path.into()),
+            ..Config::default()
+        };
+        let config_yaml = serde_yaml::to_string(&config).unwrap();
+        std::fs::write(dir.path().join(".changelogs/config.yml"), config_yaml).unwrap();
+        dir
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_writes_configured_changelog_path() {
+        let dir = setup_bundle_dir_with_changelog_path("docs/history.md");
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+
+        let changelog = dir.path().join("docs/history.md");
+        assert!(
+            changelog.exists(),
+            "configured changelog file should be created"
+        );
+        let body = std::fs::read_to_string(&changelog).unwrap();
+        assert!(
+            body.contains("Add feature A"),
+            "new section should be written to the configured path, got: {body}"
+        );
+        assert!(
+            !dir.path().join("CHANGELOG.md").exists(),
+            "default CHANGELOG.md should not be created"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_creates_missing_parent_dirs() {
+        let dir = setup_bundle_dir_with_changelog_path("docs/history.md");
+        assert!(
+            !dir.path().join("docs").exists(),
+            "parent dir must be absent before bundle"
+        );
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        assert!(
+            dir.path().join("docs").is_dir(),
+            "parent dir should be created"
+        );
+        assert!(dir.path().join("docs/history.md").exists());
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_prepends_existing_configured_file() {
+        let dir = setup_bundle_dir_with_changelog_path("docs/history.md");
+        std::fs::create_dir_all(dir.path().join("docs")).unwrap();
+        std::fs::write(dir.path().join("docs/history.md"), "## old\n").unwrap();
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        let body = std::fs::read_to_string(dir.path().join("docs/history.md")).unwrap();
+        let new_at = body.find("Add feature A").expect("new section missing");
+        let old_at = body.find("## old").expect("prior body missing");
+        assert!(new_at < old_at, "new section must prepend prior body");
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_dry_run_does_not_write_configured_path() {
+        let dir = setup_bundle_dir_with_changelog_path("docs/history.md");
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: true,
+                keep: false,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        assert!(
+            !dir.path().join("docs/history.md").exists(),
+            "dry-run must not create the configured changelog file"
+        );
+        assert!(
+            !dir.path().join("docs").exists(),
+            "dry-run must not create parents"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_json_does_not_write_configured_path() {
+        let dir = setup_bundle_dir_with_changelog_path("docs/history.md");
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Json,
+            },
+        )
+        .unwrap();
+        assert!(
+            !dir.path().join("docs/history.md").exists(),
+            "json format must not write the changelog file"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_dry_run_rejects_invalid_changelog_path() {
+        let dir = setup_bundle_dir_with_changelog_path("/tmp/history.md");
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: true,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .expect_err("invalid changelog_path must fail even on dry-run");
+        assert!(
+            err.to_string().contains("changelog_path"),
+            "error should name the field, got: {err}"
         );
     }
 }

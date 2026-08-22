@@ -1,6 +1,6 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Component, Path};
 
 use crate::error::ChangelogError;
 
@@ -34,6 +34,10 @@ pub struct Config {
     pub version_files: Vec<String>,
     #[serde(default = "Config::default_unreleased_dir")]
     pub unreleased_dir: String,
+    /// The repo's changelog file, CWD-relative. Unset means CHANGELOG.md.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changelog_path: Option<String>,
     /// Type definitions map: controls headings, bump defaults, order, omit per type.
     /// Keys are type IDs (e.g. "feat", "fix", "security"). Insertion order = gen prompt order.
     /// Built-in types (feat, fix, breaking, chore, docs) are always available as fallback.
@@ -48,6 +52,7 @@ impl Default for Config {
             current_version: None,
             version_files: vec![],
             unreleased_dir: Self::default_unreleased_dir(),
+            changelog_path: None,
             type_definitions: IndexMap::new(),
         }
     }
@@ -56,6 +61,39 @@ impl Default for Config {
 impl Config {
     pub fn default_unreleased_dir() -> String {
         ".changelogs".into()
+    }
+
+    pub fn default_changelog_path() -> &'static str {
+        "CHANGELOG.md"
+    }
+
+    /// Resolved changelog file path (CWD-relative).
+    ///
+    /// Unset uses `CHANGELOG.md`. Rejects empty/whitespace, absolute paths, and
+    /// any `..` component.
+    pub fn changelog_path(&self) -> Result<&str, ChangelogError> {
+        let raw = self
+            .changelog_path
+            .as_deref()
+            .unwrap_or(Self::default_changelog_path());
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(ChangelogError::InvalidChangelogPath(
+                "must not be empty".into(),
+            ));
+        }
+        let path = Path::new(trimmed);
+        if path.is_absolute() {
+            return Err(ChangelogError::InvalidChangelogPath(format!(
+                "{trimmed} is not a CWD-relative path"
+            )));
+        }
+        if path.components().any(|c| matches!(c, Component::ParentDir)) {
+            return Err(ChangelogError::InvalidChangelogPath(format!(
+                "{trimmed} must not contain '..'"
+            )));
+        }
+        Ok(trimmed)
     }
 
     /// Returns the list of type IDs for the gen prompt.
@@ -246,5 +284,93 @@ type_definitions:
             .insert("perf".into(), TypeDef::default());
         let types = config.prompt_types();
         assert_eq!(types, vec!["security", "perf"]);
+    }
+
+    #[test]
+    fn test_config_default_changelog_path() {
+        let config = Config::default();
+        assert!(
+            config.changelog_path.is_none(),
+            "unset changelog_path must stay unset so the default applies"
+        );
+        assert_eq!(config.changelog_path().unwrap(), "CHANGELOG.md");
+    }
+
+    #[test]
+    fn test_load_config_missing_changelog_path_defaults() {
+        let dir = TempDir::new().unwrap();
+        let config_path = dir.path().join("config.yml");
+        std::fs::write(&config_path, "unreleased_dir: .changelogs\n").unwrap();
+        let config = load_config_from(&config_path).unwrap();
+        assert!(config.changelog_path.is_none());
+        assert_eq!(config.changelog_path().unwrap(), "CHANGELOG.md");
+    }
+
+    #[test]
+    fn test_load_config_null_changelog_path_defaults() {
+        let dir = TempDir::new().unwrap();
+        let config_path = dir.path().join("config.yml");
+        std::fs::write(&config_path, "changelog_path:\n").unwrap();
+        let config = load_config_from(&config_path).unwrap();
+        assert!(config.changelog_path.is_none());
+        assert_eq!(config.changelog_path().unwrap(), "CHANGELOG.md");
+    }
+
+    #[test]
+    fn test_load_config_nested_changelog_path() {
+        let dir = TempDir::new().unwrap();
+        let config_path = dir.path().join("config.yml");
+        std::fs::write(&config_path, "changelog_path: docs/history.md\n").unwrap();
+        let config = load_config_from(&config_path).unwrap();
+        assert_eq!(config.changelog_path.as_deref(), Some("docs/history.md"));
+        assert_eq!(config.changelog_path().unwrap(), "docs/history.md");
+    }
+
+    #[test]
+    fn test_changelog_path_trims_whitespace() {
+        let config = Config {
+            changelog_path: Some("  docs/history.md  ".into()),
+            ..Config::default()
+        };
+        assert_eq!(config.changelog_path().unwrap(), "docs/history.md");
+    }
+
+    #[test]
+    fn test_changelog_path_rejects_empty() {
+        let config = Config {
+            changelog_path: Some("   ".into()),
+            ..Config::default()
+        };
+        let err = config.changelog_path().unwrap_err();
+        assert!(
+            err.to_string().contains("changelog_path"),
+            "error should name the field, got: {err}"
+        );
+    }
+
+    #[test]
+    fn test_changelog_path_rejects_absolute() {
+        let config = Config {
+            changelog_path: Some("/tmp/history.md".into()),
+            ..Config::default()
+        };
+        let err = config.changelog_path().unwrap_err();
+        assert!(
+            err.to_string().contains("changelog_path"),
+            "error should name the field, got: {err}"
+        );
+    }
+
+    #[test]
+    fn test_changelog_path_rejects_parent_dir() {
+        let config = Config {
+            changelog_path: Some("foo/../CHANGELOG.md".into()),
+            ..Config::default()
+        };
+        let err = config.changelog_path().unwrap_err();
+        assert!(
+            err.to_string().contains("changelog_path"),
+            "error should name the field, got: {err}"
+        );
     }
 }

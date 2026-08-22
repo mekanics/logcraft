@@ -23,4 +23,7 @@ pub enum ChangelogError {
 
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
+
+    #[error("Invalid changelog_path: {0}")]
+    InvalidChangelogPath(String),
 }

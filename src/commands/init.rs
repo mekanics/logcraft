@@ -58,6 +58,10 @@ mod tests {
                 content.contains(".changelogs"),
                 "config should reference .changelogs"
             );
+            assert!(
+                !content.contains("changelog_path"),
+                "init must not emit the default changelog_path key"
+            );
         });
     }
 

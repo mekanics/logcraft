@@ -2,7 +2,7 @@
 
 > Conflict-free changelog management for teams — written in Rust.
 
-Instead of every contributor editing `CHANGELOG.md` directly (and fighting merge conflicts), each contributor drops a small YAML entry file per change. At release time, `logcraft bundle` assembles all entries, auto-calculates the semver bump, and prepends a formatted section to `CHANGELOG.md`.
+Instead of every contributor editing `CHANGELOG.md` directly (and fighting merge conflicts), each contributor drops a small YAML entry file per change. At release time, `logcraft bundle` assembles all entries, auto-calculates the semver bump, and prepends a formatted section to the changelog file (`CHANGELOG.md` by default).
 
 Inspired by [`towncrier`](https://towncrier.readthedocs.io/) and [`changesets`](https://github.com/changesets/changesets).
 
@@ -71,7 +71,7 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 | `logcraft list`             | Show all pending entries                            |
 | `logcraft status`           | Summary of pending entries + next version preview   |
 | `logcraft version`          | Print next version string (CI-safe, no decorations) |
-| `logcraft bundle [VERSION]` | Assemble entries into `CHANGELOG.md`                |
+| `logcraft bundle [VERSION]` | Assemble entries into the changelog file            |
 
 ### `logcraft gen` flags
 
@@ -82,7 +82,7 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 | Flag            | Effect                                                               |
 | --------------- | -------------------------------------------------------------------- |
 | `--dry-run`     | Print the section and the files that would be deleted; write nothing |
-| `--keep`        | Write `CHANGELOG.md` but leave entry files in place                  |
+| `--keep`        | Write the changelog file but leave entry files in place              |
 | `--format json` | Emit the release as JSON instead of markdown                         |
 
 ## Configuration (`.changelogs/config.yml`)
@@ -114,6 +114,8 @@ type_definitions:
 ```
 
 All fields are optional with sensible defaults — an empty config works.
+
+`changelog_path` is the repo's changelog file. Omit the key (or set it to `null`) to use `CHANGELOG.md`. If set, it must be CWD-relative: empty, absolute, and `..` values are rejected. Parent directories are created on `bundle` if missing. See [ADR-006](docs/adr/ADR-006-cwd-relative-changelog-path.md).
 
 `version_files` takes precedence over `current_version`: logcraft reads the current version from your project manifest, so you never have to keep the config in sync with a release. Set `current_version` only if you have no `Cargo.toml` or `package.json`.
 

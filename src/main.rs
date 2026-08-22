@@ -60,7 +60,7 @@ enum Commands {
     /// Print the next version string (CI-friendly)
     Version,
 
-    /// Bundle unreleased entries into CHANGELOG.md
+    /// Bundle unreleased entries into the changelog file
     Bundle {
         /// Target version (auto-calculated if omitted)
         version: Option<String>,
