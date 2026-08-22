@@ -4,7 +4,10 @@ use std::path::Path;
 use crate::config::{load_config, CHANGELOGS_DIR};
 use crate::entry::load_entries;
 use crate::error::ChangelogError;
-use crate::format::{group_entries, render_json, render_markdown, BundleEntry, BundleOutput};
+use crate::format::{
+    compose_changelog, group_entries, has_file_heading, render_json, render_markdown, BundleEntry,
+    BundleOutput, FILE_HEADING,
+};
 use crate::semver::{detect_version_from_files, resolve_bump, Version};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +85,12 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
 
     // Dry-run: show what would happen without making changes
     if args.dry_run {
+        if args.format == OutputFormat::Markdown {
+            let existing = read_existing_changelog(changelog_path)?;
+            if !has_file_heading(&existing) {
+                print!("{FILE_HEADING}\n\n");
+            }
+        }
         println!("{}", output_text);
         if !args.keep {
             println!("\n[dry-run] Would delete {} entry file(s):", paths.len());
@@ -115,6 +124,14 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     Ok(())
 }
 
+fn read_existing_changelog(path: impl AsRef<Path>) -> Result<String, ChangelogError> {
+    match std::fs::read_to_string(path) {
+        Ok(contents) => Ok(contents),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(err) => Err(err.into()),
+    }
+}
+
 fn prepend_to_changelog(path: impl AsRef<Path>, content: &str) -> Result<(), ChangelogError> {
     let path = path.as_ref();
     if let Some(parent) = path.parent() {
@@ -123,19 +140,8 @@ fn prepend_to_changelog(path: impl AsRef<Path>, content: &str) -> Result<(), Cha
         }
     }
 
-    let existing = if path.exists() {
-        std::fs::read_to_string(path)?
-    } else {
-        String::new()
-    };
-
-    let new_content = if existing.is_empty() {
-        content.to_string()
-    } else {
-        format!("{}\n{}", content, existing)
-    };
-
-    std::fs::write(path, new_content)?;
+    let existing = read_existing_changelog(path)?;
+    std::fs::write(path, compose_changelog(&existing, content))?;
     Ok(())
 }
 
@@ -305,6 +311,37 @@ author: test
     }
 
     #[test]
+    fn read_existing_changelog_missing_file_is_empty() {
+        let dir = TempDir::new().unwrap();
+        assert_eq!(
+            read_existing_changelog(dir.path().join("CHANGELOG.md")).unwrap(),
+            "",
+            "a missing changelog must compose as empty, not an error"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_dry_run_errors_when_changelog_path_is_unreadable() {
+        let (dir, _) = setup_bundle_dir();
+        std::fs::create_dir(dir.path().join("CHANGELOG.md")).unwrap();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: true,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .expect_err("dry-run must not treat a read failure as a missing file");
+        assert!(
+            matches!(err, ChangelogError::Io(_)),
+            "unreadable changelog must surface as IO, got: {err}"
+        );
+    }
+
+    #[test]
     #[serial]
     fn test_missing_version_error_suggests_the_real_command() {
         let dir = setup_bundle_dir_without_version();
@@ -361,6 +398,10 @@ author: test
         );
         let body = std::fs::read_to_string(&changelog).unwrap();
         assert!(
+            body.starts_with("# Changelog\n"),
+            "configured path must get the file heading, got: {body}"
+        );
+        assert!(
             body.contains("Add feature A"),
             "new section should be written to the configured path, got: {body}"
         );
@@ -412,9 +453,99 @@ author: test
         )
         .unwrap();
         let body = std::fs::read_to_string(dir.path().join("docs/history.md")).unwrap();
+        assert!(
+            body.starts_with("# Changelog\n"),
+            "headingless existing file must gain the file heading, got: {body}"
+        );
         let new_at = body.find("Add feature A").expect("new section missing");
         let old_at = body.find("## old").expect("prior body missing");
         assert!(new_at < old_at, "new section must prepend prior body");
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_missing_file_starts_with_file_heading() {
+        let (dir, _) = setup_bundle_dir();
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        let body = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap();
+        assert!(
+            body.starts_with("# Changelog\n"),
+            "new changelog must open with the file heading, got: {body}"
+        );
+        assert!(
+            body.contains("Add feature A"),
+            "release must follow the file heading, got: {body}"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_injects_file_heading_once_on_headingless_existing() {
+        let (dir, _) = setup_bundle_dir();
+        std::fs::write(dir.path().join("CHANGELOG.md"), "## old\n").unwrap();
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        let body = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap();
+        assert!(body.starts_with("# Changelog\n"));
+        assert_eq!(
+            body.lines().filter(|line| *line == "# Changelog").count(),
+            1,
+            "file heading must be injected once, got: {body}"
+        );
+        let heading_at = body.find("# Changelog").unwrap();
+        let new_at = body.find("Add feature A").unwrap();
+        let old_at = body.find("## old").unwrap();
+        assert!(
+            heading_at < new_at && new_at < old_at,
+            "heading, then new release, then old body, got: {body}"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_does_not_duplicate_existing_file_heading() {
+        let (dir, _) = setup_bundle_dir();
+        std::fs::write(dir.path().join("CHANGELOG.md"), "# Changelog\n\n## old\n").unwrap();
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        let body = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap();
+        assert_eq!(
+            body.lines().filter(|line| *line == "# Changelog").count(),
+            1,
+            "must not duplicate the file heading, got: {body}"
+        );
+        let heading_at = body.find("# Changelog").unwrap();
+        let new_at = body.find("Add feature A").unwrap();
+        let old_at = body.find("## old").unwrap();
+        assert!(
+            heading_at < new_at && new_at < old_at,
+            "new release must sit between file heading and old body, got: {body}"
+        );
     }
 
     #[test]

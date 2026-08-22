@@ -80,6 +80,96 @@ pub fn render_json(output: &BundleOutput) -> Result<String, ChangelogError> {
     Ok(serde_json::to_string_pretty(output)?)
 }
 
+/// GitHub / Common Changelog / Keep a Changelog file heading.
+pub const FILE_HEADING: &str = "# Changelog";
+
+/// True when `existing` already opens with an ATX H1 (`# ` at column 0).
+pub fn has_file_heading(existing: &str) -> bool {
+    first_content_line(existing).is_some_and(is_atx_h1)
+}
+
+/// Assemble the changelog file from existing bytes and a new release.
+pub fn compose_changelog(existing: &str, section: &str) -> String {
+    let section = section.trim_end();
+    match split_heading_block(existing) {
+        Some((prefix, rest)) => join_heading_release_rest(prefix, section, rest),
+        None if existing.trim().is_empty() => {
+            format!("{FILE_HEADING}\n\n{section}\n")
+        }
+        None => {
+            let body = existing.trim_start_matches(['\n', '\r']);
+            format!("{FILE_HEADING}\n\n{section}\n\n{body}")
+        }
+    }
+}
+
+fn first_content_line(existing: &str) -> Option<&str> {
+    existing
+        .lines()
+        .map(trim_cr)
+        .find(|line| !line.trim().is_empty())
+}
+
+fn trim_cr(line: &str) -> &str {
+    line.trim_end_matches('\r')
+}
+
+fn is_atx_h1(line: &str) -> bool {
+    let line = trim_cr(line);
+    line.starts_with("# ") || line.starts_with("#\t")
+}
+
+fn is_atx_h2_plus(line: &str) -> bool {
+    let line = trim_cr(line);
+    let hashes = line.chars().take_while(|c| *c == '#').count();
+    if !(2..=6).contains(&hashes) {
+        return false;
+    }
+    matches!(line.as_bytes().get(hashes), None | Some(b' ') | Some(b'\t'))
+}
+
+/// Split after the opening H1 and any preamble, before the first level-2+ ATX heading.
+fn split_heading_block(existing: &str) -> Option<(&str, &str)> {
+    let mut saw_h1 = false;
+    let mut rest_start = None;
+    let mut pos = 0;
+    for line in existing.split_inclusive('\n') {
+        let content = trim_cr(line.trim_end_matches('\n'));
+        if !saw_h1 {
+            if content.trim().is_empty() {
+                pos += line.len();
+                continue;
+            }
+            if is_atx_h1(content) {
+                saw_h1 = true;
+                pos += line.len();
+                continue;
+            }
+            return None;
+        }
+        if is_atx_h2_plus(content) {
+            rest_start = Some(pos);
+            break;
+        }
+        pos += line.len();
+    }
+    if !saw_h1 {
+        return None;
+    }
+    let rest_at = rest_start.unwrap_or(existing.len());
+    Some((&existing[..rest_at], &existing[rest_at..]))
+}
+
+fn join_heading_release_rest(prefix: &str, section: &str, rest: &str) -> String {
+    let prefix = prefix.trim_end();
+    let rest = rest.trim_start_matches(['\n', '\r']);
+    if rest.is_empty() {
+        format!("{prefix}\n\n{section}\n")
+    } else {
+        format!("{prefix}\n\n{section}\n\n{rest}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +210,10 @@ mod tests {
         assert!(md.contains("## [1.2.0] - 2026-03-29"));
         assert!(md.contains("### Features"));
         assert!(md.contains("- Add dark mode support (#123) (alex)"));
+        assert!(
+            !md.contains(FILE_HEADING),
+            "render_markdown must not emit the file heading"
+        );
     }
 
     #[test]
@@ -246,5 +340,122 @@ mod tests {
             security_pos < features_pos,
             "Security should appear before Features"
         );
+    }
+
+    const RELEASE: &str = "## [1.1.0] - 2026-03-29\n\n### Features\n- New thing\n";
+
+    #[test]
+    fn compose_changelog_empty_existing_starts_with_file_heading() {
+        let composed = compose_changelog("", RELEASE);
+        assert!(
+            composed.starts_with("# Changelog\n"),
+            "new changelog must open with the file heading, got: {composed}"
+        );
+        let heading_at = composed.find("# Changelog").unwrap();
+        let release_at = composed.find("## [1.1.0]").unwrap();
+        assert!(
+            heading_at < release_at,
+            "file heading must precede the release"
+        );
+    }
+
+    #[test]
+    fn compose_changelog_whitespace_only_existing_treated_as_empty() {
+        let composed = compose_changelog("  \n\n", RELEASE);
+        assert!(composed.starts_with("# Changelog\n"));
+        assert!(composed.contains("## [1.1.0]"));
+    }
+
+    #[test]
+    fn compose_changelog_injects_file_heading_on_headingless_body() {
+        let composed = compose_changelog("## old\n", RELEASE);
+        assert!(composed.starts_with("# Changelog\n"));
+        assert_eq!(
+            composed
+                .lines()
+                .filter(|line| *line == "# Changelog")
+                .count(),
+            1,
+            "file heading must be injected once, got: {composed}"
+        );
+        let heading_at = composed.find("# Changelog").unwrap();
+        let new_at = composed.find("## [1.1.0]").unwrap();
+        let old_at = composed.find("## old").unwrap();
+        assert!(
+            heading_at < new_at && new_at < old_at,
+            "heading, then new release, then old body, got: {composed}"
+        );
+    }
+
+    #[test]
+    fn compose_changelog_does_not_duplicate_existing_file_heading() {
+        let existing = "# Changelog\n\n## old\n";
+        let composed = compose_changelog(existing, RELEASE);
+        assert_eq!(
+            composed
+                .lines()
+                .filter(|line| *line == "# Changelog")
+                .count(),
+            1,
+            "must not duplicate the file heading, got: {composed}"
+        );
+        let heading_at = composed.find("# Changelog").unwrap();
+        let new_at = composed.find("## [1.1.0]").unwrap();
+        let old_at = composed.find("## old").unwrap();
+        assert!(
+            heading_at < new_at && new_at < old_at,
+            "new release must sit between file heading and old body, got: {composed}"
+        );
+    }
+
+    #[test]
+    fn compose_changelog_preserves_custom_file_heading() {
+        let composed = compose_changelog("# History\n\n## old\n", RELEASE);
+        assert!(
+            composed.starts_with("# History\n"),
+            "custom file heading must be preserved, got: {composed}"
+        );
+        assert!(
+            !composed.lines().any(|line| line == "# Changelog"),
+            "must not inject # Changelog over a custom H1, got: {composed}"
+        );
+        let heading_at = composed.find("# History").unwrap();
+        let new_at = composed.find("## [1.1.0]").unwrap();
+        let old_at = composed.find("## old").unwrap();
+        assert!(heading_at < new_at && new_at < old_at);
+    }
+
+    #[test]
+    fn compose_changelog_keeps_preamble_above_new_release() {
+        let existing = "# Changelog\n\nAll notable changes.\n\n## old\n";
+        let composed = compose_changelog(existing, RELEASE);
+        let heading_at = composed.find("# Changelog").unwrap();
+        let preamble_at = composed.find("All notable changes.").unwrap();
+        let new_at = composed.find("## [1.1.0]").unwrap();
+        let old_at = composed.find("## old").unwrap();
+        assert!(
+            heading_at < preamble_at && preamble_at < new_at && new_at < old_at,
+            "preamble must stay above the new release, got: {composed}"
+        );
+    }
+
+    #[test]
+    fn compose_changelog_heading_only_file_gets_release_under_h1() {
+        let composed = compose_changelog("# Changelog\n", RELEASE);
+        assert!(composed.starts_with("# Changelog\n"));
+        let heading_at = composed.find("# Changelog").unwrap();
+        let release_at = composed.find("## [1.1.0]").unwrap();
+        assert!(heading_at < release_at);
+        assert!(!composed.contains("## old"));
+    }
+
+    #[test]
+    fn has_file_heading_detects_opening_atx_h1() {
+        assert!(has_file_heading("# Changelog\n\n## old\n"));
+        assert!(has_file_heading("# History\n"));
+        assert!(has_file_heading("\n\n# Changelog\n"));
+        assert!(!has_file_heading(""));
+        assert!(!has_file_heading("## [0.2.0] - 2026-08-22\n"));
+        assert!(!has_file_heading("#NoSpace\n"));
     }
 }

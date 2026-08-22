@@ -49,6 +49,8 @@ issue_ref: '#123'
 `logcraft bundle` reads all entries, groups them by type, resolves the highest semver bump, and prepends a section to `CHANGELOG.md`:
 
 ```markdown
+# Changelog
+
 ## [1.2.0] - 2026-03-30
 
 ### Features
@@ -79,11 +81,11 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 
 ### `logcraft bundle` flags
 
-| Flag            | Effect                                                               |
-| --------------- | -------------------------------------------------------------------- |
-| `--dry-run`     | Print the section and the files that would be deleted; write nothing |
-| `--keep`        | Write the changelog file but leave entry files in place              |
-| `--format json` | Emit the release as JSON instead of markdown                         |
+| Flag            | Effect                                                                    |
+| --------------- | ------------------------------------------------------------------------- |
+| `--dry-run`     | Print the section (and `# Changelog` if it would be added); write nothing |
+| `--keep`        | Write the changelog file but leave entry files in place                   |
+| `--format json` | Emit the release as JSON instead of markdown                              |
 
 ## Configuration (`.changelogs/config.yml`)
 
