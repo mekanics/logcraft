@@ -1,7 +1,7 @@
 use chrono::Local;
 use std::path::Path;
 
-use crate::config::load_config;
+use crate::config::{load_config, CHANGELOGS_DIR};
 use crate::entry::load_entries;
 use crate::error::ChangelogError;
 use crate::format::{group_entries, render_json, render_markdown, BundleEntry, BundleOutput};
@@ -23,11 +23,10 @@ pub struct BundleArgs {
 pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     let config = load_config()?;
     let changelog_path = config.changelog_path()?;
-    let unreleased_dir = Path::new(&config.unreleased_dir);
-    let entry_pairs = load_entries(unreleased_dir)?;
+    let entry_pairs = load_entries(Path::new(CHANGELOGS_DIR))?;
 
     if entry_pairs.is_empty() {
-        return Err(ChangelogError::NoEntries(config.unreleased_dir.clone()));
+        return Err(ChangelogError::NoEntries);
     }
 
     let entry_list: Vec<_> = entry_pairs.iter().map(|(_, e)| e.clone()).collect();
@@ -108,10 +107,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         for path in &paths {
             std::fs::remove_file(path)?;
         }
-        println!(
-            "Deleted {} entry file(s) from {}/",
-            count, config.unreleased_dir
-        );
+        println!("Deleted {count} entry file(s) from {CHANGELOGS_DIR}/");
     } else {
         println!("Kept {} entry file(s) (--keep flag set)", paths.len());
     }
@@ -169,7 +165,6 @@ author: test
         // Write a config
         let config = Config {
             current_version: Some("1.0.0".into()),
-            unreleased_dir: ".changelogs".into(),
             ..Config::default()
         };
         let config_yaml = serde_yaml::to_string(&config).unwrap();
@@ -199,7 +194,6 @@ author: test
         let config = Config {
             current_version: None,
             version_files: vec![],
-            unreleased_dir: ".changelogs".into(),
             ..Config::default()
         };
         let config_yaml = serde_yaml::to_string(&config).unwrap();
@@ -337,7 +331,6 @@ author: test
         let (dir, _) = setup_bundle_dir();
         let config = Config {
             current_version: Some("1.0.0".into()),
-            unreleased_dir: ".changelogs".into(),
             changelog_path: Some(path.into()),
             ..Config::default()
         };
@@ -485,6 +478,27 @@ author: test
         assert!(
             err.to_string().contains("changelog_path"),
             "error should name the field, got: {err}"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_no_entries_names_changelogs_dir() {
+        let dir = TempDir::new().unwrap();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: true,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .expect_err("bundling with no pending entries must fail");
+        let message = err.to_string();
+        assert!(
+            message.contains(".changelogs"),
+            "error should name the entry directory, got: {message}"
         );
     }
 }

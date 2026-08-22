@@ -1,16 +1,15 @@
 use std::path::Path;
 
-use crate::config::load_config;
+use crate::config::{load_config, CHANGELOGS_DIR};
 use crate::entry::{load_entries, resolve_heading, resolve_omit};
 use crate::error::ChangelogError;
 
 pub fn run() -> Result<(), ChangelogError> {
     let config = load_config()?;
-    let unreleased_dir = Path::new(&config.unreleased_dir);
-    let entries = load_entries(unreleased_dir)?;
+    let entries = load_entries(Path::new(CHANGELOGS_DIR))?;
 
     if entries.is_empty() {
-        println!("No unreleased entries found in {}", config.unreleased_dir);
+        println!("No unreleased entries found in {CHANGELOGS_DIR}");
         return Ok(());
     }
 

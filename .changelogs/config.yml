@@ -1,8 +1,6 @@
 version_files:
   - Cargo.toml
 
-unreleased_dir: .changelogs
-
 type_definitions:
   breaking:
     heading: "Breaking Changes"

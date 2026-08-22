@@ -91,7 +91,6 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 default_author: alex
 current_version: '1.0.0'
 version_files: ['Cargo.toml', 'package.json']
-unreleased_dir: .changelogs
 
 type_definitions:
   breaking:

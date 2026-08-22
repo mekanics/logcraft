@@ -9,8 +9,8 @@ pub enum ChangelogError {
     #[error("Invalid version string: {0}")]
     InvalidVersion(String),
 
-    #[error("No unreleased entries found in {0}")]
-    NoEntries(String),
+    #[error("No unreleased entries found in .changelogs")]
+    NoEntries,
 
     #[error("Git error: {0}")]
     Git(String),

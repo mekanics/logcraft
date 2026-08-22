@@ -1,25 +1,23 @@
 use std::path::Path;
 
-use crate::config::{save_config, Config};
+use crate::config::{save_config, Config, CHANGELOGS_DIR};
 use crate::error::ChangelogError;
 
 pub fn run() -> Result<(), ChangelogError> {
-    let config_path = Path::new(".changelogs/config.yml");
+    let dir = Path::new(CHANGELOGS_DIR);
+    let config_path = dir.join("config.yml");
 
-    // Create .changelogs/ directory first
-    let dir = Path::new(".changelogs");
     if !dir.exists() {
         std::fs::create_dir_all(dir)?;
-        println!("Created .changelogs/");
+        println!("Created {CHANGELOGS_DIR}/");
     }
 
-    // Write config if it doesn't exist
     if config_path.exists() {
-        eprintln!("Warning: .changelogs/config.yml already exists, skipping.");
+        eprintln!("Warning: {CHANGELOGS_DIR}/config.yml already exists, skipping.");
     } else {
         let config = Config::default();
         save_config(&config)?;
-        println!("Created .changelogs/config.yml");
+        println!("Created {CHANGELOGS_DIR}/config.yml");
     }
 
     Ok(())
@@ -45,18 +43,16 @@ mod tests {
         run_in_dir(|dir| {
             run().unwrap();
             assert!(
-                dir.join(".changelogs").exists(),
+                dir.join(CHANGELOGS_DIR).exists(),
                 ".changelogs dir should exist"
             );
+            let config_path = dir.join(CHANGELOGS_DIR).join("config.yml");
+            assert!(config_path.exists(), ".changelogs/config.yml should exist");
+            let content = std::fs::read_to_string(&config_path).unwrap();
+            let parsed: Config = serde_yaml::from_str(&content).unwrap();
             assert!(
-                dir.join(".changelogs/config.yml").exists(),
-                ".changelogs/config.yml should exist"
-            );
-            // Verify it contains valid YAML with correct unreleased_dir
-            let content = std::fs::read_to_string(dir.join(".changelogs/config.yml")).unwrap();
-            assert!(
-                content.contains(".changelogs"),
-                "config should reference .changelogs"
+                parsed.changelog_path.is_none(),
+                "init must not emit the default changelog_path key"
             );
             assert!(
                 !content.contains("changelog_path"),
@@ -71,12 +67,12 @@ mod tests {
         run_in_dir(|dir| {
             run().unwrap();
             let content_before =
-                std::fs::read_to_string(dir.join(".changelogs/config.yml")).unwrap();
+                std::fs::read_to_string(dir.join(CHANGELOGS_DIR).join("config.yml")).unwrap();
 
             // Run again — should not error or overwrite
             run().unwrap();
             let content_after =
-                std::fs::read_to_string(dir.join(".changelogs/config.yml")).unwrap();
+                std::fs::read_to_string(dir.join(CHANGELOGS_DIR).join("config.yml")).unwrap();
 
             assert_eq!(
                 content_before, content_after,

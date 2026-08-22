@@ -4,6 +4,9 @@ use std::path::{Component, Path};
 
 use crate::error::ChangelogError;
 
+/// Layout directory for `config.yml` and pending entry files.
+pub const CHANGELOGS_DIR: &str = ".changelogs";
+
 /// Per-type configuration for headings, bump defaults, sort order, and omit behaviour.
 /// All fields are optional — only specify what you want to override from built-in defaults.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -32,8 +35,6 @@ pub struct Config {
     pub current_version: Option<String>,
     #[serde(default)]
     pub version_files: Vec<String>,
-    #[serde(default = "Config::default_unreleased_dir")]
-    pub unreleased_dir: String,
     /// The repo's changelog file, CWD-relative. Unset means CHANGELOG.md.
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,7 +52,6 @@ impl Default for Config {
             default_author: None,
             current_version: None,
             version_files: vec![],
-            unreleased_dir: Self::default_unreleased_dir(),
             changelog_path: None,
             type_definitions: IndexMap::new(),
         }
@@ -59,10 +59,6 @@ impl Default for Config {
 }
 
 impl Config {
-    pub fn default_unreleased_dir() -> String {
-        ".changelogs".into()
-    }
-
     pub fn default_changelog_path() -> &'static str {
         "CHANGELOG.md"
     }
@@ -115,7 +111,7 @@ impl Config {
 }
 
 pub fn load_config() -> Result<Config, ChangelogError> {
-    load_config_from(Path::new(".changelogs/config.yml"))
+    load_config_from(&Path::new(CHANGELOGS_DIR).join("config.yml"))
 }
 
 pub fn load_config_from(path: &Path) -> Result<Config, ChangelogError> {
@@ -128,12 +124,12 @@ pub fn load_config_from(path: &Path) -> Result<Config, ChangelogError> {
 }
 
 pub fn save_config(config: &Config) -> Result<(), ChangelogError> {
-    let dir = Path::new(".changelogs");
+    let dir = Path::new(CHANGELOGS_DIR);
     if !dir.exists() {
         std::fs::create_dir_all(dir)?;
     }
     let content = serde_yaml::to_string(config)?;
-    std::fs::write(".changelogs/config.yml", content)?;
+    std::fs::write(dir.join("config.yml"), content)?;
     Ok(())
 }
 
@@ -152,23 +148,6 @@ mod tests {
     }
 
     #[test]
-    fn test_config_default_unreleased_dir() {
-        let config = Config::default();
-        assert_eq!(config.unreleased_dir, ".changelogs");
-    }
-
-    #[test]
-    fn test_config_no_released_dir() {
-        // Compile-time check: Config struct must not have released_dir field.
-        // This test just instantiates Config::default() — if released_dir existed
-        // and were required, it would fail to compile.
-        let config = Config::default();
-        assert_eq!(config.unreleased_dir, ".changelogs");
-        // If released_dir field existed, the line below would need to compile:
-        // let _ = config.released_dir; — it should not compile.
-    }
-
-    #[test]
     fn test_load_config_from_changelogs_dir() {
         let dir = TempDir::new().unwrap();
         let changelogs_dir = dir.path().join(".changelogs");
@@ -179,7 +158,6 @@ default_author: alex
 current_version: "2.0.0"
 version_files:
   - Cargo.toml
-unreleased_dir: .changelogs
 type_definitions:
   feat:
     heading: "Features"
@@ -190,7 +168,6 @@ type_definitions:
         let config = load_config_from(&config_path).unwrap();
         assert_eq!(config.default_author, Some("alex".into()));
         assert_eq!(config.current_version, Some("2.0.0".into()));
-        assert_eq!(config.unreleased_dir, ".changelogs");
         assert_eq!(
             config.type_definitions["feat"].heading.as_deref(),
             Some("Features")
@@ -205,7 +182,6 @@ type_definitions:
         assert!(config.default_author.is_none());
         assert!(config.current_version.is_none());
         assert!(config.version_files.is_empty());
-        assert_eq!(config.unreleased_dir, ".changelogs");
         assert!(config.type_definitions.is_empty());
     }
 
@@ -219,7 +195,6 @@ current_version: "1.0.0"
 version_files:
   - Cargo.toml
   - package.json
-unreleased_dir: .changelogs
 type_definitions:
   feat:
     heading: "Features"
@@ -235,7 +210,6 @@ type_definitions:
         assert_eq!(config.default_author, Some("alex".into()));
         assert_eq!(config.current_version, Some("1.0.0".into()));
         assert_eq!(config.version_files, vec!["Cargo.toml", "package.json"]);
-        assert_eq!(config.unreleased_dir, ".changelogs");
         assert_eq!(
             config.type_definitions["fix"].heading.as_deref(),
             Some("Bug Fixes")
@@ -250,7 +224,6 @@ type_definitions:
         assert!(config.default_author.is_none());
         assert!(config.current_version.is_none());
         assert!(config.version_files.is_empty());
-        assert_eq!(config.unreleased_dir, ".changelogs");
         assert!(config.type_definitions.is_empty());
     }
 
@@ -300,7 +273,7 @@ type_definitions:
     fn test_load_config_missing_changelog_path_defaults() {
         let dir = TempDir::new().unwrap();
         let config_path = dir.path().join("config.yml");
-        std::fs::write(&config_path, "unreleased_dir: .changelogs\n").unwrap();
+        std::fs::write(&config_path, "version_files: []\n").unwrap();
         let config = load_config_from(&config_path).unwrap();
         assert!(config.changelog_path.is_none());
         assert_eq!(config.changelog_path().unwrap(), "CHANGELOG.md");

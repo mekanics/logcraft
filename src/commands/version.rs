@@ -1,14 +1,13 @@
 use std::path::Path;
 
-use crate::config::load_config;
+use crate::config::{load_config, CHANGELOGS_DIR};
 use crate::entry::load_entries;
 use crate::error::ChangelogError;
 use crate::semver::{detect_version_from_files, resolve_bump, Version};
 
 pub fn run() -> Result<(), ChangelogError> {
     let config = load_config()?;
-    let unreleased_dir = Path::new(&config.unreleased_dir);
-    let entries = load_entries(unreleased_dir)?;
+    let entries = load_entries(Path::new(CHANGELOGS_DIR))?;
     let entry_list: Vec<_> = entries.into_iter().map(|(_, e)| e).collect();
 
     let bump = resolve_bump(&entry_list);

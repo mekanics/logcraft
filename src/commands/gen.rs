@@ -2,7 +2,7 @@ use std::path::Path;
 
 use dialoguer::{Input, Select};
 
-use crate::config::load_config;
+use crate::config::{load_config, CHANGELOGS_DIR};
 use crate::entry::{resolve_default_bump, resolve_omit, save_entry, BumpLevel, Entry, EntryType};
 use crate::error::ChangelogError;
 use crate::git;
@@ -107,8 +107,7 @@ pub fn run(args: GenArgs) -> Result<(), ChangelogError> {
         issue_ref,
     };
 
-    let unreleased_dir = Path::new(&config.unreleased_dir);
-    let path = save_entry(unreleased_dir, &entry)?;
+    let path = save_entry(Path::new(CHANGELOGS_DIR), &entry)?;
     println!("Created {}", path.display());
 
     Ok(())
