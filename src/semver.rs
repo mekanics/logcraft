@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use crate::entry::{BumpLevel, Entry};
 use crate::error::ChangelogError;
 
@@ -68,43 +66,10 @@ pub fn resolve_bump(entries: &[Entry]) -> BumpLevel {
         .unwrap_or(BumpLevel::Patch)
 }
 
-pub fn detect_version_from_files(files: &[String]) -> Option<String> {
-    for file in files {
-        if let Some(version) = detect_from_file(Path::new(file)) {
-            return Some(version);
-        }
-    }
-    None
-}
-
-fn detect_from_file(path: &Path) -> Option<String> {
-    let filename = path.file_name()?.to_str()?;
-    let content = std::fs::read_to_string(path).ok()?;
-
-    match filename {
-        "Cargo.toml" => {
-            // Search for `version = "..."` line
-            let re = regex::Regex::new(r#"^version\s*=\s*"([^"]+)""#).unwrap();
-            for line in content.lines() {
-                if let Some(caps) = re.captures(line) {
-                    return Some(caps[1].to_string());
-                }
-            }
-            None
-        }
-        "package.json" => {
-            let json: serde_json::Value = serde_json::from_str(&content).ok()?;
-            json.get("version")?.as_str().map(|s| s.to_string())
-        }
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::entry::{BumpLevel, Entry, EntryType};
-    use tempfile::TempDir;
 
     fn make_entry(bump: BumpLevel) -> Entry {
         Entry {
@@ -162,23 +127,5 @@ mod tests {
                 patch: 0
             }
         );
-    }
-
-    #[test]
-    fn test_detect_version_from_cargo_toml() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("Cargo.toml");
-        std::fs::write(&path, "[package]\nname = \"foo\"\nversion = \"1.4.2\"\n").unwrap();
-        let result = detect_version_from_files(&[path.to_str().unwrap().to_string()]);
-        assert_eq!(result, Some("1.4.2".into()));
-    }
-
-    #[test]
-    fn test_detect_version_from_package_json() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("package.json");
-        std::fs::write(&path, r#"{"name":"foo","version":"2.0.0"}"#).unwrap();
-        let result = detect_version_from_files(&[path.to_str().unwrap().to_string()]);
-        assert_eq!(result, Some("2.0.0".into()));
     }
 }

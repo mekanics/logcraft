@@ -35,6 +35,10 @@ pub struct Config {
     pub current_version: Option<String>,
     #[serde(default)]
     pub version_files: Vec<String>,
+    /// When true, markdown bundle creates one git commit of the files it touched.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub commit: bool,
     /// The repo's changelog file, CWD-relative. Unset means CHANGELOG.md.
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -52,6 +56,7 @@ impl Default for Config {
             default_author: None,
             current_version: None,
             version_files: vec![],
+            commit: false,
             changelog_path: None,
             type_definitions: IndexMap::new(),
         }
@@ -72,24 +77,7 @@ impl Config {
             .changelog_path
             .as_deref()
             .unwrap_or(Self::default_changelog_path());
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err(ChangelogError::InvalidChangelogPath(
-                "must not be empty".into(),
-            ));
-        }
-        let path = Path::new(trimmed);
-        if path.is_absolute() {
-            return Err(ChangelogError::InvalidChangelogPath(format!(
-                "{trimmed} is not a CWD-relative path"
-            )));
-        }
-        if path.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(ChangelogError::InvalidChangelogPath(format!(
-                "{trimmed} must not contain '..'"
-            )));
-        }
-        Ok(trimmed)
+        cwd_relative(raw).map_err(ChangelogError::InvalidChangelogPath)
     }
 
     /// Returns the list of type IDs for the gen prompt.
@@ -108,6 +96,22 @@ impl Config {
             ]
         }
     }
+}
+
+/// CWD-relative path confinement shared by changelog_path and version_files.
+pub(crate) fn cwd_relative(raw: &str) -> Result<&str, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("must not be empty".into());
+    }
+    let path = Path::new(trimmed);
+    if path.is_absolute() {
+        return Err(format!("{trimmed} is not a CWD-relative path"));
+    }
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!("{trimmed} must not contain '..'"));
+    }
+    Ok(trimmed)
 }
 
 pub fn load_config() -> Result<Config, ChangelogError> {
@@ -183,6 +187,7 @@ type_definitions:
         assert!(config.current_version.is_none());
         assert!(config.version_files.is_empty());
         assert!(config.type_definitions.is_empty());
+        assert!(!config.commit);
     }
 
     #[test]
@@ -345,5 +350,13 @@ type_definitions:
             err.to_string().contains("changelog_path"),
             "error should name the field, got: {err}"
         );
+    }
+
+    #[test]
+    fn test_this_repo_config_loads_without_commit() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(".changelogs/config.yml");
+        let config = load_config_from(&path).unwrap();
+        assert_eq!(config.version_files, vec!["Cargo.toml"]);
+        assert!(!config.commit, "this repo must not set commit: true yet");
     }
 }

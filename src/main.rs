@@ -5,6 +5,7 @@ mod error;
 mod format;
 mod git;
 mod semver;
+mod version_file;
 
 use clap::{Parser, Subcommand};
 use commands::bundle::{BundleArgs, OutputFormat};

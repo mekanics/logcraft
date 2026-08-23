@@ -46,7 +46,7 @@ author: alex
 issue_ref: '#123'
 ```
 
-`logcraft bundle` reads all entries, groups them by type, resolves the highest semver bump, and prepends a section to `CHANGELOG.md`:
+`logcraft bundle` reads all entries, groups them by type, resolves the highest semver bump, prepends a section to `CHANGELOG.md`, and writes that version into every listed version file:
 
 ```markdown
 # Changelog
@@ -81,18 +81,19 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 
 ### `logcraft bundle` flags
 
-| Flag            | Effect                                                                    |
-| --------------- | ------------------------------------------------------------------------- |
-| `--dry-run`     | Print the section (and `# Changelog` if it would be added); write nothing |
-| `--keep`        | Write the changelog file but leave entry files in place                   |
-| `--format json` | Emit the release as JSON instead of markdown                              |
+| Flag            | Effect                                                               |
+| --------------- | -------------------------------------------------------------------- |
+| `--dry-run`     | Print the section, version-file writes, and deletions; write nothing |
+| `--keep`        | Write the changelog file but leave entry files in place              |
+| `--format json` | Emit the release as JSON instead of markdown                         |
 
 ## Configuration (`.changelogs/config.yml`)
 
 ```yaml
 default_author: alex
 current_version: '1.0.0'
-version_files: ['Cargo.toml', 'package.json']
+version_files: ['Cargo.toml']
+# commit: true
 
 type_definitions:
   breaking:
@@ -118,7 +119,17 @@ All fields are optional with sensible defaults — an empty config works.
 
 `changelog_path` is the repo's changelog file. Omit the key (or set it to `null`) to use `CHANGELOG.md`. If set, it must be CWD-relative: empty, absolute, and `..` values are rejected. Parent directories are created on `bundle` if missing. See [ADR-006](docs/adr/ADR-006-cwd-relative-changelog-path.md).
 
-`version_files` takes precedence over `current_version`: logcraft reads the current version from your project manifest, so you never have to keep the config in sync with a release. Set `current_version` only if you have no `Cargo.toml` or `package.json`.
+`version_files` is an exact set of manifests logcraft may read and write. List only files this project has — a missing file, or a filename outside the supported set, is an error on `bundle`, `version`, and `status`. The first file supplies the current version; markdown `bundle` writes the next version into every listed file. An empty list falls back to `current_version` and writes no manifest.
+
+| Filename         | Version field                                                                    |
+| ---------------- | -------------------------------------------------------------------------------- |
+| `Cargo.toml`     | `package.version`, or `workspace.package.version` when that is the only one      |
+| `package.json`   | the top-level `version` key                                                      |
+| `pyproject.toml` | `project.version` (PEP-621) and `tool.poetry.version`; both are updated together |
+
+Fields are addressed by their position in the file, not by pattern matching, so a dependency's pinned version is never mistaken for the project's own. Comments, key order, and indentation survive the write — including a trailing comment on the version line. A `Cargo.toml` whose version is inherited (`version.workspace = true`), or a `pyproject.toml` with `dynamic = ["version"]`, is rejected rather than guessed at, as is a `pyproject.toml` whose two declarations disagree. See [ADR-009](docs/adr/ADR-009-table-addressed-version-fields.md).
+
+`commit` defaults to false and is omitted from `init`. When true, markdown `bundle` (not `--dry-run`, not `--format json`) creates one git commit of the files it touched, message `chore: release {version}`. Git must be available, the command must run from the work-tree root, and files outside that touch set must be clean. No tag, no push.
 
 ### Entry types
 

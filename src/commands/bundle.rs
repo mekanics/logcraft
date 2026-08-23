@@ -1,5 +1,5 @@
 use chrono::Local;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::{load_config, CHANGELOGS_DIR};
 use crate::entry::load_entries;
@@ -8,7 +8,9 @@ use crate::format::{
     compose_changelog, group_entries, has_file_heading, render_json, render_markdown, BundleEntry,
     BundleOutput, FILE_HEADING,
 };
-use crate::semver::{detect_version_from_files, resolve_bump, Version};
+use crate::git;
+use crate::semver::{resolve_bump, Version};
+use crate::version_file::VersionFiles;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OutputFormat {
@@ -33,15 +35,18 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     }
 
     let entry_list: Vec<_> = entry_pairs.iter().map(|(_, e)| e.clone()).collect();
-    let paths: Vec<_> = entry_pairs.iter().map(|(p, _)| p.clone()).collect();
+    let entry_paths: Vec<_> = entry_pairs.iter().map(|(p, _)| p.clone()).collect();
+
+    let files = VersionFiles::open(&config.version_files)?;
 
     // Determine version
     let version = if let Some(v) = args.version {
         v
     } else {
-        // Auto-calculate from highest bump
         let bump = resolve_bump(&entry_list);
-        let current_version = detect_version_from_files(&config.version_files)
+        let current_version = files
+            .current()
+            .map(str::to_string)
             .or_else(|| config.current_version.clone())
             .ok_or_else(|| {
                 ChangelogError::InvalidVersion(
@@ -83,6 +88,14 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         }
     };
 
+    let will_write = args.format == OutputFormat::Markdown && !args.dry_run;
+    let will_commit = will_write && config.commit;
+
+    if will_commit {
+        let touch = touch_set(changelog_path, files.paths(), &entry_paths, args.keep);
+        git::ensure_ready_to_commit(&touch)?;
+    }
+
     // Dry-run: show what would happen without making changes
     if args.dry_run {
         if args.format == OutputFormat::Markdown {
@@ -92,11 +105,20 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
             }
         }
         println!("{}", output_text);
+        for path in files.paths() {
+            println!("[dry-run] Would update {} to {version}", path.display());
+        }
         if !args.keep {
-            println!("\n[dry-run] Would delete {} entry file(s):", paths.len());
-            for path in &paths {
+            println!(
+                "\n[dry-run] Would delete {} entry file(s):",
+                entry_paths.len()
+            );
+            for path in &entry_paths {
                 println!("  {}", path.display());
             }
+        }
+        if config.commit && args.format == OutputFormat::Markdown {
+            println!("[dry-run] Would commit: chore: release {version}");
         }
         println!("\n[dry-run] No files were changed.");
         return Ok(());
@@ -106,22 +128,48 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     if args.format == OutputFormat::Markdown {
         prepend_to_changelog(changelog_path, &output_text)?;
         println!("Updated {}", changelog_path);
+        files.write(&version)?;
+        for path in files.paths() {
+            println!("Updated {}", path.display());
+        }
     } else {
         println!("{}", output_text);
     }
 
     // Delete or keep entry files
     if !args.keep {
-        let count = paths.len();
-        for path in &paths {
+        let count = entry_paths.len();
+        for path in &entry_paths {
             std::fs::remove_file(path)?;
         }
         println!("Deleted {count} entry file(s) from {CHANGELOGS_DIR}/");
     } else {
-        println!("Kept {} entry file(s) (--keep flag set)", paths.len());
+        println!("Kept {} entry file(s) (--keep flag set)", entry_paths.len());
+    }
+
+    if will_commit {
+        let touch = touch_set(changelog_path, files.paths(), &entry_paths, args.keep);
+        let message = format!("chore: release {version}");
+        git::commit_paths(&touch, &message)?;
+        println!("Committed {message}");
     }
 
     Ok(())
+}
+
+fn touch_set(
+    changelog_path: &str,
+    version_files: &[PathBuf],
+    entry_paths: &[PathBuf],
+    keep: bool,
+) -> Vec<PathBuf> {
+    let mut touch = Vec::new();
+    touch.push(PathBuf::from(changelog_path));
+    touch.extend(version_files.iter().cloned());
+    if !keep {
+        touch.extend(entry_paths.iter().cloned());
+    }
+    touch
 }
 
 fn read_existing_changelog(path: impl AsRef<Path>) -> Result<String, ChangelogError> {
@@ -630,6 +678,330 @@ author: test
         assert!(
             message.contains(".changelogs"),
             "error should name the entry directory, got: {message}"
+        );
+    }
+
+    fn setup_bundle_dir_with_cargo(version: &str) -> TempDir {
+        let (dir, _) = setup_bundle_dir();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            format!("[package]\nname = \"foo\"\nversion = \"{version}\"\n"),
+        )
+        .unwrap();
+        let config = Config {
+            current_version: None,
+            version_files: vec!["Cargo.toml".into()],
+            ..Config::default()
+        };
+        std::fs::write(
+            dir.path().join(".changelogs/config.yml"),
+            serde_yaml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_writes_cargo_toml_to_next_version() {
+        let dir = setup_bundle_dir_with_cargo("1.0.0");
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert!(
+            cargo.contains("version = \"1.1.0\""),
+            "bundle must write the next version, got: {cargo}"
+        );
+        let changelog = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap();
+        assert!(
+            changelog.contains("## [1.1.0]"),
+            "changelog heading must match the manifest, got: {changelog}"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_writes_every_listed_version_file() {
+        let dir = setup_bundle_dir_with_cargo("1.0.0");
+        std::fs::write(
+            dir.path().join("package.json"),
+            "{\n\t\"name\": \"foo\",\n\t\"version\": \"0.9.0\"\n}\n",
+        )
+        .unwrap();
+        let config = Config {
+            version_files: vec!["Cargo.toml".into(), "package.json".into()],
+            ..Config::default()
+        };
+        std::fs::write(
+            dir.path().join(".changelogs/config.yml"),
+            serde_yaml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.2.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        assert!(std::fs::read_to_string(dir.path().join("Cargo.toml"))
+            .unwrap()
+            .contains("1.2.0"));
+        let pkg = std::fs::read_to_string(dir.path().join("package.json")).unwrap();
+        assert!(pkg.contains("1.2.0"));
+        assert!(pkg.contains('\t'), "package.json tabs must survive");
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_missing_version_file_does_not_write_changelog() {
+        let (dir, _) = setup_bundle_dir();
+        let config = Config {
+            current_version: Some("1.0.0".into()),
+            version_files: vec!["Cargo.toml".into()],
+            ..Config::default()
+        };
+        std::fs::write(
+            dir.path().join(".changelogs/config.yml"),
+            serde_yaml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .expect_err("missing listed version file must fail");
+        assert!(err.to_string().contains("version file"), "got: {err}");
+        assert!(
+            !dir.path().join("CHANGELOG.md").exists(),
+            "changelog must not be written when the exact set fails"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_dry_run_does_not_write_version_files() {
+        let dir = setup_bundle_dir_with_cargo("1.0.0");
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: true,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert!(
+            cargo.contains("version = \"1.0.0\""),
+            "dry-run must not bump Cargo.toml, got: {cargo}"
+        );
+        assert!(!dir.path().join("CHANGELOG.md").exists());
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_json_does_not_write_version_files() {
+        let dir = setup_bundle_dir_with_cargo("1.0.0");
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Json,
+            },
+        )
+        .unwrap();
+        let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert!(
+            cargo.contains("version = \"1.0.0\""),
+            "json format must not bump Cargo.toml, got: {cargo}"
+        );
+        assert!(!dir.path().join("CHANGELOG.md").exists());
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_empty_version_files_does_not_create_manifest() {
+        let (dir, _) = setup_bundle_dir();
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.1.0".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        assert!(dir.path().join("CHANGELOG.md").exists());
+        assert!(
+            !dir.path().join("Cargo.toml").exists(),
+            "empty version_files must not create a manifest"
+        );
+    }
+
+    fn git_in(dir: &std::path::Path, args: &[&str]) {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn setup_git_bundle(commit: bool) -> TempDir {
+        let dir = setup_bundle_dir_with_cargo("1.0.0");
+        if commit {
+            let mut config: Config = serde_yaml::from_str(
+                &std::fs::read_to_string(dir.path().join(".changelogs/config.yml")).unwrap(),
+            )
+            .unwrap();
+            config.commit = true;
+            std::fs::write(
+                dir.path().join(".changelogs/config.yml"),
+                serde_yaml::to_string(&config).unwrap(),
+            )
+            .unwrap();
+        }
+        git_in(dir.path(), &["init"]);
+        git_in(dir.path(), &["config", "user.email", "test@example.com"]);
+        git_in(dir.path(), &["config", "user.name", "Test"]);
+        git_in(dir.path(), &["config", "commit.gpgsign", "false"]);
+        git_in(dir.path(), &["config", "core.hooksPath", "/dev/null"]);
+        git_in(dir.path(), &["add", "-A"]);
+        git_in(dir.path(), &["commit", "-m", "init"]);
+        dir
+    }
+
+    fn git_log_subject(dir: &std::path::Path) -> String {
+        let output = std::process::Command::new("git")
+            .args(["log", "-1", "--format=%s"])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_commit_creates_release_commit() {
+        let dir = setup_git_bundle(true);
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: false,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        assert_eq!(git_log_subject(dir.path()), "chore: release 1.1.0");
+        let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert!(cargo.contains("1.1.0"));
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_commit_dirty_unrelated_writes_nothing() {
+        let dir = setup_git_bundle(true);
+        std::fs::write(dir.path().join("notes.txt"), "wip\n").unwrap();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .expect_err("unrelated dirty files must fail commit");
+        assert!(err.to_string().contains("dirty"), "got: {err}");
+        let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert!(cargo.contains("1.0.0"));
+        assert!(!dir.path().join("CHANGELOG.md").exists());
+        assert_eq!(git_log_subject(dir.path()), "init");
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_commit_dry_run_does_not_commit() {
+        let dir = setup_git_bundle(true);
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: true,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        assert_eq!(git_log_subject(dir.path()), "init");
+        let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert!(cargo.contains("1.0.0"));
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_commit_false_does_not_commit() {
+        let dir = setup_git_bundle(false);
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        assert_eq!(git_log_subject(dir.path()), "init");
+        assert!(dir.path().join("CHANGELOG.md").exists());
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_json_does_not_commit() {
+        let dir = setup_git_bundle(true);
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Json,
+            },
+        )
+        .unwrap();
+        assert_eq!(git_log_subject(dir.path()), "init");
+        let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert!(
+            cargo.contains("1.0.0"),
+            "json format must not bump Cargo.toml, got: {cargo}"
         );
     }
 }

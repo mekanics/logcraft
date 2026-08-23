@@ -33,6 +33,6 @@ This creates a `.yml` file in `.changelogs/` that will be bundled into `CHANGELO
 logcraft status
 logcraft version
 
-# Bundle entries into CHANGELOG.md and delete the .yml files
+# Bundle entries into CHANGELOG.md, stamp Cargo.toml, delete the .yml files
 logcraft bundle
 ```

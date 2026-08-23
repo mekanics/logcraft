@@ -26,4 +26,7 @@ pub enum ChangelogError {
 
     #[error("Invalid changelog_path: {0}")]
     InvalidChangelogPath(String),
+
+    #[error("Invalid version file: {0}")]
+    InvalidVersionFile(String),
 }

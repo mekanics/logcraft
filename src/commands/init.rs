@@ -58,6 +58,10 @@ mod tests {
                 !content.contains("changelog_path"),
                 "init must not emit the default changelog_path key"
             );
+            assert!(
+                !content.contains("commit:"),
+                "init must not emit the default commit key"
+            );
         });
     }
 
