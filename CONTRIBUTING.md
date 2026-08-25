@@ -18,13 +18,13 @@ This creates a `.yml` file in `.changelogs/` that will be bundled into `CHANGELO
 
 ### Entry types
 
-| Type       | Semver bump | Appears in CHANGELOG |
-| ---------- | ----------- | -------------------- |
-| `feat`     | minor       | ✅                   |
-| `fix`      | patch       | ✅                   |
-| `breaking` | major       | ✅                   |
-| `chore`    | patch       | ❌ (omitted)         |
-| `docs`     | patch       | ❌ (omitted)         |
+| Type       | Semver bump |
+| ---------- | ----------- |
+| `feat`     | minor       |
+| `fix`      | patch       |
+| `breaking` | major       |
+| `chore`    | patch       |
+| `docs`     | patch       |
 
 ### At release time
 

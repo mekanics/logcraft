@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 use crate::config::Config;
-use crate::entry::{resolve_heading, resolve_omit, resolve_order, Entry, EntryType};
+use crate::entry::{resolve_heading, resolve_order, Entry, EntryType};
 use crate::error::ChangelogError;
 
 #[derive(Debug, Serialize)]
@@ -51,10 +51,6 @@ pub fn render_markdown(
 
     for (entry_type, entries) in groups {
         if entries.is_empty() {
-            continue;
-        }
-        // Skip omitted types
-        if resolve_omit(entry_type, config) {
             continue;
         }
         let heading = resolve_heading(entry_type, config);
@@ -243,7 +239,6 @@ mod tests {
                 heading: Some("Performance Improvements".into()),
                 bump: None,
                 order: Some(3),
-                omit: None,
             },
         );
         let entry = make_entry(
@@ -272,7 +267,6 @@ mod tests {
                 heading: Some("Bug Fixes".into()),
                 bump: None,
                 order: None,
-                omit: None,
             },
         );
         let entry = make_entry("Fix login redirect", EntryType::Fix, None, "bob");
@@ -288,32 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn test_omit_type_excluded_from_changelog() {
-        let mut config = Config::default();
-        config.type_definitions.insert(
-            "chore".into(),
-            TypeDef {
-                heading: Some("Chores".into()),
-                bump: None,
-                order: None,
-                omit: Some(true),
-            },
-        );
-        let chore = make_entry("Update deps", EntryType::Chore, None, "bot");
-        let feat = make_entry("New feature", EntryType::Feat, None, "alice");
-        let entries = [chore, feat];
-        let groups = group_entries(&entries, &config);
-        let refs: Vec<(EntryType, Vec<&Entry>)> = groups
-            .iter()
-            .map(|(t, e)| (t.clone(), e.to_vec()))
-            .collect();
-        let md = render_markdown("1.0.0", "2026-03-29", &refs, &config);
-        assert!(!md.contains("### Chores"), "Chores section must be absent");
-        assert!(!md.contains("Update deps"), "Chore entry must be absent");
-        assert!(md.contains("### Features"), "Features must still appear");
-    }
-
-    #[test]
     fn test_type_definitions_sort_order() {
         let mut config = Config::default();
         config.type_definitions.insert(
@@ -322,7 +290,6 @@ mod tests {
                 heading: Some("Security".into()),
                 bump: None,
                 order: Some(0), // before feat (order 1)
-                omit: None,
             },
         );
         let feat = make_entry("New feature", EntryType::Feat, None, "alice");

@@ -3,7 +3,7 @@ use std::path::Path;
 use dialoguer::{Input, Select};
 
 use crate::config::{load_config, CHANGELOGS_DIR};
-use crate::entry::{resolve_default_bump, resolve_omit, save_entry, BumpLevel, Entry, EntryType};
+use crate::entry::{resolve_default_bump, save_entry, BumpLevel, Entry, EntryType};
 use crate::error::ChangelogError;
 use crate::git;
 
@@ -62,17 +62,7 @@ pub fn run(args: GenArgs) -> Result<(), ChangelogError> {
             .default(0)
             .interact()
             .map_err(|e| ChangelogError::Io(std::io::Error::other(e.to_string())))?;
-        let selected = type_options[selection].parse::<EntryType>().unwrap();
-
-        // Warn if the selected type is omitted from CHANGELOG
-        if resolve_omit(&selected, &config) {
-            eprintln!(
-                "Note: entries of type '{}' are omitted from the CHANGELOG but still affect version bumping.",
-                type_options[selection]
-            );
-        }
-
-        selected
+        type_options[selection].parse::<EntryType>().unwrap()
     };
 
     // Determine bump — use arg, or smart default from type_definitions / built-in

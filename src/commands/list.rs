@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::config::{load_config, CHANGELOGS_DIR};
-use crate::entry::{load_entries, resolve_heading, resolve_omit};
+use crate::entry::{load_entries, resolve_heading};
 use crate::error::ChangelogError;
 
 pub fn run() -> Result<(), ChangelogError> {
@@ -33,14 +33,9 @@ pub fn run() -> Result<(), ChangelogError> {
             entry.title.clone()
         };
         let heading = resolve_heading(&entry.entry_type, &config);
-        let heading_cell = if resolve_omit(&entry.entry_type, &config) {
-            format!("{} [omit]", heading)
-        } else {
-            heading.into_owned()
-        };
         println!(
             "{:<10} {:<8} {:<30} {:<45} {:<15} {}",
-            entry.entry_type, bump_str, heading_cell, title, entry.author, issue
+            entry.entry_type, bump_str, heading, title, entry.author, issue
         );
     }
 

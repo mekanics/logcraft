@@ -201,17 +201,6 @@ pub fn resolve_order(entry_type: &EntryType, config: &crate::config::Config) -> 
     entry_type.sort_order() as i32
 }
 
-/// Resolve whether an entry type should be omitted from the CHANGELOG.
-/// Omitted types still count for bump resolution.
-pub fn resolve_omit(entry_type: &EntryType, config: &crate::config::Config) -> bool {
-    let type_str = entry_type.to_string();
-    config
-        .type_definitions
-        .get(&type_str)
-        .map(|d| d.is_omit())
-        .unwrap_or(false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,7 +251,6 @@ mod tests {
                 heading: None,
                 bump: Some(BumpLevel::Minor),
                 order: None,
-                omit: None,
             },
         );
         let et = EntryType::Custom("perf".into());
@@ -278,6 +266,6 @@ mod tests {
             resolve_default_bump(&EntryType::Feat, &config),
             BumpLevel::Minor
         );
-        assert!(!resolve_omit(&EntryType::Chore, &config));
+        assert_eq!(resolve_order(&EntryType::Chore, &config), 3);
     }
 }

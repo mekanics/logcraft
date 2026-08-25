@@ -1,5 +1,0 @@
-title: Drop unused unreleased_dir so the entry directory is always .changelogs
-type: chore
-bump: patch
-author: Alexandre Joly
-issue_ref: null

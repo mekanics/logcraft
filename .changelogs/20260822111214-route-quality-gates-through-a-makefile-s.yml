@@ -1,5 +1,0 @@
-title: Route quality gates through a Makefile so CI and git hooks share one contract
-type: chore
-bump: patch
-author: Alexandre Joly
-issue_ref: null

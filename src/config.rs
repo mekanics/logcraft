@@ -7,7 +7,7 @@ use crate::error::ChangelogError;
 /// Layout directory for `config.yml` and pending entry files.
 pub const CHANGELOGS_DIR: &str = ".changelogs";
 
-/// Per-type configuration for headings, bump defaults, sort order, and omit behaviour.
+/// Per-type configuration for headings, bump defaults, and sort order.
 /// All fields are optional — only specify what you want to override from built-in defaults.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TypeDef {
@@ -17,14 +17,6 @@ pub struct TypeDef {
     pub bump: Option<crate::entry::BumpLevel>,
     /// Sort order in CHANGELOG sections (lower = first). Default: built-in order or 99.
     pub order: Option<i32>,
-    /// If true, exclude section from CHANGELOG output (still counts for bump resolution)
-    pub omit: Option<bool>,
-}
-
-impl TypeDef {
-    pub fn is_omit(&self) -> bool {
-        self.omit.unwrap_or(false)
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,7 +35,7 @@ pub struct Config {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changelog_path: Option<String>,
-    /// Type definitions map: controls headings, bump defaults, order, omit per type.
+    /// Type definitions map: controls headings, bump defaults, and order per type.
     /// Keys are type IDs (e.g. "feat", "fix", "security"). Insertion order = gen prompt order.
     /// Built-in types (feat, fix, breaking, chore, docs) are always available as fallback.
     #[serde(default)]

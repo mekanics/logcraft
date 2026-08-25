@@ -18,9 +18,7 @@ type_definitions:
     heading: "Chores"
     bump: patch
     order: 3
-    omit: true
   docs:
     heading: "Documentation"
     bump: patch
     order: 4
-    omit: true

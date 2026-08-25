@@ -112,7 +112,6 @@ type_definitions:
     heading: 'Chores'
     bump: patch
     order: 3
-    omit: true
 ```
 
 All fields are optional with sensible defaults — an empty config works.
@@ -137,10 +136,9 @@ Fields are addressed by their position in the file, not by pattern matching, so 
 
 | Field     | Effect                                                                             |
 | --------- | ---------------------------------------------------------------------------------- |
-| `heading` | Section title in `CHANGELOG.md` (defaults to the type name)                        |
-| `bump`    | Bump level pre-selected in the `gen` prompt                                        |
-| `order`   | Section position; lower sorts first (unconfigured types sort last)                 |
-| `omit`    | Hide the section from `CHANGELOG.md` — entries still count toward the version bump |
+| `heading` | Section title in `CHANGELOG.md` (defaults to the type name)        |
+| `bump`    | Bump level pre-selected in the `gen` prompt                        |
+| `order`   | Section position; lower sorts first (unconfigured types sort last) |
 
 The key order of `type_definitions` is the order the `gen` prompt offers types in.
 
