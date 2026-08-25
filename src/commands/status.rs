@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::config::{load_config, CHANGELOGS_DIR};
 use crate::entry::load_entries;
 use crate::error::ChangelogError;
-use crate::semver::{resolve_bump, Version};
+use crate::semver::resolve_bump;
 use crate::version_file::VersionFiles;
 
 pub fn run() -> Result<(), ChangelogError> {
@@ -48,7 +48,7 @@ pub fn run() -> Result<(), ChangelogError> {
         .or_else(|| config.current_version.clone());
 
     if let Some(ver_str) = current_version {
-        match Version::parse(&ver_str) {
+        match files.parse_version(&ver_str) {
             Ok(ver) => {
                 let next = ver.bump(&bump);
                 println!("Next version: {} ({} bump)", next, bump_str);

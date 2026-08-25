@@ -118,15 +118,19 @@ All fields are optional with sensible defaults — an empty config works.
 
 `changelog_path` is the repo's changelog file. Omit the key (or set it to `null`) to use `CHANGELOG.md`. If set, it must be CWD-relative: empty, absolute, and `..` values are rejected. Parent directories are created on `bundle` if missing. See [ADR-006](docs/adr/ADR-006-cwd-relative-changelog-path.md).
 
-`version_files` is an exact set of manifests logcraft may read and write. List only files this project has — a missing file, or a filename outside the supported set, is an error on `bundle`, `version`, and `status`. The first file supplies the current version; markdown `bundle` writes the next version into every listed file. An empty list falls back to `current_version` and writes no manifest.
+`version_files` is an exact set of manifests logcraft may read and write. List only files this project has — a missing file, or a path outside the supported set, is an error on `bundle`, `version`, and `status`. The first file supplies the current version; markdown `bundle` writes the next version into every listed file. An empty list falls back to `current_version` and writes no manifest.
 
-| Filename         | Version field                                                                    |
-| ---------------- | -------------------------------------------------------------------------------- |
-| `Cargo.toml`     | `package.version`, or `workspace.package.version` when that is the only one      |
-| `package.json`   | the top-level `version` key                                                      |
-| `pyproject.toml` | `project.version` (PEP-621) and `tool.poetry.version`; both are updated together |
+`bundle <VERSION>` must be `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild. A prerelease or a non-version is an error and writes nothing.
 
-Fields are addressed by their position in the file, not by pattern matching, so a dependency's pinned version is never mistaken for the project's own. Comments, key order, and indentation survive the write — including a trailing comment on the version line. A `Cargo.toml` whose version is inherited (`version.workspace = true`), or a `pyproject.toml` with `dynamic = ["version"]`, is rejected rather than guessed at, as is a `pyproject.toml` whose two declarations disagree. See [ADR-009](docs/adr/ADR-009-table-addressed-version-fields.md).
+| Path                               | Version field                                                                    |
+| ---------------------------------- | -------------------------------------------------------------------------------- |
+| `Cargo.toml`                       | `package.version`, or `workspace.package.version` when that is the only one      |
+| `package.json`                     | the top-level `version` key                                                      |
+| `pyproject.toml`                   | `project.version` (PEP-621) and `tool.poetry.version`; both are updated together |
+| `*.csproj`, `*.fsproj`, `*.vbproj` | `<Version>` and/or `<VersionPrefix>`; both are updated together                  |
+| `Directory.Build.props`            | same MSBuild properties                                                          |
+
+Fields are addressed by their position in the file, not by pattern matching, so a dependency's pinned version is never mistaken for the project's own. Comments, key order, and indentation survive the write — including a trailing comment on the version line. A `Cargo.toml` whose version is inherited (`version.workspace = true`), a `pyproject.toml` with `dynamic = ["version"]`, an MSBuild file with `<VersionSuffix>`, or a `pyproject.toml` / MSBuild file whose two declarations disagree, is rejected rather than guessed at. See [ADR-009](docs/adr/ADR-009-table-addressed-version-fields.md), [ADR-011](docs/adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md), and [ADR-012](docs/adr/ADR-012-msbuild-version-files.md).
 
 `commit` defaults to false and is omitted from `init`. When true, markdown `bundle` (not `--dry-run`, not `--format json`) creates one git commit of the files it touched, message `chore: release {version}`. Git must be available, the command must run from the work-tree root, and files outside that touch set must be clean. No tag, no push.
 
@@ -134,8 +138,8 @@ Fields are addressed by their position in the file, not by pattern matching, so 
 
 `feat`, `fix`, `breaking`, `chore`, and `docs` work out of the box. Any other name — `security`, `perf`, `refactor` — is a valid custom type; give it a `type_definitions` block to control how it appears.
 
-| Field     | Effect                                                                             |
-| --------- | ---------------------------------------------------------------------------------- |
+| Field     | Effect                                                             |
+| --------- | ------------------------------------------------------------------ |
 | `heading` | Section title in `CHANGELOG.md` (defaults to the type name)        |
 | `bump`    | Bump level pre-selected in the `gen` prompt                        |
 | `order`   | Section position; lower sorts first (unconfigured types sort last) |

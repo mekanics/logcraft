@@ -1,4 +1,5 @@
 mod cargo_toml;
+mod msbuild;
 mod package_json;
 mod pyproject;
 mod toml_field;
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::cwd_relative;
 use crate::error::ChangelogError;
+use crate::semver::Version;
 
 #[derive(Debug)]
 struct Snapshot {
@@ -17,12 +19,13 @@ struct Snapshot {
     format: Format,
 }
 
-/// The manifests logcraft knows how to read and write, keyed by filename.
-#[derive(Clone, Copy, Debug)]
+/// The manifests logcraft knows how to read and write, keyed by filename or extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Format {
     CargoToml,
     PackageJson,
     PyProject,
+    MsBuild,
 }
 
 /// Exact set of version files: fail-closed snapshot, surgical write.
@@ -52,12 +55,8 @@ impl VersionFiles {
                 return Err(invalid(rel, "listed more than once"));
             }
             let path = Path::new(rel);
-            let name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .ok_or_else(|| invalid(rel, "unknown filename"))?;
             let format =
-                Format::from_filename(name).ok_or_else(|| invalid(rel, "unknown filename"))?;
+                Format::from_path(path).ok_or_else(|| invalid(rel, "not a known version file"))?;
             let source = match std::fs::read_to_string(path) {
                 Ok(s) => s,
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -92,6 +91,20 @@ impl VersionFiles {
         &self.paths
     }
 
+    /// Parse under the syntax every listed format accepts.
+    pub fn parse_version(&self, s: &str) -> Result<Version, ChangelogError> {
+        Version::parse(s, self.allows_build_component())
+    }
+
+    /// False for an empty set: three-part only, matching today's behaviour.
+    fn allows_build_component(&self) -> bool {
+        !self.files.is_empty()
+            && self
+                .files
+                .iter()
+                .all(|f| f.format.permits_build_component())
+    }
+
     /// Write `next` into every listed file. No-op on an empty set.
     pub fn write(&self, next: &str) -> Result<(), ChangelogError> {
         if self.files.is_empty() {
@@ -119,12 +132,17 @@ fn invalid(path: &str, reason: &str) -> ChangelogError {
 }
 
 impl Format {
-    fn from_filename(name: &str) -> Option<Self> {
+    fn from_path(path: &Path) -> Option<Self> {
+        let name = path.file_name()?.to_str()?;
         match name {
             "Cargo.toml" => Some(Self::CargoToml),
             "package.json" => Some(Self::PackageJson),
             "pyproject.toml" => Some(Self::PyProject),
-            _ => None,
+            "Directory.Build.props" => Some(Self::MsBuild),
+            _ => match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+                "csproj" | "fsproj" | "vbproj" => Some(Self::MsBuild),
+                _ => None,
+            },
         }
     }
 
@@ -133,6 +151,7 @@ impl Format {
             Self::CargoToml => cargo_toml::extract(source),
             Self::PackageJson => package_json::extract(source),
             Self::PyProject => pyproject::extract(source),
+            Self::MsBuild => msbuild::extract(source),
         }
     }
 
@@ -141,7 +160,12 @@ impl Format {
             Self::CargoToml => cargo_toml::splice(source, next),
             Self::PackageJson => package_json::splice(source, next),
             Self::PyProject => pyproject::splice(source, next),
+            Self::MsBuild => msbuild::splice(source, next),
         }
+    }
+
+    fn permits_build_component(self) -> bool {
+        matches!(self, Self::MsBuild)
     }
 }
 
@@ -208,12 +232,16 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn open_duplicate_path_is_invalid() {
-        let err = VersionFiles::open(&["Cargo.toml".into(), "Cargo.toml".into()]).unwrap_err();
-        assert!(
-            err.to_string().contains("listed more than once"),
-            "got: {err}"
-        );
+        with_dir(|_| {
+            std::fs::write("Cargo.toml", CARGO).unwrap();
+            let err = VersionFiles::open(&["Cargo.toml".into(), "Cargo.toml".into()]).unwrap_err();
+            assert!(
+                err.to_string().contains("listed more than once"),
+                "got: {err}"
+            );
+        });
     }
 
     #[test]
@@ -339,6 +367,117 @@ mod tests {
                 let after = std::fs::read_to_string(path).unwrap();
                 assert!(after.contains("1.1.0"), "{path} was not stamped: {after}");
             }
+        });
+    }
+
+    fn write_csproj(path: &str, version: &str) {
+        std::fs::write(
+            path,
+            format!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <Version>{version}</Version>\n  </PropertyGroup>\n</Project>\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    #[serial]
+    fn open_admits_msbuild_filenames() {
+        with_dir(|_| {
+            write_csproj("App.csproj", "1.4.2");
+            write_csproj("Lib.fsproj", "1.4.2");
+            write_csproj("Lib.vbproj", "1.4.2");
+            std::fs::write(
+                "Directory.Build.props",
+                "<Project>\n  <PropertyGroup>\n    <Version>1.4.2</Version>\n  </PropertyGroup>\n</Project>\n",
+            )
+            .unwrap();
+            for path in [
+                "App.csproj",
+                "Lib.fsproj",
+                "Lib.vbproj",
+                "Directory.Build.props",
+            ] {
+                let files = VersionFiles::open(&[path.into()]).unwrap();
+                assert_eq!(files.current(), Some("1.4.2"), "{path}");
+            }
+        });
+    }
+
+    #[test]
+    #[serial]
+    fn open_admits_uppercase_csproj_extension() {
+        with_dir(|_| {
+            write_csproj("App.CSPROJ", "2.0.0");
+            let files = VersionFiles::open(&["App.CSPROJ".into()]).unwrap();
+            assert_eq!(files.current(), Some("2.0.0"));
+        });
+    }
+
+    #[test]
+    fn open_rejects_unknown_msbuild_like_names() {
+        for path in ["Foo.csprojj", "Directory.Build.targets"] {
+            let err = VersionFiles::open(&[path.into()]).unwrap_err();
+            let message = err.to_string();
+            assert!(
+                message.contains(path),
+                "error should name the file, got: {message}"
+            );
+            assert!(
+                message.contains("version file"),
+                "error should name the field, got: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn empty_set_forbids_four_part_versions() {
+        let files = VersionFiles::open(&[]).unwrap();
+        let err = files.parse_version("1.0.0.0").unwrap_err();
+        assert!(
+            err.to_string().contains("MSBuild"),
+            "empty set must stay three-part, got: {err}"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn msbuild_only_set_permits_four_part_versions() {
+        with_dir(|_| {
+            write_csproj("App.csproj", "1.0.0.0");
+            let files = VersionFiles::open(&["App.csproj".into()]).unwrap();
+            let parsed = files.parse_version("1.0.0.0").unwrap();
+            assert_eq!(parsed.to_string(), "1.0.0.0");
+        });
+    }
+
+    #[test]
+    #[serial]
+    fn mixed_msbuild_and_cargo_set_forbids_four_part_versions() {
+        with_dir(|_| {
+            write_csproj("App.csproj", "1.0.0.0");
+            std::fs::write("Cargo.toml", CARGO).unwrap();
+            let files = VersionFiles::open(&["App.csproj".into(), "Cargo.toml".into()]).unwrap();
+            let err = files.parse_version("1.0.0.0").unwrap_err();
+            assert!(
+                err.to_string().contains("MSBuild"),
+                "mixed set must refuse four-part, got: {err}"
+            );
+        });
+    }
+
+    #[test]
+    #[serial]
+    fn write_stamps_csproj_alongside_cargo_toml() {
+        with_dir(|_| {
+            std::fs::write("Cargo.toml", CARGO).unwrap();
+            write_csproj("App.csproj", "1.0.0");
+            let files = VersionFiles::open(&["Cargo.toml".into(), "App.csproj".into()]).unwrap();
+            files.write("1.1.0").unwrap();
+            let cargo = std::fs::read_to_string("Cargo.toml").unwrap();
+            let csproj = std::fs::read_to_string("App.csproj").unwrap();
+            assert!(cargo.contains("1.1.0"), "got: {cargo}");
+            assert!(csproj.contains("<Version>1.1.0</Version>"), "got: {csproj}");
         });
     }
 }

@@ -9,7 +9,7 @@ use crate::format::{
     BundleOutput, FILE_HEADING,
 };
 use crate::git;
-use crate::semver::{resolve_bump, Version};
+use crate::semver::resolve_bump;
 use crate::version_file::VersionFiles;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,7 +41,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
 
     // Determine version
     let version = if let Some(v) = args.version {
-        v
+        files.parse_version(&v)?.to_string()
     } else {
         let bump = resolve_bump(&entry_list);
         let current_version = files
@@ -53,7 +53,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
                     "No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml.".into(),
                 )
             })?;
-        let ver = Version::parse(&current_version)?;
+        let ver = files.parse_version(&current_version)?;
         ver.bump(&bump).to_string()
     };
 
@@ -857,6 +857,168 @@ author: test
             !dir.path().join("Cargo.toml").exists(),
             "empty version_files must not create a manifest"
         );
+    }
+
+    fn write_csproj(dir: &std::path::Path, version: &str) {
+        std::fs::write(
+            dir.join("App.csproj"),
+            format!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <Version>{version}</Version>\n  </PropertyGroup>\n</Project>\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    fn setup_bundle_dir_with_csproj(version: &str) -> TempDir {
+        let (dir, _) = setup_bundle_dir();
+        write_csproj(dir.path(), version);
+        let config = Config {
+            current_version: None,
+            version_files: vec!["App.csproj".into()],
+            ..Config::default()
+        };
+        std::fs::write(
+            dir.path().join(".changelogs/config.yml"),
+            serde_yaml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_rejects_a_non_version_and_writes_nothing() {
+        let (dir, _) = setup_bundle_dir();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("banana".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .expect_err("an invalid explicit version must fail");
+        assert!(err.to_string().contains("banana"), "got: {err}");
+        assert!(
+            !dir.path().join("CHANGELOG.md").exists(),
+            "changelog must not be written"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_rejects_a_prerelease_and_writes_nothing() {
+        let (dir, _) = setup_bundle_dir();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.2.0-beta.1".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .expect_err("a prerelease explicit version must fail");
+        let message = err.to_string();
+        assert!(message.contains("1.2.0-beta.1"), "got: {message}");
+        assert!(
+            message.contains("prerelease"),
+            "error should name the suffix, got: {message}"
+        );
+        assert!(!dir.path().join("CHANGELOG.md").exists());
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_four_part_is_rejected_for_cargo_toml() {
+        let dir = setup_bundle_dir_with_cargo("1.0.0");
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.2.3.4".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .expect_err("four-part is MSBuild-only");
+        let message = err.to_string();
+        assert!(message.contains("1.2.3.4"), "got: {message}");
+        assert!(message.contains("MSBuild"), "got: {message}");
+        assert!(
+            !dir.path().join("CHANGELOG.md").exists(),
+            "changelog must not be written"
+        );
+        let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert!(
+            cargo.contains("version = \"1.0.0\""),
+            "Cargo.toml must be untouched, got: {cargo}"
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_dry_run_rejects_an_invalid_explicit_version() {
+        let (dir, _) = setup_bundle_dir();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("banana".into()),
+                dry_run: true,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .expect_err("dry-run must validate the explicit version");
+        assert!(err.to_string().contains("banana"), "got: {err}");
+        assert!(!dir.path().join("CHANGELOG.md").exists());
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_explicit_four_part_writes_csproj_and_changelog() {
+        let dir = setup_bundle_dir_with_csproj("1.0.0.0");
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.2.3.4".into()),
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        let csproj = std::fs::read_to_string(dir.path().join("App.csproj")).unwrap();
+        assert!(
+            csproj.contains("<Version>1.2.3.4</Version>"),
+            "got: {csproj}"
+        );
+        let changelog = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap();
+        assert!(changelog.contains("## [1.2.3.4]"), "got: {changelog}");
+    }
+
+    #[test]
+    #[serial]
+    fn test_bundle_auto_bumps_a_four_part_csproj() {
+        let dir = setup_bundle_dir_with_csproj("1.0.0.0");
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: true,
+                format: OutputFormat::Markdown,
+            },
+        )
+        .unwrap();
+        let csproj = std::fs::read_to_string(dir.path().join("App.csproj")).unwrap();
+        assert!(
+            csproj.contains("<Version>1.1.0.0</Version>"),
+            "feat bump must reset build, got: {csproj}"
+        );
+        let changelog = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap();
+        assert!(changelog.contains("## [1.1.0.0]"), "got: {changelog}");
     }
 
     fn git_in(dir: &std::path::Path, args: &[&str]) {

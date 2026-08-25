@@ -18,6 +18,7 @@ dialoguer = "0.12"
 thiserror = "2"
 regex = "1"
 toml_edit = "0.25.13"
+roxmltree = "0.21"
 
 [dev-dependencies]
 tempfile = "3"

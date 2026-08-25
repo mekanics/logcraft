@@ -6,55 +6,77 @@ pub struct Version {
     pub major: u64,
     pub minor: u64,
     pub patch: u64,
+    /// MSBuild's optional fourth component. `None` for three-part versions.
+    pub build: Option<u64>,
 }
 
 impl Version {
-    pub fn parse(s: &str) -> Result<Self, ChangelogError> {
+    /// `allow_build` gates the fourth component. Callers that know the listed
+    /// formats go through `VersionFiles::parse_version` instead.
+    pub(crate) fn parse(s: &str, allow_build: bool) -> Result<Self, ChangelogError> {
         let s = s.trim().trim_start_matches('v');
-        let parts: Vec<&str> = s.split('.').collect();
-        if parts.len() != 3 {
-            return Err(ChangelogError::InvalidVersion(s.to_string()));
+        if s.contains('-') || s.contains('+') {
+            return Err(ChangelogError::InvalidVersion(format!(
+                "{s}: prerelease and build-metadata suffixes are not supported"
+            )));
         }
-        let major = parts[0]
-            .parse::<u64>()
-            .map_err(|_| ChangelogError::InvalidVersion(s.to_string()))?;
-        let minor = parts[1]
-            .parse::<u64>()
-            .map_err(|_| ChangelogError::InvalidVersion(s.to_string()))?;
-        let patch = parts[2]
-            .parse::<u64>()
-            .map_err(|_| ChangelogError::InvalidVersion(s.to_string()))?;
-        Ok(Self {
-            major,
-            minor,
-            patch,
-        })
+        let parts: Vec<&str> = s.split('.').collect();
+        match parts.as_slice() {
+            [major, minor, patch] => Ok(Self {
+                major: parse_part(major, s)?,
+                minor: parse_part(minor, s)?,
+                patch: parse_part(patch, s)?,
+                build: None,
+            }),
+            [major, minor, patch, build] if allow_build => Ok(Self {
+                major: parse_part(major, s)?,
+                minor: parse_part(minor, s)?,
+                patch: parse_part(patch, s)?,
+                build: Some(parse_part(build, s)?),
+            }),
+            [_, _, _, _] => Err(ChangelogError::InvalidVersion(format!(
+                "{s}: four-part versions are only accepted in MSBuild version files"
+            ))),
+            _ => Err(ChangelogError::InvalidVersion(s.to_string())),
+        }
     }
 
     pub fn bump(&self, level: &BumpLevel) -> Self {
+        let build = self.build.map(|_| 0);
         match level {
             BumpLevel::Major => Self {
                 major: self.major + 1,
                 minor: 0,
                 patch: 0,
+                build,
             },
             BumpLevel::Minor => Self {
                 major: self.major,
                 minor: self.minor + 1,
                 patch: 0,
+                build,
             },
             BumpLevel::Patch => Self {
                 major: self.major,
                 minor: self.minor,
                 patch: self.patch + 1,
+                build,
             },
         }
     }
 }
 
+fn parse_part(part: &str, original: &str) -> Result<u64, ChangelogError> {
+    part.parse::<u64>()
+        .map_err(|_| ChangelogError::InvalidVersion(original.to_string()))
+}
+
 impl std::fmt::Display for Version {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+        match self.build {
+            Some(build) => write!(f, "{}.{}.{}.{}", self.major, self.minor, self.patch, build),
+            None => write!(f, "{}.{}.{}", self.major, self.minor, self.patch),
+        }
     }
 }
 
@@ -81,6 +103,15 @@ mod tests {
         }
     }
 
+    fn v(major: u64, minor: u64, patch: u64, build: Option<u64>) -> Version {
+        Version {
+            major,
+            minor,
+            patch,
+            build,
+        }
+    }
+
     #[test]
     fn test_resolve_bump_patch_and_minor() {
         let entries = vec![make_entry(BumpLevel::Patch), make_entry(BumpLevel::Minor)];
@@ -94,38 +125,99 @@ mod tests {
     }
 
     #[test]
-    fn test_version_bump_minor() {
-        let v = Version {
-            major: 1,
-            minor: 2,
-            patch: 3,
-        };
-        let bumped = v.bump(&BumpLevel::Minor);
+    fn parse_three_part_leaves_build_none() {
+        assert_eq!(Version::parse("1.2.3", false).unwrap(), v(1, 2, 3, None));
+        assert_eq!(Version::parse("v1.2.3", true).unwrap(), v(1, 2, 3, None));
+    }
+
+    #[test]
+    fn parse_four_part_when_allowed() {
         assert_eq!(
-            bumped,
-            Version {
-                major: 1,
-                minor: 3,
-                patch: 0
-            }
+            Version::parse("1.2.3.4", true).unwrap(),
+            v(1, 2, 3, Some(4))
         );
     }
 
     #[test]
-    fn test_version_bump_major() {
-        let v = Version {
-            major: 1,
-            minor: 2,
-            patch: 3,
-        };
-        let bumped = v.bump(&BumpLevel::Major);
-        assert_eq!(
-            bumped,
-            Version {
-                major: 2,
-                minor: 0,
-                patch: 0
-            }
+    fn parse_four_part_rejected_when_not_allowed() {
+        let err = Version::parse("1.2.3.4", false).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("1.2.3.4"), "got: {message}");
+        assert!(
+            message.contains("MSBuild"),
+            "error should say four-part is MSBuild-only, got: {message}"
         );
+    }
+
+    #[test]
+    fn parse_five_part_rejected_either_way() {
+        assert!(Version::parse("1.2.3.4.5", false).is_err());
+        assert!(Version::parse("1.2.3.4.5", true).is_err());
+    }
+
+    #[test]
+    fn parse_prerelease_rejected_either_way() {
+        for input in ["1.2.0-beta.1", "1.2.3-rc.1"] {
+            let err = Version::parse(input, false).unwrap_err();
+            let message = err.to_string();
+            assert!(
+                message.contains(input),
+                "error should name {input}, got: {message}"
+            );
+            assert!(
+                message.contains("prerelease"),
+                "error should name the suffix, not four-part MSBuild, got: {message}"
+            );
+            assert!(
+                !message.contains("MSBuild"),
+                "a prerelease is not a four-part version, got: {message}"
+            );
+            let allowed = Version::parse(input, true).unwrap_err().to_string();
+            assert!(allowed.contains("prerelease"), "got: {allowed}");
+        }
+    }
+
+    #[test]
+    fn parse_rejects_a_non_version() {
+        let err = Version::parse("banana", false).unwrap_err();
+        assert!(err.to_string().contains("banana"), "got: {err}");
+    }
+
+    #[test]
+    fn display_round_trips_both_shapes() {
+        assert_eq!(Version::parse("1.2.3", false).unwrap().to_string(), "1.2.3");
+        assert_eq!(
+            Version::parse("1.2.3.0", true).unwrap().to_string(),
+            "1.2.3.0"
+        );
+    }
+
+    #[test]
+    fn bump_without_build_stays_three_part() {
+        let bumped = Version::parse("1.2.3", false)
+            .unwrap()
+            .bump(&BumpLevel::Patch);
+        assert_eq!(bumped, v(1, 2, 4, None));
+        assert_eq!(bumped.to_string(), "1.2.4");
+    }
+
+    #[test]
+    fn bump_resets_build_at_every_level() {
+        let start = Version::parse("1.2.3.7", true).unwrap();
+        assert_eq!(start.bump(&BumpLevel::Patch), v(1, 2, 4, Some(0)));
+        assert_eq!(start.bump(&BumpLevel::Minor), v(1, 3, 0, Some(0)));
+        assert_eq!(start.bump(&BumpLevel::Major), v(2, 0, 0, Some(0)));
+    }
+
+    #[test]
+    fn test_version_bump_minor() {
+        let bumped = v(1, 2, 3, None).bump(&BumpLevel::Minor);
+        assert_eq!(bumped, v(1, 3, 0, None));
+    }
+
+    #[test]
+    fn test_version_bump_major() {
+        let bumped = v(1, 2, 3, None).bump(&BumpLevel::Major);
+        assert_eq!(bumped, v(2, 0, 0, None));
     }
 }
