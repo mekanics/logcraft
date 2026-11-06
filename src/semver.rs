@@ -14,30 +14,31 @@ impl Version {
     /// `allow_build` gates the fourth component. Callers that know the listed
     /// formats go through `VersionFiles::parse_version` instead.
     pub(crate) fn parse(s: &str, allow_build: bool) -> Result<Self, ChangelogError> {
-        let s = s.trim().trim_start_matches('v');
+        let input = s.trim();
+        let s = input.strip_prefix('v').unwrap_or(input);
         if s.contains('-') || s.contains('+') {
             return Err(ChangelogError::InvalidVersion(format!(
-                "{s}: prerelease and build-metadata suffixes are not supported"
+                "{input}: prerelease and build-metadata suffixes are not supported"
             )));
         }
         let parts: Vec<&str> = s.split('.').collect();
         match parts.as_slice() {
             [major, minor, patch] => Ok(Self {
-                major: parse_part(major, s)?,
-                minor: parse_part(minor, s)?,
-                patch: parse_part(patch, s)?,
+                major: parse_part(major, input)?,
+                minor: parse_part(minor, input)?,
+                patch: parse_part(patch, input)?,
                 build: None,
             }),
             [major, minor, patch, build] if allow_build => Ok(Self {
-                major: parse_part(major, s)?,
-                minor: parse_part(minor, s)?,
-                patch: parse_part(patch, s)?,
-                build: Some(parse_part(build, s)?),
+                major: parse_part(major, input)?,
+                minor: parse_part(minor, input)?,
+                patch: parse_part(patch, input)?,
+                build: Some(parse_part(build, input)?),
             }),
             [_, _, _, _] => Err(ChangelogError::InvalidVersion(format!(
-                "{s}: four-part versions are only accepted in MSBuild version files"
+                "{input}: four-part versions are only accepted in MSBuild version files"
             ))),
-            _ => Err(ChangelogError::InvalidVersion(s.to_string())),
+            _ => Err(ChangelogError::InvalidVersion(input.to_string())),
         }
     }
 
@@ -181,6 +182,37 @@ mod tests {
     fn parse_rejects_a_non_version() {
         let err = Version::parse("banana", false).unwrap_err();
         assert!(err.to_string().contains("banana"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_strips_a_single_leading_v() {
+        let parsed = Version::parse("v1.2.3", false).unwrap();
+        assert_eq!(parsed, v(1, 2, 3, None));
+        assert_eq!(parsed.to_string(), "1.2.3");
+    }
+
+    #[test]
+    fn parse_rejects_more_than_one_leading_v() {
+        for input in ["vv1.2.3", "vvv1.2.3"] {
+            for allow_build in [false, true] {
+                let err = Version::parse(input, allow_build).unwrap_err();
+                assert!(
+                    matches!(err, ChangelogError::InvalidVersion(_)),
+                    "{input} must be InvalidVersion, got: {err:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn parse_multiple_leading_v_error_names_the_input() {
+        for input in ["vv1.2.3", "vvv1.2.3"] {
+            let message = Version::parse(input, false).unwrap_err().to_string();
+            assert!(
+                message.contains(input),
+                "error should name {input}, got: {message}"
+            );
+        }
     }
 
     #[test]
