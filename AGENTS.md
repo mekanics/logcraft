@@ -14,9 +14,9 @@ When an entry is needed, create it with this repo's binary and pass every flag t
 cargo run -- gen --title "Fix the version parser" --type fix --bump patch --issue "#93"
 ```
 
-`--title`, `--type`, and `--bump` are required for a non-interactive run. Match `--bump` to the type in `.changelogs/config.yml`: `major` for `breaking`, `minor` for `feat`, `patch` for `fix`, `chore`, and `docs`. `--author` is filled from git when omitted. `--issue` takes a reference such as `"#93"` or `PROJ-101`.
+`--title`, `--type`, and `--bump` are required for a non-interactive run. Match `--bump` to the type in `.changelogs/config.yml`: `major` for `breaking`, `minor` for `feat`, `patch` for `fix`, `chore`, and `docs`. When `--author` is omitted, `gen` reads `GIT_AUTHOR_NAME`, then `git config --global user.name`, and prompts if both are empty. A repo-local `user.name` is not read, so pass `--author` in a sandbox that only sets that. `--issue` takes a reference such as `"#93"` or `PROJ-101`. When omitted, it is detected from a branch named like `fix/93-...`.
 
-Commit the new `.changelogs/*.yml` file in the same pull request as the change. Never edit `CHANGELOG.md` directly and never bump `Cargo.toml` by hand. Only `logcraft bundle` does that at release time.
+Commit the new `.changelogs/*.yml` file in the same pull request as the change. Never edit `CHANGELOG.md` directly and never bump the `version` in `Cargo.toml` by hand. Only `logcraft bundle` does that at release time.
 
 Confirm the entry is picked up:
 

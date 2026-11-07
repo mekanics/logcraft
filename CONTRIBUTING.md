@@ -16,7 +16,7 @@ logcraft gen
 
 Running `logcraft gen` with no flags is fine for a person at a terminal. An agent must pass `--title`, `--type`, and `--bump` or the prompt hangs; the exact command is in [AGENTS.md](AGENTS.md).
 
-This creates a `.yml` file in `.changelogs/`. Commit that file in the same pull request as the change. It is bundled into `CHANGELOG.md` at release time. Never edit `CHANGELOG.md` directly, and never bump `Cargo.toml` by hand. Only `logcraft bundle` does that.
+This creates a `.yml` file in `.changelogs/`. Commit that file in the same pull request as the change. It is bundled into `CHANGELOG.md` at release time. Never edit `CHANGELOG.md` directly, and never bump the `version` in `Cargo.toml` by hand. Only `logcraft bundle` does that.
 
 ### Entry types
 
