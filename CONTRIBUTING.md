@@ -2,19 +2,21 @@
 
 ## Changelog entries
 
-This project uses `logcraft` to manage its own changelog (dogfooding 🐕).
+This project uses `logcraft` to manage its own changelog (dogfooding 🐕). Coding agents should follow [AGENTS.md](AGENTS.md).
 
-**Instead of editing `CHANGELOG.md` directly**, create a small YAML entry for each change:
+**Instead of editing `CHANGELOG.md` directly**, create a small YAML entry for each user-visible change: `feat`, `fix`, `breaking`, and user-facing `docs` or `chore` (see `.changelogs/config.yml`). Many pull requests need no entry: dependency bumps (including Renovate), CI or tooling-only changes, refactors, internal docs, and tests-only changes. If someone using the published binary would not notice the change, skip the entry.
 
 ```sh
 # Install logcraft from the repo
 cargo install --path .
 
-# Create an entry for your change
+# Create an entry for your change. Omitting flags opens prompts.
 logcraft gen
 ```
 
-This creates a `.yml` file in `.changelogs/` that will be bundled into `CHANGELOG.md` at release time.
+Running `logcraft gen` with no flags is fine for a person at a terminal. An agent must pass `--title`, `--type`, and `--bump` or the prompt hangs; the exact command is in [AGENTS.md](AGENTS.md).
+
+This creates a `.yml` file in `.changelogs/`. Commit that file in the same pull request as the change. It is bundled into `CHANGELOG.md` at release time. Never edit `CHANGELOG.md` directly, and never bump `Cargo.toml` by hand. Only `logcraft bundle` does that.
 
 ### Entry types
 
