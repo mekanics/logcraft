@@ -85,7 +85,7 @@ fn entry_bump(dir: &Path) -> String {
         .to_string()
 }
 
-/// #97 / D1: `--title` and `--type fix` with no terminal write `bump: patch` and exit 0.
+/// #97: `--title` and `--type fix` with no terminal write `bump: patch` and exit 0.
 #[test]
 fn title_and_builtin_fix_default_bump_to_patch_without_a_terminal() {
     let dir = TempDir::new().unwrap();

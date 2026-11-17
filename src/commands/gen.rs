@@ -144,9 +144,10 @@ fn run_in(args: GenArgs, mut session: Session) -> Result<(), ChangelogError> {
                     }
                 }
             }
+            // `--type` is missing, so `gen` already fails; the value is never written.
             Session::NoTerminal(_) => BumpLevel::Patch,
             Session::Interactive(prompter) => {
-                // D1: flags for both title and type decide the bump. Prompt only
+                // Flags for both title and type decide the bump (#97). Prompt only
                 // when one of them was prompted, or the type has no default.
                 if title_from_flag && type_from_flag {
                     if let Some(bump) = configured_default_bump(&entry_type, &config) {
@@ -306,7 +307,7 @@ mod tests {
         serde_yaml::from_str(&content).unwrap()
     }
 
-    /// D1: at a terminal, `--title` and `--type` default `--bump` from the type and do not prompt.
+    /// #97: at a terminal, `--title` and `--type` default `--bump` from the type and do not prompt.
     #[test]
     #[serial]
     fn terminal_title_and_type_default_bump_without_prompting() {
@@ -337,6 +338,33 @@ mod tests {
         assert_eq!(entry.bump, BumpLevel::Minor);
         assert_eq!(entry.title, "x");
         assert_eq!(entry.entry_type, EntryType::Feat);
+    }
+
+    /// #97: at a terminal, a custom type with no configured bump still asks for the bump.
+    #[test]
+    #[serial]
+    fn terminal_custom_type_without_a_default_prompts_for_bump() {
+        let dir = DirGuard::new();
+        let mut prompter = FakePrompter::new(vec![Scripted::Select(2)]);
+        let result = run_in(
+            GenArgs {
+                title: Some("x".into()),
+                entry_type: Some(EntryType::Custom("perf".into())),
+                bump: None,
+                author: Some("Test".into()),
+                issue: None,
+            },
+            Session::Interactive(&mut prompter),
+        );
+
+        assert!(result.is_ok(), "{result:?}");
+        let prompts: Vec<_> = prompter
+            .prompts
+            .iter()
+            .map(|prompt| prompt.prompt.as_str())
+            .collect();
+        assert_eq!(prompts, vec!["Bump level"]);
+        assert_eq!(written_entry(dir.path()).bump, BumpLevel::Major);
     }
 
     /// Interactive gen prompts Title, then Type, then Bump, pre-selected at the chosen type's default.
