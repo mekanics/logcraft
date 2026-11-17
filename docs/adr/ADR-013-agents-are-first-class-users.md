@@ -49,7 +49,7 @@ The format is already right for parallel agents. What fails is the interface. Ma
   2. **stdout is a contract.** `--format json` output is valid JSON or empty; errors go to stderr with a non-zero exit code. Adding a JSON field is compatible; renaming or removing one is `breaking`.
   3. **Policy in config, enforced by the tool.** Which paths require an entry is config; `logcraft check` enforces it.
   4. **Product docs are committed.** `docs/` is tracked so every worktree and agent reads the same PRD, SAD, and ADRs.
-- Work is tracked in the agent-native CLI epic: #97, #98, #99, #100, #101, #102.
+- Work is tracked in the agent-native CLI epic #104: #97, #98, #99, #100, #101, #102.
 
 ### Negative / Trade-offs
 

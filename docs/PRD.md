@@ -197,8 +197,9 @@ adopt it rather than reported by the tool.
 
 - **Single static binary, no runtime, no network.** No interpreter, package
   manager, service, or model dependency at run time. Distribution is tracked
-  in #46. Channels that agents use in throwaway sandboxes (`cargo binstall`,
-  `npx`, `uvx`, a GitHub Action) matter as much as system package managers.
+  in #46. The channels agents use in throwaway sandboxes are P1 next to
+  Homebrew and apt: crates.io with `cargo binstall` (#51), a GitHub Action
+  (#58), `npx` (#60), and `uvx` (#61).
 - **`git` is an optional external process.** Issue and author detection shell
   out to `git` and degrade to a prompt or a default rather than failing.
   `commit: true` is the exception: git missing, CWD not the work-tree root,
@@ -227,6 +228,3 @@ adopt it rather than reported by the tool.
   than its type's default (a `breaking` entry with `bump: patch`) is an error
   or a warning. ADR-003 lets a project define what a type means. Decided in
   #100.
-- **Distribution priority.** The agent-native epic proposes moving the GitHub
-  Action (#58), `npx` (#60), and `uvx` (#61) to P1 alongside crates.io (#51).
-  Not yet applied.
