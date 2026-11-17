@@ -1,5 +1,52 @@
 use thiserror::Error;
 
+/// A `gen` flag the invocation left unset. Declaration order is the CLI order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Flag {
+    Title,
+    Type,
+    Bump,
+}
+
+/// Every flag `gen` could not prompt for, because `stream` is not a terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingFlags {
+    pub stream: &'static str,
+    pub flags: Vec<(Flag, String)>,
+}
+
+impl std::fmt::Display for MissingFlags {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut flags = self.flags.clone();
+        flags.sort_by_key(|(flag, _)| *flag);
+        let names = flags
+            .iter()
+            .map(|(flag, _)| flag.cli_name())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let hints = flags
+            .iter()
+            .map(|(_, hint)| hint.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        write!(
+            f,
+            "missing {names} ({stream} is not a terminal, so logcraft cannot prompt). Re-run with {hints}.",
+            stream = self.stream,
+        )
+    }
+}
+
+impl Flag {
+    fn cli_name(self) -> &'static str {
+        match self {
+            Flag::Title => "--title",
+            Flag::Type => "--type",
+            Flag::Bump => "--bump",
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum ChangelogError {
     #[error("No .changelogs/config.yml found. Run `logcraft init` first.")]
@@ -29,4 +76,17 @@ pub enum ChangelogError {
 
     #[error("Invalid version file: {0}")]
     InvalidVersionFile(String),
+
+    #[error("{0}")]
+    MissingFlags(MissingFlags),
+}
+
+impl ChangelogError {
+    /// 2 when the invocation was incomplete, 1 for every other failure.
+    pub fn exit_code(&self) -> i32 {
+        match self {
+            ChangelogError::MissingFlags(_) => 2,
+            _ => 1,
+        }
+    }
 }

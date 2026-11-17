@@ -13,7 +13,7 @@ pub const CHANGELOGS_DIR: &str = ".changelogs";
 pub struct TypeDef {
     /// Human-readable section heading in CHANGELOG.md (e.g. "Bug Fixes" for "fix")
     pub heading: Option<String>,
-    /// Default bump level pre-selected in `logcraft gen` prompt
+    /// Default bump for the type: pre-selected in the `gen` picker, and used when `--bump` is omitted.
     pub bump: Option<crate::entry::BumpLevel>,
     /// Sort order in CHANGELOG sections (lower = first). Default: built-in order or 99.
     pub order: Option<i32>,

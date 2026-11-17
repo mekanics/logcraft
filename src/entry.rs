@@ -25,12 +25,13 @@ pub enum EntryType {
 }
 
 impl EntryType {
-    pub fn default_bump(&self) -> BumpLevel {
+    /// Built-in bump for this type. Custom types have none.
+    pub fn builtin_bump(&self) -> Option<BumpLevel> {
         match self {
-            EntryType::Breaking => BumpLevel::Major,
-            EntryType::Feat => BumpLevel::Minor,
-            EntryType::Fix | EntryType::Chore | EntryType::Docs => BumpLevel::Patch,
-            EntryType::Custom(_) => BumpLevel::Patch,
+            EntryType::Breaking => Some(BumpLevel::Major),
+            EntryType::Feat => Some(BumpLevel::Minor),
+            EntryType::Fix | EntryType::Chore | EntryType::Docs => Some(BumpLevel::Patch),
+            EntryType::Custom(_) => None,
         }
     }
 
@@ -177,16 +178,25 @@ pub fn resolve_heading<'a>(
     std::borrow::Cow::Borrowed(entry_type.display_heading())
 }
 
-/// Resolve the default bump level for the gen prompt pre-selection.
-/// Priority: type_definitions[id].bump → built-in default_bump()
-pub fn resolve_default_bump(entry_type: &EntryType, config: &crate::config::Config) -> BumpLevel {
+/// Configured bump for a type, if one exists.
+/// Priority: `type_definitions[id].bump` → `builtin_bump()` → `None`.
+pub fn configured_default_bump(
+    entry_type: &EntryType,
+    config: &crate::config::Config,
+) -> Option<BumpLevel> {
     let type_str = entry_type.to_string();
     if let Some(def) = config.type_definitions.get(&type_str) {
-        if let Some(ref b) = def.bump {
-            return b.clone();
+        if let Some(bump) = def.bump.clone() {
+            return Some(bump);
         }
     }
-    entry_type.default_bump()
+    entry_type.builtin_bump()
+}
+
+/// Resolve the default bump level for the gen prompt pre-selection.
+/// Priority: `configured_default_bump` → `Patch`.
+pub fn resolve_default_bump(entry_type: &EntryType, config: &crate::config::Config) -> BumpLevel {
+    configured_default_bump(entry_type, config).unwrap_or(BumpLevel::Patch)
 }
 
 /// Resolve the sort order for CHANGELOG section ordering.
