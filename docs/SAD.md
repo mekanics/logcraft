@@ -96,7 +96,7 @@ them.
 
 | Concern               | Technology                | Rationale                                                                                                                                                                  |
 | --------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Language / runtime    | Rust 2021, single binary  | No runtime to install for users; `cargo install logcraft` is the whole distribution story.                                                                                 |
+| Language / runtime    | Rust 2021, single binary  | No runtime to install for users. Distribution channels are tracked in #46 (PRD Constraints).                                                                               |
 | CLI parsing           | `clap` 4 (derive)         | Derive keeps the command surface declarative and generates `--help` and `--version` for free.                                                                              |
 | Config / entry format | `serde` + `serde_yaml`    | YAML is hand-editable and diff-friendly, which matters because entries are reviewed in PRs.                                                                                |
 | Ordered type map      | `indexmap` 2              | Insertion order of `type_definitions` is meaningful — it drives the `gen` prompt order.                                                                                    |
