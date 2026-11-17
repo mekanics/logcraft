@@ -1,0 +1,345 @@
+# Software Architecture Document
+
+**Project**: logcraft
+**Last Updated**: 2026-08-25
+**Version**: 1.0
+
+## Overview
+
+logcraft is a single-binary Rust CLI that turns a directory of small YAML
+changelog entries into a formatted `CHANGELOG.md` section and a semver version
+string. It has no server, no database, and no network access: the filesystem
+under the current working directory is the entire persistence layer, and the
+only external process it invokes is `git`.
+
+This repository is itself a logcraft project ([ADR-005](./adr/ADR-005-dogfood-logcraft.md)):
+its `.changelogs/` directory is both the project's pending changelog and the
+in-tree compatibility test for entry and config format changes.
+
+## Architecture Style
+
+Layered monolith inside one binary. Three layers, with dependencies pointing
+strictly downward:
+
+1. **CLI layer** (`main.rs`) — argument parsing and process exit codes.
+2. **Command layer** (`commands/`) — one module per subcommand, orchestration
+   only: load inputs, decide, render, write, print.
+3. **Domain layer** (`config`, `entry`, `semver`, `version_file`, `format`, `git`, `error`) —
+   the data model, the rules, and the IO adapters. Domain modules never call
+   into the command layer and never print to stdout.
+
+The command layer is deliberately thin so that the logic worth testing —
+bump resolution, grouping, heading resolution, filename generation, version
+file extract/splice — lives in the domain layer with unit tests alongside
+them.
+
+## System Components
+
+```
+                              argv
+                                │
+                                ▼
+┌───────────────────────────────────────────────────────────────┐
+│ main.rs                                                       │
+│ clap Cli/Commands · flag parsing · Err → stderr + exit(1)     │
+└───────────────────────────────┬───────────────────────────────┘
+                                │ one call per subcommand
+┌───────────────────────────────▼───────────────────────────────┐
+│ commands/                                                     │
+│   init · gen · list · status · version · bundle               │
+│   orchestration + all stdout; no domain rules                 │
+└───┬────────────┬─────────────┬──────────────┬─────────────────┘
+    │            │             │              │
+    ▼            ▼             ▼              ▼
+┌─────────┐ ┌──────────┐ ┌───────────┐ ┌────────────┐  ┌─────────┐
+│config.rs│ │entry.rs  │ │semver.rs  │ │format.rs   │  │git.rs   │
+│         │ │          │ │           │ │            │  │         │
+│Config,  │ │Entry,    │ │Version,   │ │group_entr.,│  │branch + │
+│TypeDef, │ │EntryType,│ │resolve_   │ │render_md,  │  │issue ref│
+│load/save│ │BumpLevel,│ │bump       │ │render_json │  │+ author │
+│commit   │ │load/save,│ │           │ │            │  │+ commit │
+│         │ │resolvers │ │           │ │            │  │         │
+└────┬────┘ └────┬─────┘ └─────┬─────┘ └──────┬─────┘  └────┬────┘
+     │           │             │              │             │
+     │           │             ▼              │             ▼
+     │           │  ┌────────────────────┐    │      `git` subprocess
+     │           │  │ version_file/      │    │
+     │           │  │   mod.rs           │    │
+     │           │  │     VersionFiles   │    │
+     │           │  │     Format (enum)  │    │
+     │           │  ├────────────────────┤    │
+     │           │  │   cargo_toml.rs    │    │
+     │           │  │   package_json.rs  │    │
+     │           │  │   pyproject.rs     │    │
+     │           │  │   msbuild.rs       │    │
+     │           │  │   toml_field.rs    │    │
+     │           │  └─────────┬──────────┘    │
+     │           │            │               │
+     └───────────┴────────────┴───────────────┘
+                              │
+                              ▼
+                       ┌───────────┐
+                       │ error.rs  │
+                       │Changelog- │
+                       │Error      │
+                       └───────────┘
+
+  Filesystem (CWD-relative):
+    .changelogs/config.yml   — configuration
+    .changelogs/*.yml        — pending entries
+    changelog file           — output, prepend after file heading (default CHANGELOG.md)
+    Cargo.toml · package.json · pyproject.toml · *.csproj · Directory.Build.props
+                             — exact-set version files (read on open, write on markdown bundle)
+```
+
+## Technology Stack
+
+| Concern               | Technology                | Rationale                                                                                                                                                                  |
+| --------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Language / runtime    | Rust 2021, single binary  | No runtime to install for users; `cargo install logcraft` is the whole distribution story.                                                                                 |
+| CLI parsing           | `clap` 4 (derive)         | Derive keeps the command surface declarative and generates `--help` and `--version` for free.                                                                              |
+| Config / entry format | `serde` + `serde_yaml`    | YAML is hand-editable and diff-friendly, which matters because entries are reviewed in PRs.                                                                                |
+| Ordered type map      | `indexmap` 2              | Insertion order of `type_definitions` is meaningful — it drives the `gen` prompt order.                                                                                    |
+| JSON output           | `serde_json`              | Machine-readable bundle payload for CI consumers.                                                                                                                          |
+| Dates                 | `chrono`                  | Local-time release dates and entry filename timestamps.                                                                                                                    |
+| Prompts               | `dialoguer` 0.12          | Interactive fallback when `gen` flags are omitted.                                                                                                                         |
+| Errors                | `thiserror` 2             | One error enum with `#[from]` conversions; every command returns `Result<(), ChangelogError>`.                                                                             |
+| Pattern matching      | `regex` 1                 | Branch-name issue detection.                                                                                                                                               |
+| TOML editing          | `toml_edit` 0.25          | Format-preserving reads and writes of `Cargo.toml` / `pyproject.toml` version fields, addressed by table path rather than pattern.                                         |
+| XML editing           | `roxmltree` 0.21          | Read-only parse of MSBuild project/props files; `node.range()` drives a byte splice of the version text, same technique as `package.json`. One tiny transitive (`memchr`). |
+| Tests                 | `tempfile`, `serial_test` | Command tests need a real directory and mutate the process CWD, so they must not run concurrently.                                                                         |
+| CI                    | GitHub Actions            | Three gates on every PR: `cargo build` + `cargo test`, `cargo fmt --check`, `cargo clippy -D warnings`.                                                                    |
+| Dependency updates    | Renovate                  | Dependency currency without manual bumps.                                                                                                                                  |
+
+## Key Components
+
+### `main.rs` — CLI surface
+
+- **Responsibility**: define the clap `Cli` and `Commands` enums, parse argv,
+  dispatch to exactly one command function, map `Err` to `eprintln!` + exit 1.
+- **Interfaces**: the process boundary — argv in, exit code out.
+- **Data ownership**: none. It owns no state beyond the parsed arguments.
+
+### `commands/` — one module per subcommand
+
+- **Responsibility**: sequence the domain calls for a single user-facing
+  operation and produce the human-readable output.
+- **Interfaces**: `pub fn run(...) -> Result<(), ChangelogError>`. `gen` and
+  `bundle` take an args struct (`GenArgs`, `BundleArgs`); the rest take nothing.
+- **Data ownership**: none — every module loads what it needs and drops it.
+- **Note**: this is the only layer permitted to write to stdout. `bundle` is
+  the only module that writes the changelog file and that calls
+  `VersionFiles::write`; `init` is the only module that writes config.
+
+### `config.rs` — configuration
+
+- **Responsibility**: define `Config` and `TypeDef`, load `.changelogs/config.yml`
+  (returning defaults when absent), and save it.
+- **Interfaces**: `CHANGELOGS_DIR`, `load_config()`, `load_config_from(&Path)`,
+  `save_config(&Config)`, `Config::prompt_types()`, `Config::changelog_path()`.
+- **Data ownership**: `.changelogs/config.yml`.
+- **Constraint**: every field carries `#[serde(default)]`, so a missing file and
+  a missing field behave identically. This is what keeps old configs loadable.
+  `changelog_path` is CWD-relative; empty, absolute, and `..` values are
+  `InvalidChangelogPath`. `commit` defaults false and is omitted from
+  serialized output when false. See
+  [ADR-006](./adr/ADR-006-cwd-relative-changelog-path.md) and
+  [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
+
+### `entry.rs` — the entry model
+
+- **Responsibility**: define `Entry`, `EntryType`, and `BumpLevel`; read and
+  write entry files; and resolve per-type presentation against the config.
+- **Interfaces**: `load_entries(&Path)`, `save_entry(&Path, &Entry)`,
+  `generate_filename(&Entry)`, and the three resolvers `resolve_heading`,
+  `resolve_default_bump`, `resolve_order`.
+- **Data ownership**: `.changelogs/*.yml` entry files.
+- **Constraint**: `load_entries` skips dotfiles and `config.yml`, and warns
+  past a malformed entry rather than aborting the whole command — one bad file
+  must not block a release.
+
+### `semver.rs` — versioning
+
+- **Responsibility**: parse and bump versions, and resolve the release bump
+  from a set of entries.
+- **Interfaces**: `Version::parse` (`pub(crate)`), `Version::bump`,
+  `resolve_bump(&[Entry])`. Callers that know the listed formats go through
+  `VersionFiles::parse_version`.
+- **Data ownership**: none. Current-version IO lives in `version_file/`.
+- **Rule**: `resolve_bump` is `max()` over the entries' bump levels, which is
+  correct because `BumpLevel` derives `Ord` with `Patch < Minor < Major`.
+  `Version` is `major.minor.patch` plus an optional `build` component
+  permitted only for MSBuild. A bump resets `build` to `0` when present.
+  See [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md).
+
+### `version_file/` — exact-set manifests
+
+- **Responsibility**: admit the configured `version_files` list, snapshot each
+  file's bytes, and surgically write the next version into every listed file.
+- **Interfaces**: `VersionFiles::open(&[String])`, `current()`, `paths()`,
+  `parse_version(&str)`, `write(&str)`. Empty list is a successful no-write
+  handle (`current()` is `None`, `write` is a no-op, `parse_version` is
+  three-part only).
+- **Data ownership**: the CWD-relative manifest paths listed in config.
+- **Structure**: `mod.rs` holds `VersionFiles` and a private `Format` enum that
+  dispatches to one file per supported manifest — `cargo_toml.rs`,
+  `package_json.rs`, `pyproject.rs`, `msbuild.rs` — with `toml_field.rs`
+  holding the parse, read, and decor-preserving replace shared by the two
+  TOML adapters. Dispatch is filename first, then lowercase extension
+  (`*.csproj` / `*.fsproj` / `*.vbproj`, plus `Directory.Build.props` by
+  name). Each adapter exposes a paired `extract` + `splice`, and `splice`
+  re-derives the same field `extract` read so the two cannot disagree.
+- **Rule**: fail closed — unknown path, missing file, unlocatable or
+  ambiguous version field, absolute path, `..`, or a duplicate listing is
+  `InvalidVersionFile`. Commands `open` once before any changelog mutation.
+  `version` / `status` never `write`. Dispatch is an exhaustive `match` and not
+  trait objects, deliberately: the format set is closed and compiled in, so the
+  compiler should name every site a new format must satisfy. See
+  [ADR-008](./adr/ADR-008-bidirectional-version-files.md),
+  [ADR-009](./adr/ADR-009-table-addressed-version-fields.md), and
+  [ADR-012](./adr/ADR-012-msbuild-version-files.md).
+
+### `format.rs` — rendering
+
+- **Responsibility**: group entries by type into config-defined order, render
+  markdown or JSON, and compose the changelog file (file heading + new
+  release + prior body).
+- **Interfaces**: `group_entries(&[Entry], &Config)`, `render_markdown(...)`,
+  `render_json(&BundleOutput)`, `FILE_HEADING`, `has_file_heading(&str)`,
+  `compose_changelog(existing, section)`.
+- **Data ownership**: none. Pure functions — no IO, which is why this module
+  carries the densest tests.
+- **Rule**: `render_markdown` emits a release only. The `# Changelog` file
+  heading is assembled by `compose_changelog`. See
+  [ADR-007](./adr/ADR-007-changelog-file-heading.md).
+
+### `git.rs` — git adapter
+
+- **Responsibility**: read the current branch, extract an issue reference from
+  its name, resolve the author, and (when `commit: true`) fail closed then
+  create one release commit.
+- **Interfaces**: `current_branch()`, `detect_issue_ref(&str)`, `git_author()`,
+  `ensure_ready_to_commit(&[PathBuf])`, `commit_paths(&[PathBuf], &str)`.
+- **Data ownership**: none.
+- **Constraint**: `gen` treats git failure as "unknown", never as fatal.
+  `ensure_ready_to_commit` is not reused there. Markdown `bundle` with
+  `commit: true` treats git missing, CWD not the work-tree root, or unrelated
+  dirty files as fatal. `detect_issue_ref` is pure; the rest touch the
+  subprocess. No git2 crate.
+
+### `error.rs` — error type
+
+- **Responsibility**: one `ChangelogError` enum spanning config, entry,
+  version, version-file, git, and IO failures, with `#[from]` conversions for `io::Error`,
+  `serde_yaml::Error`, and `serde_json::Error`.
+- **Interfaces**: the `Result` type of every fallible function in the crate.
+
+## Data Flow
+
+### `logcraft gen` — creating an entry
+
+1. `load_config()` reads `.changelogs/config.yml`, or yields defaults.
+2. Issue reference: `--issue`, else `git::current_branch()` →
+   `git::detect_issue_ref()`, else `None`.
+3. Author: `--author` → `config.default_author` → `git::git_author()`
+   (`GIT_AUTHOR_NAME`, then `git config --global user.name`) → interactive prompt.
+4. Title: `--title`, else prompt.
+5. Type: `--type`, else a `Select` over `config.prompt_types()`. An unknown
+   string becomes `EntryType::Custom`.
+6. Bump: `--bump`, else a `Select` pre-selected at `resolve_default_bump()`.
+7. `save_entry()` writes `<timestamp>-<issue>-<slug>.yml` into
+   `CHANGELOGS_DIR` (`.changelogs/`).
+
+### `logcraft bundle` — cutting a release
+
+1. `load_config()`, then `Config::changelog_path()` (invalid path is an error
+   even on `--dry-run` / JSON), then `load_entries(CHANGELOGS_DIR)`.
+   No entries is an error (`NoEntries`), not a silent no-op.
+2. `VersionFiles::open(config.version_files)` — fail closed before any write.
+   Version: `files.parse_version` of the positional argument if given;
+   otherwise `resolve_bump(entries)` applied to `files.parse_version` of
+   `files.current()`, falling back to `config.current_version`. An invalid
+   explicit version is an error and writes nothing.
+   Neither available is an error.
+3. Render: markdown groups entries by type, sorts groups by `resolve_order`,
+   and titles sections with `resolve_heading`. JSON emits every entry flat.
+4. If `commit` is true and this run will write markdown, `ensure_ready_to_commit`
+   on the touch set (changelog, version files, entries unless `--keep`) runs
+   before any mutation. Dry-run skips this check.
+5. `--dry-run` prints the render (prefixed with `# Changelog` when that file
+   heading would be injected), would-update lines for version files, the
+   deletion list, and a would-commit line when `commit` is true, then returns
+   before any write. It may read the existing changelog file; it does not write.
+6. Markdown is composed into the changelog file (`changelog_path`, created if
+   absent, parent directories created if missing): inject `# Changelog` when
+   there is no opening ATX H1, then insert the new release after the heading
+   block (H1 + any preamble) and before the first `##`. Prior release bodies
+   are not rewritten. Then `VersionFiles::write` stamps every listed manifest.
+   JSON writes nothing. See
+   [ADR-007](./adr/ADR-007-changelog-file-heading.md) and
+   [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
+7. Entry files are deleted unless `--keep` is set.
+8. If `commit` is true, `commit_paths` stages the touch set and creates
+   `chore: release {version}`.
+
+### `logcraft version` / `logcraft status` — previewing
+
+Both share version resolution with bundling and write nothing. `version` and
+`status` call `VersionFiles::open` and fail closed on a broken exact set.
+`version` prints only the version string so it can be captured directly in CI;
+`status` adds the entry count and per-type breakdown, and degrades to printing
+just the bump level when no current version can be found (empty
+`version_files` and no `current_version`).
+
+## External Integrations
+
+| Service            | Purpose                                                                           | Authentication                               |
+| ------------------ | --------------------------------------------------------------------------------- | -------------------------------------------- |
+| `git` (subprocess) | Current branch (issue reference), global `user.name`, and optional release commit | None — inherits the user's shell environment |
+| Filesystem (CWD)   | Config, entries, changelog file, version-file read/write                          | OS file permissions                          |
+
+There are no network calls at run time.
+
+## Security Model
+
+- **Authentication / authorization**: none. logcraft is a local developer tool
+  that runs with the invoking user's privileges.
+- **Secrets management**: none handled. Entry files contain a title, type, bump,
+  author name, and issue reference; nothing sensitive is read or written.
+- **Subprocess execution**: `git` is invoked via `std::process::Command` with a
+  fixed argument list and no shell interpolation, so branch names cannot inject
+  commands.
+- **Untrusted input**: entry YAML is deserialized into a fixed struct; unknown
+  or malformed files are skipped with a warning rather than executed.
+- **Write surface**: `.changelogs/`, the configured changelog file, and listed
+  version files — all relative to the current working directory. `--dry-run`
+  and `--format json` guarantee no writes. Absolute `changelog_path` /
+  `version_files` values and `..` components are rejected.
+- **Supply chain**: dependencies are pinned by `Cargo.lock` and updated through
+  Renovate PRs that must pass the CI gates.
+
+## Scalability
+
+- **Current capacity**: entry counts per release are in the tens; the working
+  set fits comfortably in memory.
+- **Scaling strategy**: none needed. Every operation is a single-pass scan of
+  one directory — `load_entries` is O(n) in pending entries and grouping is
+  O(n·t) in entries × distinct types, with t in the single digits.
+- **Known bottlenecks**: `prepend_to_changelog` reads the entire existing
+  changelog file into a `String` and rewrites the whole file. Fine at any
+  realistic changelog size, and it is the reason the write is not atomic — an
+  interruption mid-write can truncate the file.
+
+## ADR References
+
+See `docs/adr/` for all architectural decision records.
+
+- [ADR-001](./adr/ADR-001-file-per-entry-changelog-fragments.md) — file-per-entry changelog fragments
+- [ADR-002](./adr/ADR-002-flat-changelogs-directory.md) — flat `.changelogs/` directory, no released archive
+- [ADR-003](./adr/ADR-003-type-definitions-map-for-entry-types.md) — `type_definitions` map as the type extension point
+- [ADR-004](./adr/ADR-004-version-source-precedence.md) — superseded: project manifest as the version source of truth
+- [ADR-005](./adr/ADR-005-dogfood-logcraft.md) — this repository dogfoods logcraft
+- [ADR-006](./adr/ADR-006-cwd-relative-changelog-path.md) — CWD-relative `changelog_path`
+- [ADR-007](./adr/ADR-007-changelog-file-heading.md) — changelog files open with `# Changelog`
+- [ADR-008](./adr/ADR-008-bidirectional-version-files.md) — version files are a bidirectional exact set
+- [ADR-009](./adr/ADR-009-table-addressed-version-fields.md) — version fields are addressed by table, not by first match
