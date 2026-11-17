@@ -1,51 +1,85 @@
 # Product Requirements Document
 
 **Project**: logcraft
-**Last Updated**: 2026-08-25
+**Last Updated**: 2026-11-17
 **Status**: Active
 
 ## Vision
 
-`CHANGELOG.md` is a single file that every contributor edits, which makes it the
-most reliably conflict-prone file in a repository: two pull requests that each
-add a line under `## Unreleased` conflict by construction, and the conflict is
-resolved by hand on every rebase. logcraft removes the shared file from the
-contribution path. Each change ships a small YAML entry under its own filename,
-so two contributors never touch the same bytes. At release time a single
-command reads every pending entry, derives the semver bump from them, and
-prepends one formatted section to `CHANGELOG.md`.
+**logcraft is the release contract for repositories where many authors, people
+and coding agents, change code in parallel.** Every change carries its own
+user-facing note, written by whoever made the change and approved by a human in
+review. One command turns the approved notes into a version and a changelog,
+and nothing is guessed along the way.
+
+`CHANGELOG.md` is a single file that every contributor edits, which makes it
+the most reliably conflict-prone file in a repository: two pull requests that
+each add a line under `## Unreleased` conflict by construction. With five agents
+opening PRs from five worktrees, that conflict is no longer occasional; it is
+on every rebase. logcraft removes the shared file from the contribution path.
+Each change ships a small YAML entry under its own filename, so two authors
+never touch the same bytes. At release time a single command reads every
+pending entry, derives the semver bump from them, prepends one formatted
+section to the changelog, and stamps the version into the project's manifests.
+
+Writing an entry is now nearly free: the agent that made the change writes it.
+What is scarce is **correctness** (the entry exists, the type and bump are
+right) and **reviewer attention**. logcraft's job is to make the first
+checkable by a machine, so that the second goes only to wording and judgment.
+See [ADR-013](./adr/ADR-013-agents-are-first-class-users.md).
 
 ## Target Users
 
-See [`personas.md`](./personas.md). Two jobs, one human today: solo crate
-maintainer (`mekanics/logcraft`) and workspace maintainer
-(`mekanics/n8n-nodes-harvest`). CI is a consumer, not a persona.
+See [`personas.md`](./personas.md). Four jobs, one human today:
 
-The workspace maintainer’s 10-star (one root command versions every
-package) remains in [`personas.md`](./personas.md). CEO review held the
-[monorepo non-goal](#non-goals) for this sprint: `changelog_path` is one
-changelog file per repo.
+- **Solo crate maintainer** (`mekanics/logcraft`).
+- **Workspace maintainer** (`mekanics/n8n-nodes-harvest`). The 10-star (one
+  root command versions every package) stays a [non-goal](#non-goals) for now;
+  #68 decides whether to revisit it.
+- **Coding agent in a worktree**: no TTY, throwaway sandbox, several running in
+  parallel. Writes most entries in this repository.
+- **Reviewer of agent PRs**: reads the entry as the user-facing summary of a
+  PR.
+
+CI is a consumer of the same non-interactive contract the agent uses, not a
+separate persona.
 
 ## Goals
 
 1. Make changelog contribution conflict-free by construction — no two entries
-   ever occupy the same file. See
+   ever occupy the same file, however many authors work in parallel. See
    [ADR-001](./adr/ADR-001-file-per-entry-changelog-fragments.md).
 2. Derive the next semver version from the pending entries rather than from a
-   human judgement call at release time.
-3. Keep the entry format small enough that writing one is cheaper than editing
-   `CHANGELOG.md` would have been — five fields, three of them auto-filled.
+   human judgement call at release time, and write it into the manifests the
+   project publishes from. See
+   [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
+3. Make a correct entry the easy path for any author: five fields, three of
+   them auto-filled, one command, no prompt that a non-interactive caller
+   cannot answer.
 4. Let a project shape the CHANGELOG to its own conventions (section names,
    ordering) without forking the tool. See
    [ADR-003](./adr/ADR-003-type-definitions-map-for-entry-types.md).
-5. Be scriptable from CI: exact-output commands, a JSON format, and a
-   `--dry-run` that touches nothing.
+5. **Every command works without a TTY.** A missing input is an error that
+   names the flag; it never blocks. Every read command has `--format json`,
+   whose output is valid JSON or empty. A `--dry-run` touches nothing.
+6. **The tool decides whether a change needs an entry.** Which paths need an
+   entry is project config; `logcraft check` enforces it, along with entry
+   validity, in CI and git hooks. Prose in `AGENTS.md` describes the policy; it
+   is not where the policy lives.
 
 ## Non-Goals
 
 - **Parsing git commit messages.** logcraft does not infer entries from
-  conventional commits. An entry is written deliberately, because the audience
-  of a changelog is not the audience of a commit log.
+  conventional commits. An entry is written deliberately because the audience
+  of a changelog is not the audience of a commit log, and agent-written commit
+  logs make that gap wider, not narrower. "Deliberately" means written by the
+  author of the change, human or agent, and approved by a human in review.
+- **Writing entries for the author.** No LLM, no diff summarization, no
+  network access, behind a flag or otherwise. logcraft checks what the author
+  wrote. See [ADR-013](./adr/ADR-013-agents-are-first-class-users.md).
+- **An MCP server or other agent-only interface.** A CLI that never prompts
+  without a TTY, has JSON output, and has stable exit codes is the agent
+  interface. A second surface would be a second contract to keep in sync.
 - **Performing releases.** Markdown `bundle` rewrites the version field in
   listed [version files](./glossary.md) so the changelog heading and the
   publish input match. Tagging, publishing, pushing, and dependency-range
@@ -56,26 +90,38 @@ changelog file per repo.
   are never rewritten. See
   [ADR-007](./adr/ADR-007-changelog-file-heading.md).
 - **Monorepo / multi-package versioning.** One entry directory resolves to one
-  version for one project.
+  version for one project. Under review in #68.
 - **Archiving bundled entries.** Entries are deleted once bundled; the
   changelog and git history are the record. See
   [ADR-002](./adr/ADR-002-flat-changelogs-directory.md).
 
 ## Features
 
+Shipped features are described as they behave on `main`. Planned work is
+marked with its issue.
+
 ### Entry authoring
 
 - `logcraft gen` creates one YAML entry in `.changelogs/`.
-- Interactive prompts for title, type, and bump level when flags are omitted;
-  fully non-interactive when `--title` and `--type` are supplied.
+- Interactive prompts for title, type, and bump level when flags are omitted.
+  Today `--title`, `--type`, **and** `--bump` must all be passed to avoid a
+  prompt. Without a TTY, a missing value fails with an error that does not
+  name the flag. Planned (#97): never prompt without a TTY, name every
+  missing flag, and default `--bump` from the type so `--title` and `--type`
+  suffice.
 - Author resolution: `--author` → `default_author` in config →
-  `GIT_AUTHOR_NAME` → `git config --global user.name` → prompt.
+  `GIT_AUTHOR_NAME` → `git config --global user.name` → prompt. A repo-local
+  `user.name` is not read, and a failed prompt writes an empty author.
+  Planned (#98): read the effective `user.name`, and never write an empty
+  author.
 - Issue reference auto-detected from the current git branch
   (`feat/123-…` → `#123`, `fix/GH-456-…` → `#456`, `feat/PROJ-101-…` →
   `PROJ-101`); overridable with `--issue`.
 - Bump level pre-selected from the entry type's configured or built-in default.
 - Filenames are `<timestamp>-<issue>-<slug>.yml`, which keeps them unique per
   change and sorts them chronologically.
+- Planned (#101): published JSON Schemas for entries and `config.yml`, so an
+  author writing YAML by hand gets editor validation.
 
 ### Inspection
 
@@ -85,6 +131,16 @@ changelog file per repo.
   resulting next version.
 - `logcraft version` — the next version string alone on stdout, nothing else,
   for use in CI expressions.
+- Planned (#99): `--format json` on `list`, `status`, and `version`.
+
+### Policy
+
+- Planned (#100): `logcraft check [--base <ref>]` validates every pending
+  entry and, with an `entry_required.paths` config, fails a change that
+  touches those paths without adding an entry. Opt out with a
+  `Changelog: skip` commit trailer.
+- Planned (#102): `logcraft agents` prints the `AGENTS.md` changelog section
+  for this project, generated from its config.
 
 ### Release bundling
 
@@ -127,22 +183,27 @@ The project ships no telemetry, so these are observed in the repositories that
 adopt it rather than reported by the tool.
 
 - Zero `CHANGELOG.md` merge conflicts across concurrent pull requests in an
-  adopting repository.
+  adopting repository, including several agent PRs open at once.
 - A release requires no hand-editing of the generated section before it is
   committed.
-- Entry creation is a single command with at most three prompts.
+- A fresh agent session given only `logcraft --help` and the `AGENTS.md`
+  section creates a valid entry on the first try.
+- No command reads stdin when stdin is not a TTY.
+- Zero merged pull requests that are missing an entry their config requires.
 - `logcraft version` is safe to embed directly in a CI expression — exact
   output, no decoration, non-zero exit on any failure.
 
 ## Constraints
 
-- **Single static binary, no runtime.** Distributed via `cargo install`;
-  no interpreter, package manager, or service dependency at run time.
+- **Single static binary, no runtime, no network.** No interpreter, package
+  manager, service, or model dependency at run time. Distribution is tracked
+  in #46. Channels that agents use in throwaway sandboxes (`cargo binstall`,
+  `npx`, `uvx`, a GitHub Action) matter as much as system package managers.
 - **`git` is an optional external process.** Issue and author detection shell
   out to `git` and degrade to a prompt or a default rather than failing.
   `commit: true` is the exception: git missing, CWD not the work-tree root,
   or unrelated dirty files are a hard error for that project's markdown
-  `bundle`.
+  `bundle`. `logcraft check` (planned, #100) will be the second exception.
 - **Operates on the current working directory.** All paths (`.changelogs/`,
   `changelog_path`, `version_files`) resolve relative to
   the process CWD. `changelog_path` must be CWD-relative (no absolute paths,
@@ -153,21 +214,19 @@ adopt it rather than reported by the tool.
   written with `logcraft gen` and released with `logcraft bundle`; format and
   config changes must not break this repository's own `.changelogs/`. See
   [ADR-005](./adr/ADR-005-dogfood-logcraft.md).
+- **Product docs are committed.** This PRD, the SAD, the glossary, the
+  personas, and the ADRs live in `docs/` in git, so every worktree, contributor,
+  and agent reads the same version.
 
 ## Open Questions
 
-- **Documentation drift.** `README.md` still documents a `changelogs/unreleased`
-  - `changelogs/released/<version>/` layout, a `types:` config key, and entries
-    being _moved_ on bundle. None of that matches the code since
-    [ADR-002](./adr/ADR-002-flat-changelogs-directory.md) and
-    [ADR-003](./adr/ADR-003-type-definitions-map-for-entry-types.md). The README
-    needs a pass.
-- **CLI name mismatch.** The clap command is registered as `changelog`
-  (`src/main.rs`) while the binary and the docs are `logcraft`, so `--help`
-  output and some error strings say the wrong name.
-- **Workspace versioning vs non-goal.** Resolved by CEO review
-  (`changelog-path` / `02-ceo-review.md`): **Hold Scope.** The non-goal
-  stands. `changelog_path` is the repo’s one changelog file. Workspace
-  versioning remains the persona 10-star and is not this sprint.
-- **Distribution.** Only `cargo install` is documented. Whether prebuilt
-  binaries or a Homebrew tap are in scope is undecided.
+- **Workspace versioning vs non-goal.** CEO review held the non-goal for the
+  `changelog_path` sprint (Hold Scope). Spike #68 decides between documenting
+  per-package configs, documenting lockstep versioning, or a new epic.
+- **How strict `check` is about bumps.** Whether an entry whose bump is lower
+  than its type's default (a `breaking` entry with `bump: patch`) is an error
+  or a warning. ADR-003 lets a project define what a type means. Decided in
+  #100.
+- **Distribution priority.** The agent-native epic proposes moving the GitHub
+  Action (#58), `npx` (#60), and `uvx` (#61) to P1 alongside crates.io (#51).
+  Not yet applied.

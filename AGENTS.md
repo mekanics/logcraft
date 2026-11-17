@@ -1,5 +1,16 @@
 # Agent notes
 
+## Product context
+
+Read these before changing behaviour. They are the source of truth for scope:
+
+- [`docs/PRD.md`](docs/PRD.md): vision, goals, non-goals. Coding agents are a target user ([ADR-013](docs/adr/ADR-013-agents-are-first-class-users.md)).
+- [`docs/personas.md`](docs/personas.md): who each change is for, including the coding agent persona.
+- [`docs/SAD.md`](docs/SAD.md) and [`docs/adr/`](docs/adr/): architecture and the decisions behind it. A change that contradicts an ADR needs a new or amended ADR in the same pull request.
+- [`docs/glossary.md`](docs/glossary.md): use these terms in code, docs, and CLI output.
+
+Every new command or flag must run with stdin not a TTY and fail by naming any missing flag (ADR-013).
+
 ## Changelog entries
 
 Changelog entries are for user-visible changes only. The types live in `.changelogs/config.yml`: `feat`, `fix`, `breaking`, and `docs` or `chore` when a user of the published tool would notice the change.

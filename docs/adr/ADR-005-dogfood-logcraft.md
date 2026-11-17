@@ -55,4 +55,4 @@ The bootstrap cost is accepted: contributors install from the working tree. That
 - Changelog contribution in this repository is `logcraft gen`, never a hand-edit of `CHANGELOG.md`. Release is `logcraft bundle`. Preview is `logcraft status` / `logcraft version`.
 - `CONTRIBUTING.md` is the contributor-facing statement of this decision. Do not reintroduce "edit CHANGELOG.md" instructions there.
 - Any change to the entry schema, filename scheme, or `config.yml` shape must keep this repository's `.changelogs/` loading and bundling. That is the compatibility test; fixtures that do not look like this repo are not a substitute.
-- This ADR does not change product scope. logcraft still does not perform releases (no tagging, no `Cargo.toml` rewrite) — dogfooding covers changelog authoring and bundling only, matching the PRD.
+- This ADR does not change product scope. logcraft still does not perform releases (no tagging, no publishing, no push). Writing the next version into listed version files, including this repo's `Cargo.toml`, was added later by [ADR-008](./ADR-008-bidirectional-version-files.md); dogfooding covers that too.

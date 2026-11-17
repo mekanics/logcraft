@@ -1,7 +1,7 @@
 # Software Architecture Document
 
 **Project**: logcraft
-**Last Updated**: 2026-08-25
+**Last Updated**: 2026-11-17
 **Version**: 1.0
 
 ## Overview
@@ -343,3 +343,7 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-007](./adr/ADR-007-changelog-file-heading.md) — changelog files open with `# Changelog`
 - [ADR-008](./adr/ADR-008-bidirectional-version-files.md) — version files are a bidirectional exact set
 - [ADR-009](./adr/ADR-009-table-addressed-version-fields.md) — version fields are addressed by table, not by first match
+- [ADR-010](./adr/ADR-010-every-pending-entry-renders.md) — every pending entry renders
+- [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md) — versions are `X.Y.Z`, plus an MSBuild-only build component
+- [ADR-012](./adr/ADR-012-msbuild-version-files.md) — MSBuild project files are a version-file format
+- [ADR-013](./adr/ADR-013-agents-are-first-class-users.md) — coding agents are first-class users of the CLI
