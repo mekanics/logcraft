@@ -41,7 +41,7 @@ them.
                                 ▼
 ┌───────────────────────────────────────────────────────────────┐
 │ main.rs                                                       │
-│ clap Cli/Commands · flag parsing · Err → stderr + exit(1)     │
+│ clap Cli/Commands · flag parsing · Err → stderr + exit 2 or 1 │
 └───────────────────────────────┬───────────────────────────────┘
                                 │ one call per subcommand
 ┌───────────────────────────────▼───────────────────────────────┐
@@ -102,12 +102,12 @@ them.
 | Ordered type map      | `indexmap` 2              | Insertion order of `type_definitions` is meaningful — it drives the `gen` prompt order.                                                                                    |
 | JSON output           | `serde_json`              | Machine-readable bundle payload for CI consumers.                                                                                                                          |
 | Dates                 | `chrono`                  | Local-time release dates and entry filename timestamps.                                                                                                                    |
-| Prompts               | `dialoguer` 0.12          | Interactive fallback when `gen` flags are omitted.                                                                                                                         |
+| Prompts               | `dialoguer` 0.12          | Interactive fallback when `gen` flags are omitted at a terminal.                                                                                                           |
 | Errors                | `thiserror` 2             | One error enum with `#[from]` conversions; every command returns `Result<(), ChangelogError>`.                                                                             |
 | Pattern matching      | `regex` 1                 | Branch-name issue detection.                                                                                                                                               |
 | TOML editing          | `toml_edit` 0.25          | Format-preserving reads and writes of `Cargo.toml` / `pyproject.toml` version fields, addressed by table path rather than pattern.                                         |
 | XML editing           | `roxmltree` 0.21          | Read-only parse of MSBuild project/props files; `node.range()` drives a byte splice of the version text, same technique as `package.json`. One tiny transitive (`memchr`). |
-| Tests                 | `tempfile`, `serial_test` | Command tests need a real directory and mutate the process CWD, so they must not run concurrently.                                                                         |
+| Tests                 | `tempfile`, `serial_test` | Command tests need a real directory and mutate the process CWD, so they must not run concurrently. No-TTY tests run the built binary.                                      |
 | CI                    | GitHub Actions            | Three gates on every PR: `cargo build` + `cargo test`, `cargo fmt --check`, `cargo clippy -D warnings`.                                                                    |
 | Dependency updates    | Renovate                  | Dependency currency without manual bumps.                                                                                                                                  |
 
@@ -116,7 +116,9 @@ them.
 ### `main.rs` — CLI surface
 
 - **Responsibility**: define the clap `Cli` and `Commands` enums, parse argv,
-  dispatch to exactly one command function, map `Err` to `eprintln!` + exit 1.
+  dispatch to exactly one command function, map `Err` to `eprintln!` + exit 2
+  for a missing-flag invocation (`MissingFlags`) and exit 1 for every other
+  error.
 - **Interfaces**: the process boundary — argv in, exit code out.
 - **Data ownership**: none. It owns no state beyond the parsed arguments.
 
@@ -151,8 +153,8 @@ them.
 - **Responsibility**: define `Entry`, `EntryType`, and `BumpLevel`; read and
   write entry files; and resolve per-type presentation against the config.
 - **Interfaces**: `load_entries(&Path)`, `save_entry(&Path, &Entry)`,
-  `generate_filename(&Entry)`, and the three resolvers `resolve_heading`,
-  `resolve_default_bump`, `resolve_order`.
+  `generate_filename(&Entry)`, `configured_default_bump`, and the three resolvers
+  `resolve_heading`, `resolve_default_bump`, `resolve_order`.
 - **Data ownership**: `.changelogs/*.yml` entry files.
 - **Constraint**: `load_entries` skips dotfiles and `config.yml`, and warns
   past a malformed entry rather than aborting the whole command — one bad file
@@ -232,21 +234,34 @@ them.
 - **Responsibility**: one `ChangelogError` enum spanning config, entry,
   version, version-file, git, and IO failures, with `#[from]` conversions for `io::Error`,
   `serde_yaml::Error`, and `serde_json::Error`.
-- **Interfaces**: the `Result` type of every fallible function in the crate.
+- **Interfaces**: the `Result` type of every fallible function in the crate,
+  and `ChangelogError::exit_code()` (2 for `MissingFlags`, 1 otherwise).
 
 ## Data Flow
 
 ### `logcraft gen` — creating an entry
 
+0. Session: interactive only when both stdin and stderr are terminals.
+   Otherwise the session is non-interactive and names the stream that is not
+   (`stdin`, or `stderr` when only stderr is not a terminal).
 1. `load_config()` reads `.changelogs/config.yml`, or yields defaults.
 2. Issue reference: `--issue`, else `git::current_branch()` →
    `git::detect_issue_ref()`, else `None`.
 3. Author: `--author` → `config.default_author` → `git::git_author()`
-   (`GIT_AUTHOR_NAME`, then `git config --global user.name`) → interactive prompt.
-4. Title: `--title`, else prompt.
-5. Type: `--type`, else a `Select` over `config.prompt_types()`. An unknown
-   string becomes `EntryType::Custom`.
-6. Bump: `--bump`, else a `Select` pre-selected at `resolve_default_bump()`.
+   (`GIT_AUTHOR_NAME`, then `git config --global user.name`) → interactive
+   prompt. Without a terminal, a failed `git_author()` still writes an empty
+   author (#98).
+4. Title and type. Each omitted value is prompted only in an interactive
+   session. Without a terminal, every missing flag is collected and `gen`
+   fails once, before any file is written, with exit 2. The error names each
+   missing flag. When `--type` is missing, `--bump` is not named.
+5. An unknown type string becomes `EntryType::Custom`.
+6. Bump: `--bump` if given. When both `--title` and `--type` were passed and
+   `configured_default_bump` returns a level, that level is used with no
+   prompt, including at a terminal. Without a terminal, a type with no default
+   adds `--bump` to the missing-flag error. In an interactive session where
+   title or type was prompted, or a custom type has no default, a `Select` is
+   pre-selected at `resolve_default_bump()`.
 7. `save_entry()` writes `<timestamp>-<issue>-<slug>.yml` into
    `CHANGELOGS_DIR` (`.changelogs/`).
 

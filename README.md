@@ -77,7 +77,7 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 
 ### `logcraft gen` flags
 
-`--title`, `--type`, `--bump`, `--author`, `--issue`. Anything you omit is prompted for — except the author and issue reference, which are detected from git.
+`--title`, `--type`, `--bump`, `--author`, `--issue`. At a terminal, an omitted title, type, or bump is prompted for; the author and the issue reference are detected from git. When `--title` and `--type` are both given, `--bump` defaults to that type's bump and is not prompted. Without a terminal, `gen` never prompts: it exits 2 and names every missing flag.
 
 ### `logcraft bundle` flags
 
@@ -141,7 +141,7 @@ Fields are addressed by their position in the file, not by pattern matching, so 
 | Field     | Effect                                                             |
 | --------- | ------------------------------------------------------------------ |
 | `heading` | Section title in `CHANGELOG.md` (defaults to the type name)        |
-| `bump`    | Bump level pre-selected in the `gen` prompt                        |
+| `bump`    | Default bump: pre-selected in the `gen` picker, used when `--bump` is omitted |
 | `order`   | Section position; lower sorts first (unconfigured types sort last) |
 
 The key order of `type_definitions` is the order the `gen` prompt offers types in.

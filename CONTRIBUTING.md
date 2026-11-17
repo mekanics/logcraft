@@ -14,7 +14,7 @@ cargo install --path .
 logcraft gen
 ```
 
-Running `logcraft gen` with no flags is fine for a person at a terminal. An agent must pass `--title`, `--type`, and `--bump` or the prompt hangs; the exact command is in [AGENTS.md](AGENTS.md).
+Running `logcraft gen` with no flags is fine for a person at a terminal. An agent passes `--title` and `--type`. Without a terminal, `gen` never prompts and names any missing flag. The exact command is in [AGENTS.md](AGENTS.md).
 
 This creates a `.yml` file in `.changelogs/`. Commit that file in the same pull request as the change. It is bundled into `CHANGELOG.md` at release time. Never edit `CHANGELOG.md` directly, and never bump the `version` in `Cargo.toml` by hand. Only `logcraft bundle` does that.
 

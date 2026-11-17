@@ -103,12 +103,9 @@ marked with its issue.
 ### Entry authoring
 
 - `logcraft gen` creates one YAML entry in `.changelogs/`.
-- Interactive prompts for title, type, and bump level when flags are omitted.
-  Today `--title`, `--type`, **and** `--bump` must all be passed to avoid a
-  prompt. Without a TTY, a missing value fails with an error that does not
-  name the flag. Planned (#97): never prompt without a TTY, name every
-  missing flag, and default `--bump` from the type so `--title` and `--type`
-  suffice.
+- Prompts for title, type, and bump happen only at a terminal. `--title` and
+  `--type` suffice: `--bump` defaults to the type's bump. A missing flag
+  without a terminal exits 2 and names it.
 - Author resolution: `--author` → `default_author` in config →
   `GIT_AUTHOR_NAME` → `git config --global user.name` → prompt. A repo-local
   `user.name` is not read, and a failed prompt writes an empty author.
@@ -117,7 +114,8 @@ marked with its issue.
 - Issue reference auto-detected from the current git branch
   (`feat/123-…` → `#123`, `fix/GH-456-…` → `#456`, `feat/PROJ-101-…` →
   `PROJ-101`); overridable with `--issue`.
-- Bump level pre-selected from the entry type's configured or built-in default.
+- Bump level is the entry type's configured or built-in default when `--bump`
+  is omitted, and that same default is pre-selected when the picker still runs.
 - Filenames are `<timestamp>-<issue>-<slug>.yml`, which keeps them unique per
   change and sorts them chronologically.
 - Planned (#101): published JSON Schemas for entries and `config.yml`, so an
