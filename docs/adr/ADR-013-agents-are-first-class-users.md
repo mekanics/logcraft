@@ -46,7 +46,7 @@ The format is already right for parallel agents. What fails is the interface. Ma
 - A new persona ([coding agent in a worktree](../personas.md)) and a reviewer persona drive design reviews.
 - CLI rules every command follows from now on:
   1. **No stdin without a TTY.** Collect every missing input, fail once, name each flag, exit 2.
-  2. **stdout is a contract.** `--format json` output is valid JSON or empty; errors go to stderr with a non-zero exit code. Adding a JSON field is compatible; renaming or removing one is `breaking`. Changing a field's type, including making it nullable, is `breaking` once a release has shipped.
+  2. **stdout is a contract.** `--format json` output is valid JSON or empty; errors go to stderr with a non-zero exit code. Adding a JSON field is compatible. Renaming or removing a field, like changing a field's type (including making it nullable), is `breaking` once a release has shipped. Before the first release, the contract may still be corrected.
   3. **Policy in config, enforced by the tool.** Which paths require an entry is config; `logcraft check` enforces it.
   4. **Product docs are committed.** `docs/` is tracked so every worktree and agent reads the same PRD, SAD, and ADRs.
 - Work is tracked in the agent-native CLI epic #104: #97, #98, #99, #100, #101, #102.

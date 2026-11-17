@@ -1,0 +1,5 @@
+title: '`version` fails when no entries are pending; `status` and `version` fail on an unparseable current version; an unknown `--format` value is rejected.'
+type: fix
+bump: patch
+author: Alexandre Joly
+issue_ref: '#99'

@@ -66,14 +66,14 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 
 ## Commands
 
-| Command                     | Description                                         |
-| --------------------------- | --------------------------------------------------- |
-| `logcraft init`             | Initialize `.changelogs/` + `config.yml`            |
-| `logcraft gen`              | Create a new changelog entry (interactive or flags) |
-| `logcraft list`             | Show all pending entries                            |
-| `logcraft status`           | Summary of pending entries + next version preview   |
-| `logcraft version`          | Print next version string (CI-safe, no decorations) |
-| `logcraft bundle [VERSION]` | Assemble entries into the changelog file            |
+| Command                                    | Description                                         |
+| ------------------------------------------ | --------------------------------------------------- |
+| `logcraft init`                            | Initialize `.changelogs/` + `config.yml`            |
+| `logcraft gen`                             | Create a new changelog entry (interactive or flags) |
+| `logcraft list [--format text\|json]`      | Show all pending entries                            |
+| `logcraft status [--format text\|json]`    | Summary of pending entries + next version preview   |
+| `logcraft version [--format text\|json]`   | Print next version string (CI-safe, no decorations) |
+| `logcraft bundle [VERSION]`                | Assemble entries into the changelog file            |
 
 ### `logcraft gen` flags
 
@@ -85,9 +85,31 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 | --------------- | -------------------------------------------------------------------- |
 | `--dry-run`     | Print the section, version-file writes, and deletions; write nothing |
 | `--keep`        | Write the changelog file but leave entry files in place              |
-| `--format json` | Emit the release as JSON instead of markdown                         |
+| `--format json` | Print the release as JSON and write nothing                          |
 
-`author` in that JSON is a string, or `null` when the entry has no author.
+`text` is the default. `markdown` is an alias of `text`, so `bundle --format markdown` still prints the markdown section. `--format json` on `bundle` prints the payload and returns: it does not write the changelog, does not update version files, and does not delete entry files, with or without `--dry-run` or `--keep`.
+
+### JSON output
+
+`list`, `status`, `version`, and `bundle` take `--format text|json`. The values are lowercase. Anything else exits 2 and names `text` and `json`. JSON is one object, or empty stdout when the command fails (the error goes to stderr, exit 1).
+
+An entry has the same shape in every payload: `file` (`.changelogs/<name>.yml`), `title`, `type`, `bump`, `heading`, `author`, `issue_ref`. `author` and `issue_ref` are always present: a string, or `null` when the entry has none.
+
+| Command   | Object                                                                 |
+| --------- | ---------------------------------------------------------------------- |
+| `list`    | `{entries}`                                                            |
+| `status`  | `{pending, by_type, bump, current_version, next_version}`              |
+| `version` | `{current_version, next_version, bump}`                                |
+| `bundle`  | `{version, date, entries}`                                             |
+
+`status` uses `null` for "there is none", and an error for "I could not tell":
+
+- `bump` and `next_version` are `null` when nothing is pending. `status` still exits 0.
+- `current_version` and `next_version` are `null` when no version is configured. `status` still exits 0.
+- An unparseable current version is exit 1 and empty stdout, from `status` and from `version`, in both formats. `null` does not mean "unparseable".
+- `version` with nothing pending exits 1 and prints nothing, in both formats.
+
+Adding a JSON field is compatible. Renaming a field, removing one, or changing its type (including making it nullable) is `breaking` once a release has shipped. Before the first release, the contract may still be corrected. See [ADR-013](docs/adr/ADR-013-agents-are-first-class-users.md).
 
 ## Configuration (`.changelogs/config.yml`)
 

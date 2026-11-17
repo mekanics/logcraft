@@ -125,13 +125,16 @@ marked with its issue.
 
 ### Inspection
 
-- `logcraft list` — table of pending entries with type, bump, resolved
-  heading, title, author, and issue reference.
-- `logcraft status` — count of pending entries, a per-type breakdown, and the
-  resulting next version.
-- `logcraft version` — the next version string alone on stdout, nothing else,
-  for use in CI expressions.
-- Planned (#99): `--format json` on `list`, `status`, and `version`.
+- `logcraft list [--format json]` — table of pending entries with type, bump,
+  resolved heading, title, author, and issue reference. JSON is `{entries}`.
+- `logcraft status [--format json]` — count of pending entries, a per-type
+  breakdown, and the resulting next version. With nothing pending, `bump` and
+  `next_version` are null. An unparseable current version exits non-zero and
+  prints nothing.
+- `logcraft version [--format json]` — text prints the next version string
+  alone, for use in CI expressions. JSON prints `current_version`,
+  `next_version`, and `bump`. Nothing pending, or an unparseable current
+  version, exits non-zero and prints nothing.
 
 ### Policy
 
@@ -169,7 +172,8 @@ marked with its issue.
 - `commit: true` in config makes markdown `bundle` create one git commit of
   the files it touched. Default false; no tag, no push.
 - `--keep` writes the CHANGELOG but leaves the entry files in place.
-- `--format json` emits the structured release payload instead of markdown.
+- `--format json` emits the structured release payload instead of markdown
+  and writes nothing: no changelog, no version files, no entry deletion.
 
 ### Project setup
 

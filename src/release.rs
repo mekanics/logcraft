@@ -1,0 +1,68 @@
+use crate::config::Config;
+use crate::entry::{BumpLevel, Entry};
+use crate::error::ChangelogError;
+use crate::semver::{resolve_bump, Version};
+use crate::version_file::VersionFiles;
+
+/// Current version, the bump from the pending entries, and the version those two produce.
+pub struct NextRelease {
+    pub current: Option<Version>,
+    /// `None` iff there are no pending entries.
+    pub bump: Option<BumpLevel>,
+    /// `Some` iff `current` and `bump` are both `Some`.
+    pub next: Option<Version>,
+}
+
+/// Resolve the next release from the version source and the pending entries.
+///
+/// An unparseable current version is an error. No pending entries yields
+/// `bump: None` and `next: None` rather than `resolve_bump`'s patch default.
+pub fn next_release(
+    config: &Config,
+    files: &VersionFiles,
+    entries: &[Entry],
+) -> Result<NextRelease, ChangelogError> {
+    let current = match files
+        .current()
+        .map(str::to_string)
+        .or_else(|| config.current_version.clone())
+    {
+        Some(source) => Some(files.parse_version(&source)?),
+        None => None,
+    };
+    // `resolve_bump` returns Patch for an empty slice. Callers must not see that
+    // as a real bump: nothing pending means there is no next version.
+    let bump = if entries.is_empty() {
+        None
+    } else {
+        Some(resolve_bump(entries))
+    };
+    let next = match (&current, &bump) {
+        (Some(version), Some(level)) => Some(version.bump(level)),
+        _ => None,
+    };
+    Ok(NextRelease {
+        current,
+        bump,
+        next,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #99 T16: no pending entries means no bump and no next version, even when the current version parses.
+    #[test]
+    fn next_release_with_no_pending_entries_has_no_bump() {
+        let config = Config {
+            current_version: Some("1.2.3".into()),
+            ..Config::default()
+        };
+        let files = VersionFiles::open(&[]).unwrap();
+        let release = next_release(&config, &files, &[]).unwrap();
+        assert_eq!(release.current.unwrap().to_string(), "1.2.3");
+        assert_eq!(release.bump, None);
+        assert_eq!(release.next, None);
+    }
+}

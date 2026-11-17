@@ -4,12 +4,14 @@ mod entry;
 mod error;
 mod format;
 mod git;
+mod release;
 mod semver;
 mod version_file;
 
 use clap::{Parser, Subcommand};
-use commands::bundle::{BundleArgs, OutputFormat};
+use commands::bundle::BundleArgs;
 use commands::gen::GenArgs;
+use commands::OutputFormat;
 use entry::{BumpLevel, EntryType};
 use std::process;
 
@@ -53,13 +55,25 @@ enum Commands {
     },
 
     /// List unreleased changelog entries
-    List,
+    List {
+        /// Output format (text or json)
+        #[arg(long, value_enum, default_value_t)]
+        format: OutputFormat,
+    },
 
     /// Show status summary of unreleased entries
-    Status,
+    Status {
+        /// Output format (text or json)
+        #[arg(long, value_enum, default_value_t)]
+        format: OutputFormat,
+    },
 
     /// Print the next version string (CI-friendly)
-    Version,
+    Version {
+        /// Output format (text or json)
+        #[arg(long, value_enum, default_value_t)]
+        format: OutputFormat,
+    },
 
     /// Bundle unreleased entries into the changelog file
     Bundle {
@@ -74,9 +88,9 @@ enum Commands {
         #[arg(long)]
         keep: bool,
 
-        /// Output format (markdown or json)
-        #[arg(long, default_value = "markdown")]
-        format: String,
+        /// Output format (text or json)
+        #[arg(long, value_enum, default_value_t)]
+        format: OutputFormat,
     },
 }
 
@@ -119,29 +133,23 @@ fn main() {
             })
         }
 
-        Commands::List => commands::list::run(),
+        Commands::List { format } => commands::list::run(format),
 
-        Commands::Status => commands::status::run(),
+        Commands::Status { format } => commands::status::run(format),
 
-        Commands::Version => commands::version::run(),
+        Commands::Version { format } => commands::version::run(format),
 
         Commands::Bundle {
             version,
             dry_run,
             keep,
             format,
-        } => {
-            let fmt = match format.to_lowercase().as_str() {
-                "json" => OutputFormat::Json,
-                _ => OutputFormat::Markdown,
-            };
-            commands::bundle::run(BundleArgs {
-                version,
-                dry_run,
-                keep,
-                format: fmt,
-            })
-        }
+        } => commands::bundle::run(BundleArgs {
+            version,
+            dry_run,
+            keep,
+            format,
+        }),
     };
 
     if let Err(e) = result {

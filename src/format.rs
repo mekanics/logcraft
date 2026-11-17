@@ -1,23 +1,76 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use serde::Serialize;
 
 use crate::config::Config;
-use crate::entry::{resolve_heading, resolve_order, Entry, EntryType};
+use crate::entry::{resolve_heading, resolve_order, BumpLevel, Entry, EntryType};
 use crate::error::ChangelogError;
+
+/// One pending entry as every JSON command reports it.
+///
+/// `author` and `issue_ref` are always present: null when the entry has none.
+/// `Entry` omits an absent author when it writes YAML; that must not carry over.
+#[derive(Debug, Serialize)]
+pub struct EntryView {
+    pub file: String,
+    pub title: String,
+    #[serde(rename = "type")]
+    pub entry_type: EntryType,
+    pub bump: BumpLevel,
+    pub heading: String,
+    pub author: Option<String>,
+    pub issue_ref: Option<String>,
+}
+
+impl EntryView {
+    pub fn new(path: &Path, entry: &Entry, config: &Config) -> Self {
+        Self {
+            file: repo_relative(path),
+            title: entry.title.clone(),
+            entry_type: entry.entry_type.clone(),
+            bump: entry.bump.clone(),
+            heading: resolve_heading(&entry.entry_type, config).into_owned(),
+            author: entry.author.clone(),
+            issue_ref: entry.issue_ref.clone(),
+        }
+    }
+}
+
+/// `.changelogs/<name>.yml` with forward slashes on every OS.
+fn repo_relative(path: &Path) -> String {
+    path.components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[derive(Debug, Serialize)]
+pub struct ListOutput {
+    pub entries: Vec<EntryView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StatusOutput {
+    pub pending: usize,
+    pub by_type: BTreeMap<String, usize>,
+    pub bump: Option<BumpLevel>,
+    pub current_version: Option<String>,
+    pub next_version: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VersionOutput {
+    pub current_version: String,
+    pub next_version: String,
+    pub bump: BumpLevel,
+}
 
 #[derive(Debug, Serialize)]
 pub struct BundleOutput {
     pub version: String,
     pub date: String,
-    pub entries: Vec<BundleEntry>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct BundleEntry {
-    pub entry_type: EntryType,
-    pub title: String,
-    pub issue_ref: Option<String>,
-    pub author: Option<String>,
-    pub bump: crate::entry::BumpLevel,
+    pub entries: Vec<EntryView>,
 }
 
 pub fn group_entries<'a>(
@@ -74,8 +127,8 @@ pub fn render_markdown(
     out
 }
 
-pub fn render_json(output: &BundleOutput) -> Result<String, ChangelogError> {
-    Ok(serde_json::to_string_pretty(output)?)
+pub fn to_json<T: Serialize>(value: &T) -> Result<String, ChangelogError> {
+    Ok(serde_json::to_string_pretty(value)?)
 }
 
 /// GitHub / Common Changelog / Keep a Changelog file heading.

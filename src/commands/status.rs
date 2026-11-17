@@ -1,70 +1,78 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::commands::OutputFormat;
 use crate::config::{load_config, CHANGELOGS_DIR};
-use crate::entry::load_entries;
+use crate::entry::{load_entries, BumpLevel};
 use crate::error::ChangelogError;
-use crate::semver::resolve_bump;
+use crate::format::{to_json, StatusOutput};
+use crate::release::next_release;
 use crate::version_file::VersionFiles;
 
-pub fn run() -> Result<(), ChangelogError> {
+pub fn run(format: OutputFormat) -> Result<(), ChangelogError> {
     let config = load_config()?;
     let files = VersionFiles::open(&config.version_files)?;
-    let entries = load_entries(Path::new(CHANGELOGS_DIR))?;
+    let loaded = load_entries(Path::new(CHANGELOGS_DIR))?;
+    let entries: Vec<_> = loaded.into_iter().map(|(_, entry)| entry).collect();
+    let release = next_release(&config, &files, &entries)?;
 
-    let count = entries.len();
-    println!("Unreleased entries: {}", count);
-
-    if count == 0 {
-        println!("  (none)");
-        return Ok(());
+    let mut by_type = BTreeMap::new();
+    for entry in &entries {
+        *by_type.entry(entry.entry_type.to_string()).or_insert(0) += 1;
     }
 
-    // Count by type
-    let mut type_counts: HashMap<String, usize> = HashMap::new();
-    let entry_list: Vec<_> = entries.iter().map(|(_, e)| e.clone()).collect();
-    for entry in &entry_list {
-        *type_counts.entry(entry.entry_type.to_string()).or_insert(0) += 1;
-    }
-    let mut type_vec: Vec<(String, usize)> = type_counts.into_iter().collect();
-    type_vec.sort_by_key(|(k, _)| k.clone());
-    let summary: Vec<String> = type_vec
-        .iter()
-        .map(|(t, c)| format!("{}: {}", t, c))
-        .collect();
-    println!("  {}", summary.join("  "));
-
-    // Resolve next version
-    let bump = resolve_bump(&entry_list);
-    let bump_str = match &bump {
-        crate::entry::BumpLevel::Major => "major",
-        crate::entry::BumpLevel::Minor => "minor",
-        crate::entry::BumpLevel::Patch => "patch",
+    let output = StatusOutput {
+        pending: entries.len(),
+        by_type,
+        bump: release.bump,
+        current_version: release.current.map(|version| version.to_string()),
+        next_version: release.next.map(|version| version.to_string()),
     };
 
-    let current_version = files
-        .current()
-        .map(str::to_string)
-        .or_else(|| config.current_version.clone());
+    let rendered = match format {
+        OutputFormat::Json => to_json(&output)?,
+        OutputFormat::Text => render_text(&output),
+    };
+    println!("{rendered}");
+    Ok(())
+}
 
-    if let Some(ver_str) = current_version {
-        match files.parse_version(&ver_str) {
-            Ok(ver) => {
-                let next = ver.bump(&bump);
-                println!("Next version: {} ({} bump)", next, bump_str);
-            }
-            Err(_) => {
-                println!(
-                    "Next bump: {} (current version could not be parsed: {})",
-                    bump_str, ver_str
-                );
-            }
-        }
-    } else {
-        println!("Next bump: {} (no current version detected)", bump_str);
+fn render_text(output: &StatusOutput) -> String {
+    let mut lines = vec![format!("Unreleased entries: {}", output.pending)];
+    if output.pending == 0 {
+        lines.push("  (none)".to_string());
+        return lines.join("\n");
     }
 
-    Ok(())
+    let summary = output
+        .by_type
+        .iter()
+        .map(|(entry_type, count)| format!("{entry_type}: {count}"))
+        .collect::<Vec<_>>()
+        .join("  ");
+    lines.push(format!("  {summary}"));
+
+    match (&output.next_version, &output.bump) {
+        (Some(next), Some(bump)) => {
+            lines.push(format!("Next version: {next} ({} bump)", bump_label(bump)));
+        }
+        (None, Some(bump)) => {
+            lines.push(format!(
+                "Next bump: {} (no current version detected)",
+                bump_label(bump)
+            ));
+        }
+        _ => {}
+    }
+    lines.join("\n")
+}
+
+fn bump_label(level: &BumpLevel) -> &'static str {
+    match level {
+        BumpLevel::Major => "major",
+        BumpLevel::Minor => "minor",
+        BumpLevel::Patch => "patch",
+    }
 }
 
 #[cfg(test)]
@@ -91,7 +99,7 @@ mod tests {
         .unwrap();
         let prev = std::env::current_dir().unwrap();
         std::env::set_current_dir(dir.path()).unwrap();
-        let result = run();
+        let result = run(crate::commands::OutputFormat::Text);
         std::env::set_current_dir(prev).unwrap();
         let err = result.expect_err("unknown version file must fail even with no entries");
         assert!(err.to_string().contains("version file"), "got: {err}");

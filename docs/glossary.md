@@ -121,9 +121,12 @@ rendered after the title. Auto-detected from the current git branch
 
 ## M — R
 
-**Next version** _(CLI: `logcraft version`)_ — the [current version](#a--c)
-incremented by the resolved [bump level](#a--c). Computable at any time, not
-just at release, which is what makes it usable in CI. Three numeric parts
+**Next version** _(CLI: `logcraft version`; code: `NextRelease`)_ — the
+[current version](#a--c) incremented by the resolved [bump level](#a--c).
+`next_release` returns the current version, the bump, and the next version.
+The bump is absent when nothing is pending, and the next version is present
+only when both the current version and the bump are. Computable at any time,
+not just at release, which is what makes it usable in CI. Three numeric parts
 (`X.Y.Z`) unless every listed [version file](#s--z) is MSBuild, in which case
 a [build component](#a--c) is preserved. Explicit `bundle <VERSION>` is
 validated the same way — a prerelease or a non-version is an error. See
@@ -132,6 +135,12 @@ validated the same way — a prerelease or a non-version is an error. See
 **Order** _(config: `type_definitions.<type>.order`)_ — the position of a type's
 section within a release; lower sorts first. Defaults to the built-in order, or
 99 for unconfigured [custom types](#a--c).
+
+**Output format** _(CLI: `--format`)_ — `text` (human output; for `bundle`, the
+markdown section) or `json` (the stdout contract in
+[ADR-013](./adr/ADR-013-agents-are-first-class-users.md) rule 2). `markdown` is
+an alias of `text`. `list`, `status`, `version`, and `bundle` share it. An
+unknown value exits 2 and names the accepted values.
 
 **Pending entry** — an entry that exists in the [entry directory](#d--f) and has
 not yet been bundled. What `logcraft list` and `logcraft status` report on.

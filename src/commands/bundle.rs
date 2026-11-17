@@ -1,22 +1,17 @@
 use chrono::Local;
 use std::path::{Path, PathBuf};
 
+pub use super::OutputFormat;
 use crate::config::{load_config, CHANGELOGS_DIR};
 use crate::entry::load_entries;
 use crate::error::ChangelogError;
 use crate::format::{
-    compose_changelog, group_entries, has_file_heading, render_json, render_markdown, BundleEntry,
-    BundleOutput, FILE_HEADING,
+    compose_changelog, group_entries, has_file_heading, render_markdown, to_json, BundleOutput,
+    EntryView, FILE_HEADING,
 };
 use crate::git;
 use crate::semver::resolve_bump;
 use crate::version_file::VersionFiles;
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum OutputFormat {
-    Markdown,
-    Json,
-}
 
 pub struct BundleArgs {
     pub version: Option<String>,
@@ -59,36 +54,32 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
 
     let date = Local::now().format("%Y-%m-%d").to_string();
 
-    let output_text = match args.format {
-        OutputFormat::Markdown => {
-            let groups = group_entries(&entry_list, &config);
-            let refs: Vec<_> = groups
-                .iter()
-                .map(|(t, e)| (t.clone(), e.to_vec()))
-                .collect();
-            render_markdown(&version, &date, &refs, &config)
-        }
-        OutputFormat::Json => {
-            let bundle_entries: Vec<BundleEntry> = entry_list
-                .iter()
-                .map(|e| BundleEntry {
-                    entry_type: e.entry_type.clone(),
-                    title: e.title.clone(),
-                    issue_ref: e.issue_ref.clone(),
-                    author: e.author.clone(),
-                    bump: e.bump.clone(),
-                })
-                .collect();
-            let output = BundleOutput {
-                version: version.clone(),
-                date: date.clone(),
-                entries: bundle_entries,
-            };
-            render_json(&output)?
-        }
-    };
+    // JSON is a report. It writes nothing and prints nothing after the payload,
+    // with or without --dry-run or --keep.
+    if args.format == OutputFormat::Json {
+        let entries = entry_pairs
+            .iter()
+            .map(|(path, entry)| EntryView::new(path, entry, &config))
+            .collect();
+        println!(
+            "{}",
+            to_json(&BundleOutput {
+                version,
+                date,
+                entries,
+            })?
+        );
+        return Ok(());
+    }
 
-    let will_write = args.format == OutputFormat::Markdown && !args.dry_run;
+    let groups = group_entries(&entry_list, &config);
+    let refs: Vec<_> = groups
+        .iter()
+        .map(|(t, e)| (t.clone(), e.to_vec()))
+        .collect();
+    let output_text = render_markdown(&version, &date, &refs, &config);
+
+    let will_write = args.format == OutputFormat::Text && !args.dry_run;
     let will_commit = will_write && config.commit;
 
     if will_commit {
@@ -98,7 +89,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
 
     // Dry-run: show what would happen without making changes
     if args.dry_run {
-        if args.format == OutputFormat::Markdown {
+        if args.format == OutputFormat::Text {
             let existing = read_existing_changelog(changelog_path)?;
             if !has_file_heading(&existing) {
                 print!("{FILE_HEADING}\n\n");
@@ -117,23 +108,19 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
                 println!("  {}", path.display());
             }
         }
-        if config.commit && args.format == OutputFormat::Markdown {
+        if config.commit && args.format == OutputFormat::Text {
             println!("[dry-run] Would commit: chore: release {version}");
         }
         println!("\n[dry-run] No files were changed.");
         return Ok(());
     }
 
-    // Write to the changelog file
-    if args.format == OutputFormat::Markdown {
-        prepend_to_changelog(changelog_path, &output_text)?;
-        println!("Updated {}", changelog_path);
-        files.write(&version)?;
-        for path in files.paths() {
-            println!("Updated {}", path.display());
-        }
-    } else {
-        println!("{}", output_text);
+    // Write to the changelog file. JSON returned above, so this path is text only.
+    prepend_to_changelog(changelog_path, &output_text)?;
+    println!("Updated {}", changelog_path);
+    files.write(&version)?;
+    for path in files.paths() {
+        println!("Updated {}", path.display());
     }
 
     // Delete or keep entry files
@@ -279,7 +266,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: false,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -308,7 +295,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -337,7 +324,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: true,
                 keep: false,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -379,7 +366,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: true,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("dry-run must not treat a read failure as a missing file");
@@ -399,7 +386,7 @@ author: test
                 version: None,
                 dry_run: true,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("bundling without any version source must fail");
@@ -434,7 +421,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -473,7 +460,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -496,7 +483,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -520,7 +507,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -546,7 +533,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -577,7 +564,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -606,7 +593,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: true,
                 keep: false,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -650,7 +637,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: true,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("invalid changelog_path must fail even on dry-run");
@@ -670,7 +657,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: true,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("bundling with no pending entries must fail");
@@ -711,7 +698,7 @@ author: test
                 version: None,
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -751,7 +738,7 @@ author: test
                 version: Some("1.2.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -783,7 +770,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("missing listed version file must fail");
@@ -804,7 +791,7 @@ author: test
                 version: None,
                 dry_run: true,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -848,7 +835,7 @@ author: test
                 version: Some("1.1.0".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -895,7 +882,7 @@ author: test
                 version: Some("banana".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("an invalid explicit version must fail");
@@ -916,7 +903,7 @@ author: test
                 version: Some("1.2.0-beta.1".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("a prerelease explicit version must fail");
@@ -939,7 +926,7 @@ author: test
                 version: Some("1.2.3.4".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("four-part is MSBuild-only");
@@ -967,7 +954,7 @@ author: test
                 version: Some("banana".into()),
                 dry_run: true,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("dry-run must validate the explicit version");
@@ -985,7 +972,7 @@ author: test
                 version: Some("1.2.3.4".into()),
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -1008,7 +995,7 @@ author: test
                 version: None,
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -1077,7 +1064,7 @@ author: test
                 version: None,
                 dry_run: false,
                 keep: false,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -1097,7 +1084,7 @@ author: test
                 version: None,
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .expect_err("unrelated dirty files must fail commit");
@@ -1118,7 +1105,7 @@ author: test
                 version: None,
                 dry_run: true,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();
@@ -1137,7 +1124,7 @@ author: test
                 version: None,
                 dry_run: false,
                 keep: true,
-                format: OutputFormat::Markdown,
+                format: OutputFormat::Text,
             },
         )
         .unwrap();

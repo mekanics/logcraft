@@ -51,31 +51,31 @@ them.
 └───┬────────────┬─────────────┬──────────────┬─────────────────┘
     │            │             │              │
     ▼            ▼             ▼              ▼
-┌─────────┐ ┌──────────┐ ┌───────────┐ ┌────────────┐  ┌─────────┐
-│config.rs│ │entry.rs  │ │semver.rs  │ │format.rs   │  │git.rs   │
-│         │ │          │ │           │ │            │  │         │
-│Config,  │ │Entry,    │ │Version,   │ │group_entr.,│  │branch + │
-│TypeDef, │ │EntryType,│ │resolve_   │ │render_md,  │  │issue ref│
-│load/save│ │BumpLevel,│ │bump       │ │render_json │  │+ author │
-│commit   │ │load/save,│ │           │ │            │  │+ commit │
-│         │ │resolvers │ │           │ │            │  │         │
-└────┬────┘ └────┬─────┘ └─────┬─────┘ └──────┬─────┘  └────┬────┘
-     │           │             │              │             │
-     │           │             ▼              │             ▼
-     │           │  ┌────────────────────┐    │      `git` subprocess
-     │           │  │ version_file/      │    │
-     │           │  │   mod.rs           │    │
-     │           │  │     VersionFiles   │    │
-     │           │  │     Format (enum)  │    │
-     │           │  ├────────────────────┤    │
-     │           │  │   cargo_toml.rs    │    │
-     │           │  │   package_json.rs  │    │
-     │           │  │   pyproject.rs     │    │
-     │           │  │   msbuild.rs       │    │
-     │           │  │   toml_field.rs    │    │
-     │           │  └─────────┬──────────┘    │
-     │           │            │               │
-     └───────────┴────────────┴───────────────┘
+┌─────────┐ ┌──────────┐ ┌───────────┐ ┌───────────┐ ┌──────────┐ ┌────────┐
+│config.rs│ │entry.rs  │ │semver.rs  │ │release.rs │ │format.rs │ │git.rs  │
+│         │ │          │ │           │ │           │ │          │ │        │
+│Config,  │ │Entry,    │ │Version,   │ │NextRelease│ │EntryView,│ │branch +│
+│TypeDef, │ │EntryType,│ │resolve_   │ │next_      │ │*Output,  │ │issue   │
+│load/save│ │BumpLevel,│ │bump       │ │release    │ │to_json,  │ │+ author│
+│commit   │ │load/save,│ │           │ │           │ │render_md │ │+ commit│
+│         │ │resolvers │ │           │ │           │ │          │ │        │
+└────┬────┘ └────┬─────┘ └─────┬─────┘ └─────┬─────┘ └────┬─────┘ └───┬────┘
+     │           │             │             │            │           │
+     │           │             ▼             │            │           ▼
+     │           │  ┌────────────────────┐   │            │   `git` subprocess
+     │           │  │ version_file/      │   │            │
+     │           │  │   mod.rs           │   │            │
+     │           │  │     VersionFiles   │   │            │
+     │           │  │     Format (enum)  │   │            │
+     │           │  ├────────────────────┤   │            │
+     │           │  │   cargo_toml.rs    │   │            │
+     │           │  │   package_json.rs  │   │            │
+     │           │  │   pyproject.rs     │   │            │
+     │           │  │   msbuild.rs       │   │            │
+     │           │  │   toml_field.rs    │   │            │
+     │           │  └─────────┬──────────┘   │            │
+     │           │            │              │            │
+     └───────────┴────────────┴──────────────┴────────────┘
                               │
                               ▼
                        ┌───────────┐
@@ -100,7 +100,7 @@ them.
 | CLI parsing           | `clap` 4 (derive)         | Derive keeps the command surface declarative and generates `--help` and `--version` for free.                                                                              |
 | Config / entry format | `serde` + `serde_yaml`    | YAML is hand-editable and diff-friendly, which matters because entries are reviewed in PRs.                                                                                |
 | Ordered type map      | `indexmap` 2              | Insertion order of `type_definitions` is meaningful — it drives the `gen` prompt order.                                                                                    |
-| JSON output           | `serde_json`              | Machine-readable bundle payload for CI consumers.                                                                                                                          |
+| JSON output           | `serde_json`              | Machine-readable `list`, `status`, `version`, and `bundle` payloads.                                                                                                       |
 | Dates                 | `chrono`                  | Local-time release dates and entry filename timestamps.                                                                                                                    |
 | Prompts               | `dialoguer` 0.12          | Interactive fallback when `gen` flags are omitted at a terminal.                                                                                                           |
 | Errors                | `thiserror` 2             | One error enum with `#[from]` conversions; every command returns `Result<(), ChangelogError>`.                                                                             |
@@ -125,13 +125,17 @@ them.
 ### `commands/` — one module per subcommand
 
 - **Responsibility**: sequence the domain calls for a single user-facing
-  operation and produce the human-readable output.
-- **Interfaces**: `pub fn run(...) -> Result<(), ChangelogError>`. `gen` and
-  `bundle` take an args struct (`GenArgs`, `BundleArgs`); the rest take nothing.
+  operation, compute the whole result, then print it once.
+- **Interfaces**: `pub fn run(...) -> Result<(), ChangelogError>`. `gen` takes
+  `GenArgs`. `bundle` takes `BundleArgs`. `list`, `status`, and `version` take
+  `OutputFormat`. `OutputFormat` lives in this layer: clap `ValueEnum` values
+  `text` (alias `markdown`) and `json`. An unknown value is clap's exit 2,
+  which names the accepted values. There is no fallback.
 - **Data ownership**: none — every module loads what it needs and drops it.
-- **Note**: this is the only layer permitted to write to stdout. `bundle` is
-  the only module that writes the changelog file and that calls
-  `VersionFiles::write`; `init` is the only module that writes config.
+- **Note**: this is the only layer permitted to write to stdout. A failure
+  returns before that print, so stdout stays empty. `bundle` is the only
+  module that writes the changelog file and that calls `VersionFiles::write`,
+  and only on the text path; `init` is the only module that writes config.
 
 ### `config.rs` — configuration
 
@@ -175,6 +179,21 @@ them.
   permitted only for MSBuild. A bump resets `build` to `0` when present.
   See [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md).
 
+### `release.rs` — the next release
+
+- **Responsibility**: combine the current version and bump resolution into one
+  `NextRelease` for `status` and `version` (and, later, `check`).
+- **Interfaces**: `NextRelease { current, bump, next }`,
+  `next_release(&Config, &VersionFiles, &[Entry]) -> Result<NextRelease, ChangelogError>`.
+- **Data ownership**: none. It does not print and it does not open files;
+  the caller passes the `VersionFiles` it already opened.
+- **Rule**: `bump` is `None` iff there are no pending entries, and `next` is
+  `Some` iff `current` and `bump` are both `Some`. A version source that
+  exists but does not parse is `InvalidVersion`. `resolve_bump` still returns
+  `Patch` for an empty slice; this module does not pass that through.
+  Precedence of the version source is unchanged: `files.current()`, then
+  `config.current_version` ([ADR-004](./adr/ADR-004-version-source-precedence.md)).
+
 ### `version_file/` — exact-set manifests
 
 - **Responsibility**: admit the configured `version_files` list, snapshot each
@@ -207,15 +226,19 @@ them.
 - **Responsibility**: group entries by type into config-defined order, render
   markdown or JSON, and compose the changelog file (file heading + new
   release + prior body).
-- **Interfaces**: `group_entries(&[Entry], &Config)`, `render_markdown(...)`,
-  `render_json(&BundleOutput)`, `FILE_HEADING`, `has_file_heading(&str)`,
+- **Interfaces**: `EntryView`, `ListOutput`, `StatusOutput`, `VersionOutput`,
+  `BundleOutput`, `to_json(&T)`, `group_entries(&[Entry], &Config)`,
+  `render_markdown(...)`, `FILE_HEADING`, `has_file_heading(&str)`,
   `compose_changelog(existing, section)`.
 - **Data ownership**: none. Pure functions — no IO, which is why this module
   carries the densest tests.
 - **Rule**: `render_markdown` emits a release only. An entry with no author
-  has no trailing parentheses. JSON always includes `author`, a string or
-  `null`. The `# Changelog` file heading is assembled by `compose_changelog`. See
-  [ADR-007](./adr/ADR-007-changelog-file-heading.md).
+  has no trailing parentheses. Every JSON entry is an `EntryView`: `file`,
+  `title`, `type`, `bump`, `heading`, `author`, `issue_ref`. `author` and
+  `issue_ref` are always serialized, a string or `null`. The `# Changelog`
+  file heading is assembled by `compose_changelog`. See
+  [ADR-007](./adr/ADR-007-changelog-file-heading.md) and
+  [ADR-013](./adr/ADR-013-agents-are-first-class-users.md).
 
 ### `git.rs` — git adapter
 
@@ -281,35 +304,52 @@ them.
    `files.current()`, falling back to `config.current_version`. An invalid
    explicit version is an error and writes nothing.
    Neither available is an error.
-3. Render: markdown groups entries by type, sorts groups by `resolve_order`,
-   and titles sections with `resolve_heading`. JSON emits every entry flat.
-4. If `commit` is true and this run will write markdown, `ensure_ready_to_commit`
+3. Render. Markdown groups entries by type, sorts groups by `resolve_order`,
+   and titles sections with `resolve_heading`. JSON builds `EntryView`s in
+   filename order.
+4. `--format json` prints that payload and returns. It writes nothing and
+   deletes nothing, with or without `--dry-run` or `--keep`: no changelog, no
+   version files, no entry files, no commit. The steps below are the text path.
+5. If `commit` is true and this run will write, `ensure_ready_to_commit`
    on the touch set (changelog, version files, entries unless `--keep`) runs
    before any mutation. Dry-run skips this check.
-5. `--dry-run` prints the render (prefixed with `# Changelog` when that file
+6. `--dry-run` prints the render (prefixed with `# Changelog` when that file
    heading would be injected), would-update lines for version files, the
    deletion list, and a would-commit line when `commit` is true, then returns
    before any write. It may read the existing changelog file; it does not write.
-6. Markdown is composed into the changelog file (`changelog_path`, created if
+7. Markdown is composed into the changelog file (`changelog_path`, created if
    absent, parent directories created if missing): inject `# Changelog` when
    there is no opening ATX H1, then insert the new release after the heading
    block (H1 + any preamble) and before the first `##`. Prior release bodies
    are not rewritten. Then `VersionFiles::write` stamps every listed manifest.
-   JSON writes nothing. See
-   [ADR-007](./adr/ADR-007-changelog-file-heading.md) and
+   See [ADR-007](./adr/ADR-007-changelog-file-heading.md) and
    [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
-7. Entry files are deleted unless `--keep` is set.
-8. If `commit` is true, `commit_paths` stages the touch set and creates
+8. Entry files are deleted unless `--keep` is set.
+9. If `commit` is true, `commit_paths` stages the touch set and creates
    `chore: release {version}`.
 
 ### `logcraft version` / `logcraft status` — previewing
 
-Both share version resolution with bundling and write nothing. `version` and
-`status` call `VersionFiles::open` and fail closed on a broken exact set.
-`version` prints only the version string so it can be captured directly in CI;
-`status` adds the entry count and per-type breakdown, and degrades to printing
-just the bump level when no current version can be found (empty
-`version_files` and no `current_version`).
+Both write nothing. Each computes one value, then prints it once, so a failure
+leaves stdout empty in text and JSON alike.
+
+1. `load_config()`, then `load_entries`.
+2. `version` returns `NoEntries` when the set is empty, before it opens
+   version files or parses a version — the same order as `bundle`. An
+   unparseable version does not win over an empty set.
+3. `VersionFiles::open`. `status` does this even when nothing is pending, so
+   a listed file that is unknown, missing, or unreadable still fails, and
+   fails before any print. `version` reaches it only when an entry is pending.
+4. `release::next_release`. No pending entries makes `bump` and `next` `None`
+   (`status` still exits 0). A source that exists but does not parse is
+   `InvalidVersion` for both commands. No configured version leaves `current`
+   and `next` `None`; `status` reports that, and `version` returns the
+   existing "No current version found…" error.
+5. Render. Text `version` prints only the next version string. Text `status`
+   prints the count, the per-type breakdown, and either the next version or
+   the bump when no current version is configured; with nothing pending it
+   prints the count and `(none)`. JSON prints `VersionOutput` or
+   `StatusOutput` via `to_json`.
 
 ## External Integrations
 
