@@ -1,7 +1,7 @@
 use chrono::Local;
 use std::path::{Path, PathBuf};
 
-pub use super::OutputFormat;
+use super::OutputFormat;
 use crate::config::{load_config, CHANGELOGS_DIR};
 use crate::entry::load_entries;
 use crate::error::ChangelogError;
@@ -79,8 +79,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         .collect();
     let output_text = render_markdown(&version, &date, &refs, &config);
 
-    let will_write = args.format == OutputFormat::Text && !args.dry_run;
-    let will_commit = will_write && config.commit;
+    let will_commit = !args.dry_run && config.commit;
 
     if will_commit {
         let touch = touch_set(changelog_path, files.paths(), &entry_paths, args.keep);
@@ -89,11 +88,9 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
 
     // Dry-run: show what would happen without making changes
     if args.dry_run {
-        if args.format == OutputFormat::Text {
-            let existing = read_existing_changelog(changelog_path)?;
-            if !has_file_heading(&existing) {
-                print!("{FILE_HEADING}\n\n");
-            }
+        let existing = read_existing_changelog(changelog_path)?;
+        if !has_file_heading(&existing) {
+            print!("{FILE_HEADING}\n\n");
         }
         println!("{}", output_text);
         for path in files.paths() {
@@ -108,7 +105,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
                 println!("  {}", path.display());
             }
         }
-        if config.commit && args.format == OutputFormat::Text {
+        if config.commit {
             println!("[dry-run] Would commit: chore: release {version}");
         }
         println!("\n[dry-run] No files were changed.");

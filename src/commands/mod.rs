@@ -16,12 +16,3 @@ pub enum OutputFormat {
     Text,
     Json,
 }
-
-impl std::fmt::Display for OutputFormat {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            OutputFormat::Text => "text",
-            OutputFormat::Json => "json",
-        })
-    }
-}

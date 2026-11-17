@@ -28,18 +28,17 @@ fn prepare() -> Result<VersionOutput, ChangelogError> {
 
     let files = VersionFiles::open(&config.version_files)?;
     let release = next_release(&config, &files, &entries)?;
-    let current = release.current.ok_or_else(|| {
-        ChangelogError::InvalidVersion("No current version found. Set current_version in .changelogs/config.yml or add version_files.".into())
-    })?;
-    let bump = release.bump.ok_or(ChangelogError::NoEntries)?;
-    let next = release.next.ok_or_else(|| {
-        ChangelogError::InvalidVersion("No current version found. Set current_version in .changelogs/config.yml or add version_files.".into())
-    })?;
-    Ok(VersionOutput {
-        current_version: current.to_string(),
-        next_version: next.to_string(),
-        bump,
-    })
+    // `entries` is non-empty, so `bump` is set and `next` is set iff `current` is.
+    match (release.current, release.bump, release.next) {
+        (Some(current), Some(bump), Some(next)) => Ok(VersionOutput {
+            current_version: current.to_string(),
+            next_version: next.to_string(),
+            bump,
+        }),
+        _ => Err(ChangelogError::InvalidVersion(
+            "No current version found. Set current_version in .changelogs/config.yml or add version_files.".into(),
+        )),
+    }
 }
 
 fn next_version() -> Result<String, ChangelogError> {
