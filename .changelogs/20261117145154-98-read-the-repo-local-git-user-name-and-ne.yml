@@ -1,0 +1,5 @@
+title: Read the repo-local git user.name, and never write an empty author
+type: fix
+bump: patch
+author: Alexandre Joly
+issue_ref: '#98'

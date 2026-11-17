@@ -5,13 +5,15 @@ use dialoguer::{Input, Select};
 
 use crate::config::{load_config, Config, CHANGELOGS_DIR};
 use crate::entry::{
-    configured_default_bump, resolve_default_bump, save_entry, BumpLevel, Entry, EntryType,
+    configured_default_bump, non_blank, resolve_default_bump, save_entry, BumpLevel, Entry,
+    EntryType,
 };
 use crate::error::{ChangelogError, Flag, MissingFlags};
 use crate::git;
 
 pub trait Prompter {
     fn input(&mut self, prompt: &str) -> Result<String, ChangelogError>;
+    fn input_optional(&mut self, prompt: &str) -> Result<String, ChangelogError>;
     fn select(
         &mut self,
         prompt: &str,
@@ -26,6 +28,14 @@ impl Prompter for TerminalPrompter {
     fn input(&mut self, prompt: &str) -> Result<String, ChangelogError> {
         Input::new()
             .with_prompt(prompt)
+            .interact_text()
+            .map_err(|e| ChangelogError::Io(e.into()))
+    }
+
+    fn input_optional(&mut self, prompt: &str) -> Result<String, ChangelogError> {
+        Input::new()
+            .with_prompt(prompt)
+            .allow_empty(true)
             .interact_text()
             .map_err(|e| ChangelogError::Io(e.into()))
     }
@@ -83,22 +93,14 @@ fn run_in(args: GenArgs, mut session: Session) -> Result<(), ChangelogError> {
 
     let mut missing: Vec<(Flag, String)> = Vec::new();
 
-    let author = if let Some(author) = args.author {
-        author
-    } else if let Some(author) = config.default_author.clone() {
-        author
-    } else {
-        match git::git_author() {
-            Ok(author) => author,
-            Err(_) => match &mut session {
-                Session::Interactive(prompter) => prompter.input("Author")?,
-                Session::NoTerminal(_) => {
-                    // #98: keep today's empty author when git_author() fails.
-                    String::new()
-                }
-            },
-        }
-    };
+    let author = resolve_author(
+        args.author,
+        config.default_author.as_deref(),
+        git::git_author,
+        config.require_author,
+        &mut session,
+        &mut missing,
+    )?;
 
     let title_from_flag = args.title.is_some();
     let title = if let Some(title) = args.title {
@@ -185,6 +187,43 @@ fn run_in(args: GenArgs, mut session: Session) -> Result<(), ChangelogError> {
     Ok(())
 }
 
+fn resolve_author(
+    flag: Option<String>,
+    default_author: Option<&str>,
+    detect: impl FnOnce() -> Option<String>,
+    require: bool,
+    session: &mut Session,
+    missing: &mut Vec<(Flag, String)>,
+) -> Result<Option<String>, ChangelogError> {
+    if let Some(name) = flag.as_deref().and_then(non_blank) {
+        return Ok(Some(name));
+    }
+    if let Some(name) = default_author.and_then(non_blank) {
+        return Ok(Some(name));
+    }
+    if let Some(name) = detect().and_then(|value| non_blank(&value)) {
+        return Ok(Some(name));
+    }
+
+    match (require, session) {
+        (false, Session::Interactive(prompter)) => {
+            let answer = prompter.input_optional("Author (Enter to skip)")?;
+            Ok(non_blank(&answer))
+        }
+        (false, Session::NoTerminal(_)) => Ok(None),
+        (true, Session::Interactive(prompter)) => loop {
+            let answer = prompter.input("Author")?;
+            if let Some(name) = non_blank(&answer) {
+                return Ok(Some(name));
+            }
+        },
+        (true, Session::NoTerminal(_)) => {
+            missing.push((Flag::Author, "--author \"<NAME>\"".into()));
+            Ok(None)
+        }
+    }
+}
+
 fn prompt_bump(
     prompter: &mut dyn Prompter,
     entry_type: &EntryType,
@@ -268,6 +307,10 @@ mod tests {
                 Scripted::Select(index) => Ok(index),
                 Scripted::Input(_) => panic!("scripted an input answer for a select prompt"),
             }
+        }
+
+        fn input_optional(&mut self, prompt: &str) -> Result<String, ChangelogError> {
+            self.input(prompt)
         }
     }
 
@@ -412,6 +455,58 @@ mod tests {
         assert_eq!(entry.title, "Ship the parser");
         assert_eq!(entry.entry_type, EntryType::Fix);
         assert_eq!(entry.bump, BumpLevel::Patch);
-        assert_eq!(entry.author, "Test");
+        assert_eq!(entry.author, Some("Test".into()));
+    }
+
+    /// #98: a blank `default_author` is unset, so detection supplies the name.
+    #[test]
+    fn blank_default_author_falls_through_to_detected_name() {
+        let mut missing = Vec::new();
+        let author = resolve_author(
+            None,
+            Some("   "),
+            || Some("Local Only".into()),
+            false,
+            &mut Session::NoTerminal("stdin"),
+            &mut missing,
+        )
+        .unwrap();
+        assert_eq!(author, Some("Local Only".into()));
+    }
+
+    /// #98: with `require_author` off, one skippable prompt accepts an empty answer.
+    #[test]
+    fn optional_author_prompt_accepts_an_empty_answer() {
+        let mut prompter = FakePrompter::new(vec![Scripted::Input(String::new())]);
+        let mut session = Session::Interactive(&mut prompter);
+        let mut missing = Vec::new();
+        let author =
+            resolve_author(None, None, || None, false, &mut session, &mut missing).unwrap();
+        assert_eq!(author, None);
+        let prompts: Vec<_> = prompter
+            .prompts
+            .iter()
+            .map(|prompt| prompt.prompt.as_str())
+            .collect();
+        assert_eq!(prompts, vec!["Author (Enter to skip)"]);
+    }
+
+    /// #98: with `require_author` on, a blank answer is asked again and the stored name is trimmed.
+    #[test]
+    fn required_author_prompt_retries_until_the_answer_is_non_blank() {
+        let mut prompter = FakePrompter::new(vec![
+            Scripted::Input("   ".into()),
+            Scripted::Input("  Ada  ".into()),
+        ]);
+        let mut session = Session::Interactive(&mut prompter);
+        let mut missing = Vec::new();
+        let author = resolve_author(None, None, || None, true, &mut session, &mut missing).unwrap();
+        assert_eq!(author, Some("Ada".into()));
+        let prompts: Vec<_> = prompter
+            .prompts
+            .iter()
+            .map(|prompt| prompt.prompt.as_str())
+            .collect();
+        assert_eq!(prompts, vec!["Author", "Author"]);
     }
 }

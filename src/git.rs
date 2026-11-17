@@ -70,30 +70,24 @@ pub fn detect_issue_ref(branch: &str) -> Option<String> {
     None
 }
 
-pub fn git_author() -> Result<String, ChangelogError> {
-    // Prefer GIT_AUTHOR_NAME env var
+/// `GIT_AUTHOR_NAME` when it is non-blank, otherwise the effective
+/// `git config user.name` in the current directory. `None` when git cannot
+/// be spawned, the command fails, or the value is blank.
+pub fn git_author() -> Option<String> {
     if let Ok(name) = std::env::var("GIT_AUTHOR_NAME") {
-        if !name.trim().is_empty() {
-            return Ok(name.trim().to_string());
+        if let Some(name) = crate::entry::non_blank(&name) {
+            return Some(name);
         }
     }
 
-    // Fall back to git config --global user.name
     let output = std::process::Command::new("git")
-        .args(["config", "--global", "user.name"])
+        .args(["config", "--get", "user.name"])
         .output()
-        .map_err(|e| ChangelogError::Git(format!("Failed to run git config: {}", e)))?;
-
-    if output.status.success() {
-        let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if !name.is_empty() {
-            return Ok(name);
-        }
+        .ok()?;
+    if !output.status.success() {
+        return None;
     }
-
-    Err(ChangelogError::Git(
-        "Could not detect author name. Set GIT_AUTHOR_NAME or configure git config --global user.name".into(),
-    ))
+    crate::entry::non_blank(&String::from_utf8_lossy(&output.stdout))
 }
 
 /// Fail if git is missing, CWD is not the work tree root, or unrelated paths are dirty.

@@ -6,6 +6,7 @@ pub enum Flag {
     Title,
     Type,
     Bump,
+    Author,
 }
 
 /// Every flag `gen` could not prompt for, because `stream` is not a terminal.
@@ -43,6 +44,7 @@ impl Flag {
             Flag::Title => "--title",
             Flag::Type => "--type",
             Flag::Bump => "--bump",
+            Flag::Author => "--author",
         }
     }
 }

@@ -25,7 +25,7 @@ When an entry is needed, create it with this repo's binary. `--title` and `--typ
 cargo run -- gen --title "Fix the version parser" --type fix --issue "#93"
 ```
 
-The default bump follows the type in `.changelogs/config.yml`: `major` for `breaking`, `minor` for `feat`, `patch` for `fix`, `chore`, and `docs`. When `--author` is omitted, `gen` reads `GIT_AUTHOR_NAME`, then `git config --global user.name`. If both are empty, it prompts at a terminal and writes an empty author without one (#98). A repo-local `user.name` is not read, so pass `--author` in a sandbox that only sets that. `--issue` takes a reference such as `"#93"` or `PROJ-101`. When omitted, it is detected from a branch named like `fix/93-...`.
+The default bump follows the type in `.changelogs/config.yml`: `major` for `breaking`, `minor` for `feat`, `patch` for `fix`, `chore`, and `docs`. When `--author` is omitted, `gen` reads `default_author`, then `GIT_AUTHOR_NAME`, then the effective `git config user.name`. A blank value from any of these counts as unset. With `require_author` left false, no name and no terminal writes the entry with no author; at a terminal, `gen` asks once and an empty answer leaves the author unset. With `require_author: true`, no name and no terminal exits 2 and names `--author`, and at a terminal `gen` asks until the answer is non-blank. `--issue` takes a reference such as `"#93"` or `PROJ-101`. When omitted, it is detected from a branch named like `fix/93-...`.
 
 Commit the new `.changelogs/*.yml` file in the same pull request as the change. Never edit `CHANGELOG.md` directly and never bump the `version` in `Cargo.toml` by hand. Only `logcraft bundle` does that at release time.
 

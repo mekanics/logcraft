@@ -16,7 +16,7 @@ pub struct BundleEntry {
     pub entry_type: EntryType,
     pub title: String,
     pub issue_ref: Option<String>,
-    pub author: String,
+    pub author: Option<String>,
     pub bump: crate::entry::BumpLevel,
 }
 
@@ -62,10 +62,12 @@ pub fn render_markdown(
                 .as_deref()
                 .map(|r| format!(" ({})", r))
                 .unwrap_or_default();
-            out.push_str(&format!(
-                "- {}{} ({})\n",
-                entry.title, issue_part, entry.author
-            ));
+            let author_part = entry
+                .author
+                .as_deref()
+                .map(|name| format!(" ({name})"))
+                .unwrap_or_default();
+            out.push_str(&format!("- {}{}{}\n", entry.title, issue_part, author_part));
         }
     }
 
@@ -182,7 +184,7 @@ mod tests {
             title: title.into(),
             entry_type,
             bump: BumpLevel::Minor,
-            author: author.into(),
+            author: Some(author.into()),
             issue_ref: issue_ref.map(|s| s.into()),
         }
     }
@@ -414,6 +416,30 @@ mod tests {
         let release_at = composed.find("## [1.1.0]").unwrap();
         assert!(heading_at < release_at);
         assert!(!composed.contains("## old"));
+    }
+
+    /// #98: an entry with no author renders the issue and no empty parentheses.
+    #[test]
+    fn render_markdown_omits_author_parentheses_when_author_is_absent() {
+        let entry = Entry {
+            title: "Title".into(),
+            entry_type: EntryType::Fix,
+            bump: BumpLevel::Patch,
+            author: None,
+            issue_ref: Some("#98".into()),
+        };
+        let entries = [entry];
+        let config = Config::default();
+        let groups = group_entries(&entries, &config);
+        let refs: Vec<(EntryType, Vec<&Entry>)> = groups
+            .iter()
+            .map(|(t, e)| (t.clone(), e.to_vec()))
+            .collect();
+        let md = render_markdown("1.0.0", "2026-03-29", &refs, &config);
+        assert!(
+            md.contains("- Title (#98)\n"),
+            "absent author must not add parentheses, got: {md}"
+        );
     }
 
     #[test]

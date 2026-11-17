@@ -10,8 +10,9 @@
 ## A — C
 
 **Author** — the name recorded on an entry and rendered in parentheses after the
-title. Resolved in order: `--author`, [default_author](#d--f), `GIT_AUTHOR_NAME`,
-`git config --global user.name`, interactive prompt.
+title. Optional. Resolved in order: `--author`, [default_author](#d--f),
+`GIT_AUTHOR_NAME`, the effective `git config user.name`, then a prompt. A blank
+value is never written. Required only when [`require_author`](#m--r) is true.
 
 **Built-in type** — one of the five [entry types](#d--f) logcraft knows without
 configuration: `breaking`, `feat`, `fix`, `chore`, `docs`. Each carries a
@@ -61,7 +62,8 @@ under its raw name and sorts last. See
 ## D — F
 
 **`default_author`** _(config)_ — a name used for every entry in the project,
-skipping git detection and the prompt. Useful for bots.
+skipping git detection and the prompt. Useful for bots. A blank value counts
+as unset.
 
 **Dogfooding** — this repository is a logcraft project: changelog lines are
 written with `logcraft gen` and released with `logcraft bundle`, never by
@@ -143,6 +145,11 @@ releases follow unchanged and are never rewritten. See
 
 **Bump resolution** _(code: `resolve_bump`)_ — deriving one release [bump
 level](#a--c) from a set of entries by taking the maximum.
+
+**`require_author`** _(config)_ — when true, `gen` will not write an entry
+without an [author](#a--c). At a terminal it asks until the answer is
+non-blank. Without a terminal it exits 2 and names `--author`. Default false;
+omit the key.
 
 **Resolver** _(code: `resolve_heading`, `resolve_default_bump`, `resolve_order`)_ — a function implementing the fallback chain [type
 definition](#s--z) → [built-in type](#a--c) → hardcoded default. Consumers must

@@ -77,7 +77,7 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 
 ### `logcraft gen` flags
 
-`--title`, `--type`, `--bump`, `--author`, `--issue`. At a terminal, an omitted title, type, or bump is prompted for; the author and the issue reference are detected from git. When `--title` and `--type` are both given, `--bump` defaults to that type's bump and is not prompted. Without a terminal, `gen` never prompts: it exits 2 and names every missing flag.
+`--title`, `--type`, `--bump`, `--author`, `--issue`. At a terminal, an omitted title, type, or bump is prompted for. An omitted author comes from `default_author`, then `GIT_AUTHOR_NAME`, then the effective `git config user.name` (see `require_author` below for when none is found), and an omitted issue reference is detected from the branch. When `--title` and `--type` are both given, `--bump` defaults to that type's bump and is not prompted. Without a terminal, `gen` never prompts: it exits 2 and names every missing flag.
 
 ### `logcraft bundle` flags
 
@@ -87,6 +87,8 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 | `--keep`        | Write the changelog file but leave entry files in place              |
 | `--format json` | Emit the release as JSON instead of markdown                         |
 
+`author` in that JSON is a string, or `null` when the entry has no author.
+
 ## Configuration (`.changelogs/config.yml`)
 
 ```yaml
@@ -94,6 +96,7 @@ default_author: alex
 current_version: '1.0.0'
 version_files: ['Cargo.toml']
 # commit: true
+# require_author: true
 
 type_definitions:
   breaking:
@@ -133,6 +136,8 @@ All fields are optional with sensible defaults — an empty config works.
 Fields are addressed by their position in the file, not by pattern matching, so a dependency's pinned version is never mistaken for the project's own. Comments, key order, and indentation survive the write — including a trailing comment on the version line. A `Cargo.toml` whose version is inherited (`version.workspace = true`), a `pyproject.toml` with `dynamic = ["version"]`, an MSBuild file with `<VersionSuffix>`, or a `pyproject.toml` / MSBuild file whose two declarations disagree, is rejected rather than guessed at. See [ADR-009](docs/adr/ADR-009-table-addressed-version-fields.md), [ADR-011](docs/adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md), and [ADR-012](docs/adr/ADR-012-msbuild-version-files.md).
 
 `commit` defaults to false and is omitted from `init`. When true, markdown `bundle` (not `--dry-run`, not `--format json`) creates one git commit of the files it touched, message `chore: release {version}`. Git must be available, the command must run from the work-tree root, and files outside that touch set must be clean. No tag, no push.
+
+`require_author` defaults to false and is omitted from `init`. When false, `gen` writes an entry with no author if no name is found and there is no terminal; at a terminal it asks once and an empty answer leaves the author unset. When true, `gen` asks until the answer is non-blank, and without a terminal it exits 2 and names `--author`.
 
 ### Entry types
 

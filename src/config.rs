@@ -31,6 +31,11 @@ pub struct Config {
     #[serde(default)]
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub commit: bool,
+    /// When true, `gen` requires an author: it prompts until one is given, and
+    /// without a terminal it exits 2 naming `--author`. Default false; omit the key.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub require_author: bool,
     /// The repo's changelog file, CWD-relative. Unset means CHANGELOG.md.
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -49,6 +54,7 @@ impl Default for Config {
             current_version: None,
             version_files: vec![],
             commit: false,
+            require_author: false,
             changelog_path: None,
             type_definitions: IndexMap::new(),
         }

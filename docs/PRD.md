@@ -106,11 +106,13 @@ marked with its issue.
 - Prompts for title, type, and bump happen only at a terminal. `--title` and
   `--type` suffice: `--bump` defaults to the type's bump. A missing flag
   without a terminal exits 2 and names it.
-- Author resolution: `--author` → `default_author` in config →
-  `GIT_AUTHOR_NAME` → `git config --global user.name` → prompt. A repo-local
-  `user.name` is not read, and a failed prompt writes an empty author.
-  Planned (#98): read the effective `user.name`, and never write an empty
-  author.
+- Author resolution: `--author` → `default_author` → `GIT_AUTHOR_NAME` →
+  the effective `git config user.name` → prompt. A blank value from any
+  source counts as unset and is never written. With `require_author` left
+  false, no name and no terminal writes the entry with no author; at a
+  terminal an empty answer does the same. With `require_author: true`, no
+  name and no terminal exits 2 and names `--author`, and at a terminal
+  `gen` asks until the answer is non-blank.
 - Issue reference auto-detected from the current git branch
   (`feat/123-…` → `#123`, `fix/GH-456-…` → `#456`, `feat/PROJ-101-…` →
   `PROJ-101`); overridable with `--issue`.
@@ -199,7 +201,8 @@ adopt it rather than reported by the tool.
   Homebrew and apt: crates.io with `cargo binstall` (#51), a GitHub Action
   (#58), `npx` (#60), and `uvx` (#61).
 - **`git` is an optional external process.** Issue and author detection shell
-  out to `git` and degrade to a prompt or a default rather than failing.
+  out to `git` and degrade to a prompt at a terminal, to no author, or to a
+  missing-flag error under `require_author`.
   `commit: true` is the exception: git missing, CWD not the work-tree root,
   or unrelated dirty files are a hard error for that project's markdown
   `bundle`. `logcraft check` (planned, #100) will be the second exception.

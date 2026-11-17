@@ -143,8 +143,8 @@ them.
 - **Constraint**: every field carries `#[serde(default)]`, so a missing file and
   a missing field behave identically. This is what keeps old configs loadable.
   `changelog_path` is CWD-relative; empty, absolute, and `..` values are
-  `InvalidChangelogPath`. `commit` defaults false and is omitted from
-  serialized output when false. See
+  `InvalidChangelogPath`. `commit` and `require_author` default false and are
+  omitted from serialized output when false. See
   [ADR-006](./adr/ADR-006-cwd-relative-changelog-path.md) and
   [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
 
@@ -158,7 +158,8 @@ them.
 - **Data ownership**: `.changelogs/*.yml` entry files.
 - **Constraint**: `load_entries` skips dotfiles and `config.yml`, and warns
   past a malformed entry rather than aborting the whole command — one bad file
-  must not block a release.
+  must not block a release. `author` is `Option<String>`: a missing, null, or
+  blank value loads as `None`, and `None` is omitted when the entry is written.
 
 ### `semver.rs` — versioning
 
@@ -211,8 +212,9 @@ them.
   `compose_changelog(existing, section)`.
 - **Data ownership**: none. Pure functions — no IO, which is why this module
   carries the densest tests.
-- **Rule**: `render_markdown` emits a release only. The `# Changelog` file
-  heading is assembled by `compose_changelog`. See
+- **Rule**: `render_markdown` emits a release only. An entry with no author
+  has no trailing parentheses. JSON always includes `author`, a string or
+  `null`. The `# Changelog` file heading is assembled by `compose_changelog`. See
   [ADR-007](./adr/ADR-007-changelog-file-heading.md).
 
 ### `git.rs` — git adapter
@@ -220,7 +222,7 @@ them.
 - **Responsibility**: read the current branch, extract an issue reference from
   its name, resolve the author, and (when `commit: true`) fail closed then
   create one release commit.
-- **Interfaces**: `current_branch()`, `detect_issue_ref(&str)`, `git_author()`,
+- **Interfaces**: `current_branch()`, `detect_issue_ref(&str)`, `git_author() -> Option<String>`,
   `ensure_ready_to_commit(&[PathBuf])`, `commit_paths(&[PathBuf], &str)`.
 - **Data ownership**: none.
 - **Constraint**: `gen` treats git failure as "unknown", never as fatal.
@@ -248,9 +250,12 @@ them.
 2. Issue reference: `--issue`, else `git::current_branch()` →
    `git::detect_issue_ref()`, else `None`.
 3. Author: `--author` → `config.default_author` → `git::git_author()`
-   (`GIT_AUTHOR_NAME`, then `git config --global user.name`) → interactive
-   prompt. Without a terminal, a failed `git_author()` still writes an empty
-   author (#98).
+   (`GIT_AUTHOR_NAME`, then the effective `git config user.name`) → prompt.
+   A blank value counts as unset. With `require_author` false and no terminal,
+   the entry is written with no author. With `require_author` true and no
+   terminal, `--author` is a missing flag and nothing is written. At a
+   terminal, false asks once and an empty answer leaves the author unset;
+   true asks until the answer is non-blank.
 4. Title and type. Each omitted value is prompted only in an interactive
    session. Without a terminal, every missing flag is collected and `gen`
    fails once, before any file is written, with exit 2. The error names each
@@ -310,7 +315,7 @@ just the bump level when no current version can be found (empty
 
 | Service            | Purpose                                                                           | Authentication                               |
 | ------------------ | --------------------------------------------------------------------------------- | -------------------------------------------- |
-| `git` (subprocess) | Current branch (issue reference), global `user.name`, and optional release commit | None — inherits the user's shell environment |
+| `git` (subprocess) | Current branch (issue reference), effective `user.name`, and optional release commit | None — inherits the user's shell environment |
 | Filesystem (CWD)   | Config, entries, changelog file, version-file read/write                          | OS file permissions                          |
 
 There are no network calls at run time.

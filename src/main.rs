@@ -44,7 +44,7 @@ enum Commands {
         bump: Option<BumpLevel>,
 
         /// Author name
-        #[arg(long)]
+        #[arg(long, value_parser = parse_author)]
         author: Option<String>,
 
         /// Issue reference (e.g. "#123" or "PROJ-101")
@@ -78,6 +78,10 @@ enum Commands {
         #[arg(long, default_value = "markdown")]
         format: String,
     },
+}
+
+fn parse_author(s: &str) -> Result<String, String> {
+    entry::non_blank(s).ok_or_else(|| "author cannot be empty".into())
 }
 
 fn parse_bump(s: &str) -> Result<BumpLevel, String> {

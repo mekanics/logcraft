@@ -33,9 +33,10 @@ pub fn run() -> Result<(), ChangelogError> {
             entry.title.clone()
         };
         let heading = resolve_heading(&entry.entry_type, &config);
+        let author = entry.author.as_deref().unwrap_or("-");
         println!(
             "{:<10} {:<8} {:<30} {:<45} {:<15} {}",
-            entry.entry_type, bump_str, heading, title, entry.author, issue
+            entry.entry_type, bump_str, heading, title, author, issue
         );
     }
 

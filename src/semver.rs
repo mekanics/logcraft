@@ -99,7 +99,7 @@ mod tests {
             title: "test".into(),
             entry_type: EntryType::Feat,
             bump,
-            author: "test".into(),
+            author: Some("test".into()),
             issue_ref: None,
         }
     }

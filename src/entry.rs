@@ -73,6 +73,23 @@ impl std::fmt::Display for EntryType {
     }
 }
 
+/// Trimmed `value` when it contains a non-whitespace character.
+pub fn non_blank(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn blank_as_none<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.and_then(|value| non_blank(&value)))
+}
+
 impl std::str::FromStr for EntryType {
     type Err = std::convert::Infallible;
 
@@ -94,7 +111,12 @@ pub struct Entry {
     #[serde(rename = "type")]
     pub entry_type: EntryType,
     pub bump: BumpLevel,
-    pub author: String,
+    #[serde(
+        default,
+        deserialize_with = "blank_as_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub author: Option<String>,
     pub issue_ref: Option<String>,
 }
 
@@ -215,13 +237,21 @@ pub fn resolve_order(entry_type: &EntryType, config: &crate::config::Config) -> 
 mod tests {
     use super::*;
 
+    /// #98: a blank author loads as no author.
+    #[test]
+    fn empty_author_yaml_loads_as_none() {
+        let yaml = "title: Title\ntype: fix\nbump: patch\nauthor: ''\n";
+        let entry: Entry = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(entry.author, None);
+    }
+
     #[test]
     fn test_generate_filename_with_issue_ref() {
         let entry = Entry {
             title: "Add dark mode support".into(),
             entry_type: EntryType::Feat,
             bump: BumpLevel::Minor,
-            author: "alex".into(),
+            author: Some("alex".into()),
             issue_ref: Some("#123".into()),
         };
         let filename = generate_filename(&entry);
