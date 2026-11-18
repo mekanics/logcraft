@@ -73,11 +73,35 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 | `logcraft list [--format text\|json]`      | Show all pending entries                            |
 | `logcraft status [--format text\|json]`    | Summary of pending entries + next version preview   |
 | `logcraft version [--format text\|json]`   | Print next version string (CI-safe, no decorations) |
+| `logcraft check [--base REF]`              | Fail when an entry is invalid or a change lacks one |
 | `logcraft bundle [VERSION]`                | Assemble entries into the changelog file            |
 
 ### `logcraft gen` flags
 
 `--title`, `--type`, `--bump`, `--author`, `--issue`. At a terminal, an omitted title, type, or bump is prompted for. An omitted author comes from `default_author`, then `GIT_AUTHOR_NAME`, then the effective `git config user.name` (see `require_author` below for when none is found), and an omitted issue reference is detected from the branch. When `--title` and `--type` are both given, `--bump` defaults to that type's bump and is not prompted. Without a terminal, `gen` never prompts: it exits 2 and names every missing flag.
+
+### `logcraft check`
+
+```sh
+logcraft check                                 # validate every pending entry
+logcraft check --base origin/main              # also require an entry for changes to entry_required.paths
+logcraft check --base origin/main --allow-missing --format json
+```
+
+`check` is the release-readiness gate for CI, a git hook, or an agent's own loop. It exits 0 when ready, 1 when a rule fails (fix the change), and 2 when it could not check: invalid config or `entry_required.paths` pattern, no `git`, an unknown base, a shallow clone without the merge base (fetch full history, `fetch-depth: 0` in GitHub Actions), or `--allow-missing` without `--base`. It fails closed and never reads stdin.
+
+Every pending entry must parse, have a non-empty `title`, have an `author` when `require_author` is true, have a built-in type or one defined under `type_definitions`, and have a `bump` no lower than its type's default (a `breaking` entry with `bump: patch` fails; a higher bump is fine; a defined custom type with no `bump` accepts any). A `.yaml` file in `.changelogs/` is flagged.
+
+With `--base`, a change matching `entry_required.paths` must add a `.changelogs/*.yml` file, otherwise `check` lists the matching paths and prints the `logcraft gen` command to run. Opt out with a `Changelog: skip` trailer on a commit in the range, or pass `--allow-missing` (entries are still validated; it requires `--base`). `--base` needs `git` 2.22 or later.
+
+```yaml
+entry_required:
+  paths: ['src/**', 'Cargo.toml']   # absent or empty = never required
+```
+
+Globs are CWD-relative. `*` stays within one directory, `**` crosses directories, `Cargo.toml` matches only the root file, and paths under `.changelogs/` never match. See [ADR-014](docs/adr/ADR-014-logcraft-check.md).
+
+`--format json` prints `{ok, entries, entry_required, remedy}`. `entries` lists only files with problems, each with `problems` of `{code, message}`; `code` is one of `unparseable`, `wrong_extension`, `empty_title`, `missing_author`, `unknown_type`, `bump_below_default`. `entry_required` is `null` without `--base`; otherwise `{base, status, matched_paths, skipped_by}` with `status` one of `not_required`, `satisfied`, `skipped`, `missing`. `remedy` is set only when the status is `missing`. On exit 2 stdout is empty.
 
 ### `logcraft bundle` flags
 
@@ -91,7 +115,7 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 
 ### JSON output
 
-`list`, `status`, `version`, and `bundle` take `--format text|json`. The values are lowercase. Anything else exits 2 and names `text` and `json`. JSON is one object, or empty stdout when the command fails (the error goes to stderr, exit 1).
+`list`, `status`, `version`, `check`, and `bundle` take `--format text|json`. The values are lowercase. Anything else exits 2 and names `text` and `json`. JSON is one object, or empty stdout when the command fails (the error goes to stderr, exit 1). `check` is the exception: on exit 1 it still prints its report, because a failed rule is its result.
 
 An entry has the same shape in every payload: `file` (`.changelogs/<name>.yml`), `title`, `type`, `bump`, `heading`, `author`, `issue_ref`. `author` and `issue_ref` are always present: a string, or `null` when the entry has none.
 
@@ -119,6 +143,8 @@ current_version: '1.0.0'
 version_files: ['Cargo.toml']
 # commit: true
 # require_author: true
+# entry_required:
+#   paths: ['src/**', 'Cargo.toml']
 
 type_definitions:
   breaking:
@@ -163,7 +189,7 @@ Fields are addressed by their position in the file, not by pattern matching, so 
 
 ### Entry types
 
-`feat`, `fix`, `breaking`, `chore`, and `docs` work out of the box. Any other name — `security`, `perf`, `refactor` — is a valid custom type; give it a `type_definitions` block to control how it appears.
+`feat`, `fix`, `breaking`, `chore`, and `docs` work out of the box. Any other name — `security`, `perf`, `refactor` — is a custom type; give it a `type_definitions` block to control how it appears. `logcraft check` fails an entry whose custom type has no `type_definitions` block (a typo such as `feet`), so define the types you use; an empty block (`security: {}`) is enough.
 
 | Field     | Effect                                                             |
 | --------- | ------------------------------------------------------------------ |

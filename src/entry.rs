@@ -12,6 +12,16 @@ pub enum BumpLevel {
     Major,
 }
 
+impl std::fmt::Display for BumpLevel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.pad(match self {
+            BumpLevel::Patch => "patch",
+            BumpLevel::Minor => "minor",
+            BumpLevel::Major => "major",
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EntryType {
@@ -120,27 +130,86 @@ pub struct Entry {
     pub issue_ref: Option<String>,
 }
 
-pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError> {
+/// What one file in `.changelogs/` turned out to be.
+#[derive(Debug)]
+pub enum Scanned {
+    Entry(Entry),
+    /// The serde message for a file that is not a valid entry.
+    Unparseable(String),
+    /// A non-hidden `.yaml` file: logcraft only reads `.yml`.
+    WrongExtension,
+}
+
+#[derive(Debug)]
+pub struct ScannedEntry {
+    pub path: PathBuf,
+    pub scanned: Scanned,
+}
+
+/// Every candidate entry file in `dir`, sorted by path, with nothing skipped or warned about.
+/// Hidden files and `config.yml` are not candidates.
+pub fn scan_entries(dir: &Path) -> Result<Vec<ScannedEntry>, ChangelogError> {
     if !dir.exists() {
         return Ok(vec![]);
     }
-    let mut entries = vec![];
+    let mut scanned = vec![];
     for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        // Skip hidden files and the config file that live alongside entries in .changelogs/
+        let path = entry?.path();
         let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        let is_hidden = filename.starts_with('.');
-        let is_config = filename == "config.yml";
-        if !is_hidden && !is_config && path.extension().and_then(|e| e.to_str()) == Some("yml") {
-            let content = std::fs::read_to_string(&path)?;
-            match serde_yaml::from_str::<Entry>(&content) {
-                Ok(e) => entries.push((path, e)),
-                Err(err) => eprintln!("Warning: skipping {:?}: {}", path, err),
+        if filename.starts_with('.') || filename == "config.yml" {
+            continue;
+        }
+        let result = match path.extension().and_then(|e| e.to_str()) {
+            Some("yml") => {
+                let content = std::fs::read_to_string(&path)?;
+                match serde_yaml::from_str::<Entry>(&content) {
+                    Ok(entry) => Scanned::Entry(entry),
+                    Err(err) => Scanned::Unparseable(err.to_string()),
+                }
             }
+            Some("yaml") => Scanned::WrongExtension,
+            _ => continue,
+        };
+        scanned.push(ScannedEntry {
+            path,
+            scanned: result,
+        });
+    }
+    scanned.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(scanned)
+}
+
+/// Built-in type ids, then the keys of `type_definitions`, without duplicates.
+pub fn known_types(config: &crate::config::Config) -> Vec<String> {
+    let mut types: Vec<String> = ["feat", "fix", "breaking", "chore", "docs"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    for id in config.type_definitions.keys() {
+        if !types.contains(id) {
+            types.push(id.clone());
         }
     }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    types
+}
+
+/// True for a built-in type or one defined under `type_definitions`.
+pub fn is_known_type(entry_type: &EntryType, config: &crate::config::Config) -> bool {
+    known_types(config).contains(&entry_type.to_string())
+}
+
+/// Valid entries only: an unparseable file is skipped with a warning on stderr.
+pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError> {
+    let mut entries = vec![];
+    for scanned in scan_entries(dir)? {
+        match scanned.scanned {
+            Scanned::Entry(entry) => entries.push((scanned.path, entry)),
+            Scanned::Unparseable(message) => {
+                eprintln!("Warning: skipping {:?}: {}", scanned.path, message)
+            }
+            Scanned::WrongExtension => {}
+        }
+    }
     Ok(entries)
 }
 
@@ -243,6 +312,107 @@ mod tests {
         let yaml = "title: Title\ntype: fix\nbump: patch\nauthor: ''\n";
         let entry: Entry = serde_yaml::from_str(yaml).unwrap();
         assert_eq!(entry.author, None);
+    }
+
+    fn write_files(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::TempDir::new().unwrap();
+        for (name, content) in files {
+            std::fs::write(dir.path().join(name), content).unwrap();
+        }
+        dir
+    }
+
+    const VALID: &str = "title: Fix it\ntype: fix\nbump: patch\n";
+
+    /// T25: `bundle`, `list`, and `status` still skip an unparseable entry and load the rest.
+    #[test]
+    fn load_entries_skips_unparseable_and_loads_valid() {
+        let dir = write_files(&[
+            ("a-valid.yml", VALID),
+            ("b-broken.yml", "title: [unclosed\n"),
+            ("c-missing-bump.yml", "title: x\ntype: fix\n"),
+        ]);
+        let loaded = load_entries(dir.path()).unwrap();
+        let names: Vec<_> = loaded
+            .iter()
+            .map(|(path, _)| path.file_name().unwrap().to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, vec!["a-valid.yml"]);
+        assert_eq!(loaded[0].1.title, "Fix it");
+    }
+
+    /// T25: hidden files, `config.yml`, `.yaml` files, and other extensions never load.
+    #[test]
+    fn load_entries_ignores_non_entry_files() {
+        let dir = write_files(&[
+            ("a.yml", VALID),
+            (".hidden.yml", VALID),
+            ("config.yml", "version_files: []\n"),
+            ("wrong.yaml", VALID),
+            ("notes.md", "hello"),
+        ]);
+        let loaded = load_entries(dir.path()).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert!(loaded[0].0.ends_with("a.yml"));
+    }
+
+    #[test]
+    fn load_entries_of_a_missing_dir_is_empty() {
+        let dir = tempfile::TempDir::new().unwrap();
+        assert!(load_entries(&dir.path().join("nope")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn scan_entries_reports_unparseable_and_wrong_extension() {
+        let dir = write_files(&[
+            ("a.yml", VALID),
+            ("b.yml", "title: x\n"),
+            ("c.yaml", VALID),
+            (".keep", ""),
+            ("config.yml", "version_files: []\n"),
+        ]);
+        let scanned = scan_entries(dir.path()).unwrap();
+        assert_eq!(scanned.len(), 3);
+        assert!(matches!(scanned[0].scanned, Scanned::Entry(_)));
+        match &scanned[1].scanned {
+            Scanned::Unparseable(message) => {
+                assert!(message.contains("missing field"), "got: {message}")
+            }
+            other => panic!("expected Unparseable, got {other:?}"),
+        }
+        assert!(matches!(scanned[2].scanned, Scanned::WrongExtension));
+    }
+
+    #[test]
+    fn known_types_lists_builtins_then_definitions_without_duplicates() {
+        let mut config = crate::config::Config::default();
+        assert_eq!(
+            known_types(&config),
+            vec!["feat", "fix", "breaking", "chore", "docs"]
+        );
+        for id in ["security", "feat"] {
+            config
+                .type_definitions
+                .insert(id.into(), crate::config::TypeDef::default());
+        }
+        assert_eq!(
+            known_types(&config),
+            vec!["feat", "fix", "breaking", "chore", "docs", "security"]
+        );
+    }
+
+    #[test]
+    fn is_known_type_accepts_builtins_and_defined_customs_only() {
+        let mut config = crate::config::Config::default();
+        config
+            .type_definitions
+            .insert("security".into(), crate::config::TypeDef::default());
+        assert!(is_known_type(&EntryType::Docs, &config));
+        assert!(is_known_type(
+            &EntryType::Custom("security".into()),
+            &config
+        ));
+        assert!(!is_known_type(&EntryType::Custom("feet".into()), &config));
     }
 
     #[test]

@@ -12,3 +12,5 @@ pre-push:
       run: make check
     typecheck:
       run: make typecheck
+    changelog:
+      run: cargo run --quiet -- check --base origin/main

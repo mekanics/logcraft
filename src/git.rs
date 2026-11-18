@@ -160,9 +160,149 @@ pub fn commit_paths(touch: &[PathBuf], message: &str) -> Result<(), ChangelogErr
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeStatus {
+    Added,
+    Modified,
+    Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedPath {
+    /// CWD-relative with forward slashes.
+    pub path: String,
+    pub status: ChangeStatus,
+}
+
+/// What `base...HEAD` changed under the current directory, and whether the range opts out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RangeChanges {
+    pub paths: Vec<ChangedPath>,
+    /// Some commit in `base..HEAD` carries a `Changelog: skip` trailer.
+    pub skip_trailer: bool,
+}
+
+/// Changes since the merge base of `base` and HEAD, restricted to the current directory.
+///
+/// A rename is reported as a delete plus an add. Errors when `base` is not a commit or
+/// shares no history with HEAD, never an empty result.
+pub fn range_changes(base: &str) -> Result<RangeChanges, ChangelogError> {
+    if base.starts_with('-') {
+        return Err(ChangelogError::Git(format!("unknown base ref {base}")));
+    }
+    let verify = git_output(&["rev-parse", "--verify", &format!("{base}^{{commit}}")])?;
+    if !verify.status.success() {
+        let stderr = String::from_utf8_lossy(&verify.stderr);
+        return Err(ChangelogError::Git(
+            if stderr.contains("not a git repository") {
+                "not a git repository".to_string()
+            } else {
+                format!("unknown base ref {base}")
+            },
+        ));
+    }
+
+    let diff = git_output(&[
+        "diff",
+        "--name-status",
+        "--no-renames",
+        "-z",
+        "--relative",
+        &format!("{base}...HEAD"),
+    ])?;
+    if !diff.status.success() {
+        return Err(ChangelogError::Git(format!(
+            "cannot compare {base} with HEAD: {}",
+            String::from_utf8_lossy(&diff.stderr).trim()
+        )));
+    }
+
+    let log = git_output(&[
+        "log",
+        "--format=%(trailers:key=Changelog,valueonly)%x00",
+        &format!("{base}..HEAD"),
+    ])?;
+    if !log.status.success() {
+        return Err(ChangelogError::Git(format!(
+            "cannot read commits in {base}..HEAD: {}",
+            String::from_utf8_lossy(&log.stderr).trim()
+        )));
+    }
+
+    Ok(RangeChanges {
+        paths: parse_name_status(&diff.stdout),
+        skip_trailer: has_skip_trailer(&String::from_utf8_lossy(&log.stdout)),
+    })
+}
+
+/// `git rev-parse --is-shallow-repository`; false when git cannot say.
+pub fn is_shallow() -> bool {
+    git_ok(&["rev-parse", "--is-shallow-repository"]).is_ok_and(|out| out == "true")
+}
+
+/// Parse `--name-status -z`: NUL-separated `<status>`, `<path>` pairs.
+fn parse_name_status(raw: &[u8]) -> Vec<ChangedPath> {
+    let mut fields = raw
+        .split(|byte| *byte == 0)
+        .filter(|field| !field.is_empty())
+        .map(|field| String::from_utf8_lossy(field).into_owned());
+    let mut paths = vec![];
+    while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
+        let status = match status.chars().next() {
+            Some('A') => ChangeStatus::Added,
+            Some('D') => ChangeStatus::Deleted,
+            _ => ChangeStatus::Modified,
+        };
+        paths.push(ChangedPath { path, status });
+    }
+    paths
+}
+
+/// `log` output is the `Changelog` trailer values of each commit, NUL-terminated.
+fn has_skip_trailer(log: &str) -> bool {
+    log.split('\0')
+        .flat_map(str::lines)
+        .any(|value| value.trim().eq_ignore_ascii_case("skip"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_name_status_keeps_spaces_and_non_ascii() {
+        let raw = b"A\0src/a b.rs\0M\0src/\xc3\xa9.rs\0D\0Cargo.toml\0T\0x\0";
+        let paths = parse_name_status(raw);
+        assert_eq!(
+            paths,
+            vec![
+                ChangedPath {
+                    path: "src/a b.rs".into(),
+                    status: ChangeStatus::Added
+                },
+                ChangedPath {
+                    path: "src/é.rs".into(),
+                    status: ChangeStatus::Modified
+                },
+                ChangedPath {
+                    path: "Cargo.toml".into(),
+                    status: ChangeStatus::Deleted
+                },
+                ChangedPath {
+                    path: "x".into(),
+                    status: ChangeStatus::Modified
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn test_has_skip_trailer_reads_values_case_insensitively() {
+        assert!(has_skip_trailer("\0\0 Skip \n\0"));
+        assert!(has_skip_trailer("skip\n\0"));
+        assert!(!has_skip_trailer("\0\0"));
+        assert!(!has_skip_trailer("skipping\n\0"));
+    }
 
     #[test]
     fn test_detect_issue_ref_plain_number() {

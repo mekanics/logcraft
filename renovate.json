@@ -6,6 +6,7 @@
   "rust": {
     "enabled": true
   },
+  "commitBody": "Changelog: skip",
   "packageRules": [
     {
       "matchManagers": ["cargo"],

@@ -1,6 +1,9 @@
 version_files:
   - Cargo.toml
 
+entry_required:
+  paths: ["src/**", "Cargo.toml"]
+
 type_definitions:
   breaking:
     heading: "Breaking Changes"

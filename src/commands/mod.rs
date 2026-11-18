@@ -1,4 +1,5 @@
 pub mod bundle;
+pub mod check;
 pub mod gen;
 pub mod init;
 pub mod list;

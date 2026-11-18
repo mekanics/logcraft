@@ -107,3 +107,20 @@ a patch default: a patch entry cannot move a maximum that already contains
 anything, and an all-omitted release produced a version heading with no body.
 `omit` is no longer a facet of `TypeDef`. A config that still sets `omit:`
 keeps loading; the key is ignored.
+
+## Amendment (2026-11-18)
+
+`logcraft check` makes the typo risk above checkable. See
+[ADR-014](./ADR-014-logcraft-check.md).
+
+An entry whose type is neither built-in nor a key of `type_definitions` fails
+`check` with `unknown_type`. Defining the type under `type_definitions` fixes
+it; the definition may be empty (`security: {}`). Matching is exact, so `Feat`
+is unknown. Every other command still accepts any type string: `list`,
+`status`, and `bundle` render an undefined type under its raw name and sort it
+last. The `Custom(String)` variant and the "unknown types fall back to the raw
+name" behaviour are unchanged; only `check` is stricter.
+
+A type with a configured bump also gets a floor: `check` fails an entry whose
+`bump` is lower than that default. A defined custom type with no `bump` has no
+floor.

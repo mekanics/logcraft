@@ -35,6 +35,14 @@ Confirm the entry is picked up:
 cargo run -- status
 ```
 
+Before you push, run the same gate CI and the pre-push hook run. It exits 0 when release-ready, 1 when an entry is invalid or a change to `src/**` or `Cargo.toml` has no entry (the output names the paths and the `gen` command), and 2 when it could not check, for example a base that is missing or a shallow clone. Add `--format json` to read the result without scraping text.
+
+```sh
+cargo run -- check --base origin/main
+```
+
+A change that needs no entry passes with a `Changelog: skip` trailer as the last paragraph of a commit message. Never add the trailer to a change a user would notice.
+
 ## Quality gates
 
 ```sh

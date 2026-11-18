@@ -18,6 +18,16 @@ Running `logcraft gen` with no flags is fine for a person at a terminal. An agen
 
 This creates a `.yml` file in `.changelogs/`. Commit that file in the same pull request as the change. It is bundled into `CHANGELOG.md` at release time. Never edit `CHANGELOG.md` directly, and never bump the `version` in `Cargo.toml` by hand. Only `logcraft bundle` does that.
 
+### Checking your change
+
+CI runs `logcraft check --base origin/main` on every pull request and fails a change to `src/**` or `Cargo.toml` that adds no entry. Run the same check before you push (the lefthook `pre-push` hook does):
+
+```sh
+cargo run -- check --base origin/main
+```
+
+If the change needs no entry, say so in git: add a `Changelog: skip` trailer as the last paragraph of a commit message in the pull request. A maintainer can instead add the `skip-changelog` label to the pull request. Renovate commits carry the trailer already. Entries are always validated, even when the requirement is skipped. See [ADR-014](docs/adr/ADR-014-logcraft-check.md).
+
 ### Entry types
 
 | Type       | Semver bump |

@@ -1,7 +1,7 @@
 # Software Architecture Document
 
 **Project**: logcraft
-**Last Updated**: 2026-11-17
+**Last Updated**: 2026-11-18
 **Version**: 1.0
 
 ## Overview
@@ -24,7 +24,7 @@ strictly downward:
 1. **CLI layer** (`main.rs`) — argument parsing and process exit codes.
 2. **Command layer** (`commands/`) — one module per subcommand, orchestration
    only: load inputs, decide, render, write, print.
-3. **Domain layer** (`config`, `entry`, `semver`, `version_file`, `format`, `git`, `error`) —
+3. **Domain layer** (`config`, `entry`, `check`, `semver`, `version_file`, `format`, `git`, `error`) —
    the data model, the rules, and the IO adapters. Domain modules never call
    into the command layer and never print to stdout.
 
@@ -46,7 +46,7 @@ them.
                                 │ one call per subcommand
 ┌───────────────────────────────▼───────────────────────────────┐
 │ commands/                                                     │
-│   init · gen · list · status · version · bundle               │
+│   init · gen · list · status · version · check · bundle       │
 │   orchestration + all stdout; no domain rules                 │
 └───┬────────────┬─────────────┬──────────────┬─────────────────┘
     │            │             │              │
@@ -105,10 +105,11 @@ them.
 | Prompts               | `dialoguer` 0.12          | Interactive fallback when `gen` flags are omitted at a terminal.                                                                                                           |
 | Errors                | `thiserror` 2             | One error enum with `#[from]` conversions; every command returns `Result<(), ChangelogError>`.                                                                             |
 | Pattern matching      | `regex` 1                 | Branch-name issue detection.                                                                                                                                               |
+| Path globs            | `globset` 0.4             | `entry_required.paths` with `literal_separator(true)`: `*` stays in one directory, `**` crosses them. Compiled once into a `GlobSet`; no other crate gives these semantics.                                                                                                                                                 |
 | TOML editing          | `toml_edit` 0.25          | Format-preserving reads and writes of `Cargo.toml` / `pyproject.toml` version fields, addressed by table path rather than pattern.                                         |
 | XML editing           | `roxmltree` 0.21          | Read-only parse of MSBuild project/props files; `node.range()` drives a byte splice of the version text, same technique as `package.json`. One tiny transitive (`memchr`). |
 | Tests                 | `tempfile`, `serial_test` | Command tests need a real directory and mutate the process CWD, so they must not run concurrently. No-TTY tests run the built binary.                                      |
-| CI                    | GitHub Actions            | Three gates on every PR: `cargo build` + `cargo test`, `cargo fmt --check`, `cargo clippy -D warnings`.                                                                    |
+| CI                    | GitHub Actions            | Three gates on every PR: `cargo build` + `cargo test`, `cargo fmt --check`, `cargo clippy -D warnings`. A separate Changelog workflow runs `logcraft check --base origin/<base>`.       |
 | Dependency updates    | Renovate                  | Dependency currency without manual bumps.                                                                                                                                  |
 
 ## Key Components
@@ -117,8 +118,9 @@ them.
 
 - **Responsibility**: define the clap `Cli` and `Commands` enums, parse argv,
   dispatch to exactly one command function, map `Err` to `eprintln!` + exit 2
-  for a missing-flag invocation (`MissingFlags`) and exit 1 for every other
-  error.
+  for a missing-flag invocation (`MissingFlags`) or a `check` that could not
+  decide (`CannotCheck`), and exit 1 for every other error, including a
+  failed check (`CheckFailed`).
 - **Interfaces**: the process boundary — argv in, exit code out.
 - **Data ownership**: none. It owns no state beyond the parsed arguments.
 
@@ -127,7 +129,8 @@ them.
 - **Responsibility**: sequence the domain calls for a single user-facing
   operation, compute the whole result, then print it once.
 - **Interfaces**: `pub fn run(...) -> Result<(), ChangelogError>`. `gen` takes
-  `GenArgs`. `bundle` takes `BundleArgs`. `list`, `status`, and `version` take
+  `GenArgs`. `bundle` takes `BundleArgs`. `check` takes `CheckArgs`. `list`,
+  `status`, and `version` take
   `OutputFormat`. `OutputFormat` lives in this layer: clap `ValueEnum` values
   `text` (alias `markdown`) and `json`. An unknown value is clap's exit 2,
   which names the accepted values. There is no fallback.
@@ -142,28 +145,50 @@ them.
 - **Responsibility**: define `Config` and `TypeDef`, load `.changelogs/config.yml`
   (returning defaults when absent), and save it.
 - **Interfaces**: `CHANGELOGS_DIR`, `load_config()`, `load_config_from(&Path)`,
-  `save_config(&Config)`, `Config::prompt_types()`, `Config::changelog_path()`.
+  `save_config(&Config)`, `Config::prompt_types()`, `Config::changelog_path()`,
+  `EntryRequired`.
 - **Data ownership**: `.changelogs/config.yml`.
 - **Constraint**: every field carries `#[serde(default)]`, so a missing file and
   a missing field behave identically. This is what keeps old configs loadable.
   `changelog_path` is CWD-relative; empty, absolute, and `..` values are
   `InvalidChangelogPath`. `commit` and `require_author` default false and are
-  omitted from serialized output when false. See
-  [ADR-006](./adr/ADR-006-cwd-relative-changelog-path.md) and
-  [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
+  omitted from serialized output when false. `entry_required` is an
+  `Option<EntryRequired>` (`paths: Vec<String>`), omitted when unset; absent or
+  empty paths mean an entry is never required. See
+  [ADR-006](./adr/ADR-006-cwd-relative-changelog-path.md),
+  [ADR-008](./adr/ADR-008-bidirectional-version-files.md), and
+  [ADR-014](./adr/ADR-014-logcraft-check.md).
 
 ### `entry.rs` — the entry model
 
 - **Responsibility**: define `Entry`, `EntryType`, and `BumpLevel`; read and
   write entry files; and resolve per-type presentation against the config.
-- **Interfaces**: `load_entries(&Path)`, `save_entry(&Path, &Entry)`,
-  `generate_filename(&Entry)`, `configured_default_bump`, and the three resolvers
-  `resolve_heading`, `resolve_default_bump`, `resolve_order`.
+- **Interfaces**: `scan_entries(&Path)` (strict: every candidate file as
+  `Scanned::Entry`, `Unparseable`, or `WrongExtension`), `load_entries(&Path)`
+  (built on it), `save_entry(&Path, &Entry)`, `generate_filename(&Entry)`,
+  `known_types(&Config)`, `is_known_type`, `configured_default_bump`, and the
+  three resolvers `resolve_heading`, `resolve_default_bump`, `resolve_order`.
 - **Data ownership**: `.changelogs/*.yml` entry files.
-- **Constraint**: `load_entries` skips dotfiles and `config.yml`, and warns
-  past a malformed entry rather than aborting the whole command — one bad file
-  must not block a release. `author` is `Option<String>`: a missing, null, or
+- **Constraint**: `scan_entries` skips dotfiles and `config.yml` and reports
+  every other `.yml` or `.yaml` file, never warning. `load_entries` skips
+  dotfiles, `config.yml`, and `.yaml` files, and warns past a malformed entry
+  rather than aborting the whole command — one bad file must not block a
+  release. Only `check` is strict. `author` is `Option<String>`: a missing, null, or
   blank value loads as `None`, and `None` is omitted when the entry is written.
+
+### `check.rs` — the `check` rules
+
+- **Responsibility**: every rule `logcraft check` enforces, with no I/O.
+- **Interfaces**: `Problem` (`code()`, `message()`), `entry_problems(&Entry, &Config)`,
+  `PathPolicy::new(&[String])` / `matches(&str)` / `is_empty()`, `Requirement`,
+  `requirement(&PathPolicy, &RangeChanges, allow_missing)`, `remedy(&Config)`.
+- **Data ownership**: none.
+- **Rule**: `PathPolicy` compiles `entry_required.paths` with `literal_separator(true)`,
+  rejects absolute and `..` patterns through `config::cwd_relative`, and never
+  matches a path under `.changelogs/`. Only an added `.changelogs/<name>.yml`
+  satisfies the requirement. Parsing and file-name problems come from
+  `scan_entries`, not from `entry_problems`. See
+  [ADR-014](./adr/ADR-014-logcraft-check.md).
 
 ### `semver.rs` — versioning
 
@@ -182,7 +207,7 @@ them.
 ### `release.rs` — the next release
 
 - **Responsibility**: combine the current version and bump resolution into one
-  `NextRelease` for `status` and `version` (and, later, `check`).
+  `NextRelease` for `status` and `version`.
 - **Interfaces**: `NextRelease { current, bump, next }`,
   `next_release(&Config, &VersionFiles, &[Entry]) -> Result<NextRelease, ChangelogError>`.
 - **Data ownership**: none. It does not print and it does not open files;
@@ -227,7 +252,7 @@ them.
   markdown or JSON, and compose the changelog file (file heading + new
   release + prior body).
 - **Interfaces**: `EntryView`, `ListOutput`, `StatusOutput`, `VersionOutput`,
-  `BundleOutput`, `to_json(&T)`, `group_entries(&[Entry], &Config)`,
+  `BundleOutput`, `CheckOutput`, `to_json(&T)`, `group_entries(&[Entry], &Config)`,
   `render_markdown(...)`, `FILE_HEADING`, `has_file_heading(&str)`,
   `compose_changelog(existing, section)`.
 - **Data ownership**: none. Pure functions — no IO, which is why this module
@@ -243,16 +268,21 @@ them.
 ### `git.rs` — git adapter
 
 - **Responsibility**: read the current branch, extract an issue reference from
-  its name, resolve the author, and (when `commit: true`) fail closed then
-  create one release commit.
+  its name, resolve the author, (when `commit: true`) fail closed then
+  create one release commit, and report what a range of commits changed for
+  `check`.
 - **Interfaces**: `current_branch()`, `detect_issue_ref(&str)`, `git_author() -> Option<String>`,
-  `ensure_ready_to_commit(&[PathBuf])`, `commit_paths(&[PathBuf], &str)`.
+  `ensure_ready_to_commit(&[PathBuf])`, `commit_paths(&[PathBuf], &str)`,
+  `range_changes(&str) -> RangeChanges`, `is_shallow()`.
 - **Data ownership**: none.
 - **Constraint**: `gen` treats git failure as "unknown", never as fatal.
   `ensure_ready_to_commit` is not reused there. Markdown `bundle` with
   `commit: true` treats git missing, CWD not the work-tree root, or unrelated
-  dirty files as fatal. `detect_issue_ref` is pure; the rest touch the
-  subprocess. No git2 crate.
+  dirty files as fatal. `range_changes` is fail-closed: an unknown base, no
+  merge base, or any git failure is an error, never an empty result. It runs
+  `rev-parse --verify`, `diff --name-status --no-renames -z --relative
+  <base>...HEAD`, and `log` with git's own trailer parsing. `detect_issue_ref`
+  is pure; the rest touch the subprocess. No git2 crate.
 
 ### `error.rs` — error type
 
@@ -260,7 +290,8 @@ them.
   version, version-file, git, and IO failures, with `#[from]` conversions for `io::Error`,
   `serde_yaml::Error`, and `serde_json::Error`.
 - **Interfaces**: the `Result` type of every fallible function in the crate,
-  and `ChangelogError::exit_code()` (2 for `MissingFlags`, 1 otherwise).
+  and `ChangelogError::exit_code()` (2 for `MissingFlags` and `CannotCheck`, 1
+  otherwise, including `CheckFailed`).
 
 ## Data Flow
 
@@ -328,6 +359,22 @@ them.
 9. If `commit` is true, `commit_paths` stages the touch set and creates
    `chore: release {version}`.
 
+### `logcraft check` — gating a change
+
+Computes one `CheckOutput`, then prints it once: stdout is valid JSON, text, or
+empty, and an infrastructure failure is `CannotCheck` (exit 2) before any print.
+
+1. `load_config()`, then `PathPolicy::new(entry_required.paths)`. An invalid,
+   absolute, or `..` pattern is exit 2 and names the pattern.
+2. `scan_entries(CHANGELOGS_DIR)`. Every file is validated: a parse failure or
+   a `.yaml` file is a problem; a parsed entry goes through `entry_problems`.
+3. Without `--base`, the requirement is `NotEvaluated` and git never runs.
+   With it, `git::range_changes(base)` runs even when `entry_required` is
+   absent, then `requirement(policy, changes, allow_missing)`.
+4. `CheckOutput::new` sets `ok` when no entry has a problem and the
+   requirement is not `Missing`. Render (text or JSON), print, and return
+   `CheckFailed(n)` when not ok.
+
 ### `logcraft version` / `logcraft status` — previewing
 
 Both write nothing. Each computes one value, then prints it once, so a failure
@@ -355,7 +402,7 @@ leaves stdout empty in text and JSON alike.
 
 | Service            | Purpose                                                                           | Authentication                               |
 | ------------------ | --------------------------------------------------------------------------------- | -------------------------------------------- |
-| `git` (subprocess) | Current branch (issue reference), effective `user.name`, and optional release commit | None — inherits the user's shell environment |
+| `git` (subprocess) | Current branch (issue reference), effective `user.name`, optional release commit, and the diff and trailers `check --base` reads | None — inherits the user's shell environment |
 | Filesystem (CWD)   | Config, entries, changelog file, version-file read/write                          | OS file permissions                          |
 
 There are no network calls at run time.
@@ -370,7 +417,8 @@ There are no network calls at run time.
   fixed argument list and no shell interpolation, so branch names cannot inject
   commands.
 - **Untrusted input**: entry YAML is deserialized into a fixed struct; unknown
-  or malformed files are skipped with a warning rather than executed.
+  or malformed files are skipped with a warning rather than executed (`check`
+  reports them as problems instead).
 - **Write surface**: `.changelogs/`, the configured changelog file, and listed
   version files — all relative to the current working directory. `--dry-run`
   and `--format json` guarantee no writes. Absolute `changelog_path` /
@@ -407,3 +455,4 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md) — versions are `X.Y.Z`, plus an MSBuild-only build component
 - [ADR-012](./adr/ADR-012-msbuild-version-files.md) — MSBuild project files are a version-file format
 - [ADR-013](./adr/ADR-013-agents-are-first-class-users.md) — coding agents are first-class users of the CLI
+- [ADR-014](./adr/ADR-014-logcraft-check.md) — `logcraft check` enforces entry validity and the entry requirement

@@ -19,6 +19,14 @@ pub struct TypeDef {
     pub order: Option<i32>,
 }
 
+/// Which changes need a pending entry. Absent or empty `paths` means never required.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EntryRequired {
+    /// CWD-relative globs: `*` stays within one directory, `**` crosses directories.
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
@@ -40,6 +48,10 @@ pub struct Config {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changelog_path: Option<String>,
+    /// Paths whose change needs a pending entry, enforced by `check --base`.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry_required: Option<EntryRequired>,
     /// Type definitions map: controls headings, bump defaults, and order per type.
     /// Keys are type IDs (e.g. "feat", "fix", "security"). Insertion order = gen prompt order.
     /// Built-in types (feat, fix, breaking, chore, docs) are always available as fallback.
@@ -56,6 +68,7 @@ impl Default for Config {
             commit: false,
             require_author: false,
             changelog_path: None,
+            entry_required: None,
             type_definitions: IndexMap::new(),
         }
     }
@@ -356,5 +369,38 @@ type_definitions:
         let config = load_config_from(&path).unwrap();
         assert_eq!(config.version_files, vec!["Cargo.toml"]);
         assert!(!config.commit, "this repo must not set commit: true yet");
+    }
+
+    /// T26: a config without `entry_required` loads, and `init` output does not grow the key.
+    #[test]
+    fn test_config_without_entry_required_loads() {
+        let dir = TempDir::new().unwrap();
+        let config_path = dir.path().join("config.yml");
+        std::fs::write(&config_path, "version_files: []\n").unwrap();
+        let config = load_config_from(&config_path).unwrap();
+        assert!(config.entry_required.is_none());
+        let yaml = serde_yaml::to_string(&config).unwrap();
+        assert!(!yaml.contains("entry_required"), "got: {yaml}");
+    }
+
+    /// T26: an empty `entry_required` map loads with no paths.
+    #[test]
+    fn test_empty_entry_required_loads_with_no_paths() {
+        let dir = TempDir::new().unwrap();
+        let config_path = dir.path().join("config.yml");
+        std::fs::write(&config_path, "entry_required: {}\n").unwrap();
+        let config = load_config_from(&config_path).unwrap();
+        assert!(config.entry_required.unwrap().paths.is_empty());
+    }
+
+    /// T26: this repo's own config requires an entry for `src/` and `Cargo.toml` changes.
+    #[test]
+    fn test_this_repo_config_requires_entries_for_src_and_cargo_toml() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(".changelogs/config.yml");
+        let config = load_config_from(&path).unwrap();
+        assert_eq!(
+            config.entry_required.unwrap().paths,
+            vec!["src/**", "Cargo.toml"]
+        );
     }
 }

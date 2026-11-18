@@ -43,6 +43,19 @@ CWD. If set, a CWD-relative path; empty, absolute, and `..` values are
 invalid. Markdown [bundle](#a--c) [prepends](#m--r) here. See
 [ADR-006](./adr/ADR-006-cwd-relative-changelog-path.md).
 
+**Changelog: skip trailer** — the git [commit trailer](https://git-scm.com/docs/git-interpret-trailers)
+`Changelog: skip`. On any commit in the range `check --base` compares, it skips
+the [entry requirement](#d--f). git parses it, so the key is case-insensitive
+and the line must be in the trailer block, not the middle of the message. The
+value is compared case-insensitively. Renovate sets it through `commitBody`.
+See [ADR-014](./adr/ADR-014-logcraft-check.md).
+
+**Check** _(CLI: `logcraft check`)_ — validates every [pending entry](#m--r)
+and, with `--base`, the [entry requirement](#d--f). Exit 0 when release-ready,
+1 when a rule fails, 2 when it could not check. Fails closed: it never passes
+when it cannot compute the diff. `--allow-missing` skips only the entry
+requirement. See [ADR-014](./adr/ADR-014-logcraft-check.md).
+
 **Commit** _(config: `commit`)_ — when true, markdown [bundle](#a--c) creates
 one git commit of the files it touched (changelog, [version files](#s--z),
 deleted entries). Default false; omit the key. No tag, no push. Requires
@@ -56,7 +69,8 @@ See [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
 **Custom type** _(code: `EntryType::Custom`)_ — an [entry type](#d--f) that is
 not one of the five built-ins, e.g. `security` or `perf`. Any unrecognised type
 string parses as one. Without a matching [type definition](#s--z) it renders
-under its raw name and sorts last. See
+under its raw name and sorts last, and `logcraft check` fails the entry as an
+unknown type. See
 [ADR-003](./adr/ADR-003-type-definitions-map-for-entry-types.md).
 
 ## D — F
@@ -86,6 +100,18 @@ conflict-free. See
 **Entry directory** _(code: `CHANGELOGS_DIR`)_ — where entry files live,
 `.changelogs/`. Also holds `config.yml`, which entry loading excludes. Not
 configurable. See [ADR-002](./adr/ADR-002-flat-changelogs-directory.md).
+
+**Entry requirement** _(CLI: `check --base`)_ — the rule that a change touching
+`entry_required.paths` must add an entry. Its status is `not_required`,
+`satisfied` (an entry file was added in the range), `skipped` (by the
+[`Changelog: skip` trailer](#a--c) or `--allow-missing`), or `missing`. Only an
+added `.changelogs/<name>.yml` satisfies it. See
+[ADR-014](./adr/ADR-014-logcraft-check.md).
+
+**`entry_required`** _(config)_ — `entry_required.paths`, a list of CWD-relative
+globs naming the changes that need an entry. `*` stays within one directory,
+`**` crosses directories, and paths under `.changelogs/` never match. Absent or
+empty means never required. See [ADR-014](./adr/ADR-014-logcraft-check.md).
 
 **Entry type** _(code: `EntryType`)_ — the category of a change (`feat`, `fix`,
 `security`, …). Determines the CHANGELOG [heading](#g--l), the section
@@ -139,7 +165,7 @@ section within a release; lower sorts first. Defaults to the built-in order, or
 **Output format** _(CLI: `--format`)_ — `text` (human output; for `bundle`, the
 markdown section) or `json` (the stdout contract in
 [ADR-013](./adr/ADR-013-agents-are-first-class-users.md) rule 2). `markdown` is
-an alias of `text`. `list`, `status`, `version`, and `bundle` share it. An
+an alias of `text`. `list`, `status`, `version`, `check`, and `bundle` share it. An
 unknown value exits 2 and names the accepted values.
 
 **Pending entry** — an entry that exists in the [entry directory](#d--f) and has

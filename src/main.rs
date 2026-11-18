@@ -1,3 +1,4 @@
+mod check;
 mod commands;
 mod config;
 mod entry;
@@ -10,6 +11,7 @@ mod version_file;
 
 use clap::{Parser, Subcommand};
 use commands::bundle::BundleArgs;
+use commands::check::CheckArgs;
 use commands::gen::GenArgs;
 use commands::OutputFormat;
 use entry::{BumpLevel, EntryType};
@@ -70,6 +72,22 @@ enum Commands {
 
     /// Print the next version string (CI-friendly)
     Version {
+        /// Output format (text or json)
+        #[arg(long, value_enum, default_value_t)]
+        format: OutputFormat,
+    },
+
+    /// Check that entries are valid and that a change needing one has one
+    Check {
+        /// Compare HEAD with this base ref (e.g. origin/main) and require an entry for
+        /// changes matching entry_required.paths
+        #[arg(long, value_name = "REF")]
+        base: Option<String>,
+
+        /// Skip the entry-required rule (entries are still validated)
+        #[arg(long, requires = "base")]
+        allow_missing: bool,
+
         /// Output format (text or json)
         #[arg(long, value_enum, default_value_t)]
         format: OutputFormat,
@@ -138,6 +156,16 @@ fn main() {
         Commands::Status { format } => commands::status::run(format),
 
         Commands::Version { format } => commands::version::run(format),
+
+        Commands::Check {
+            base,
+            allow_missing,
+            format,
+        } => commands::check::run(CheckArgs {
+            base,
+            allow_missing,
+            format,
+        }),
 
         Commands::Bundle {
             version,

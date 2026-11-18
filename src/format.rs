@@ -3,6 +3,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::check::{remedy, Problem, Requirement, SkipReason};
 use crate::config::Config;
 use crate::entry::{resolve_heading, resolve_order, BumpLevel, Entry, EntryType};
 use crate::error::ChangelogError;
@@ -38,7 +39,7 @@ impl EntryView {
 }
 
 /// `.changelogs/<name>.yml` with forward slashes on every OS.
-fn repo_relative(path: &Path) -> String {
+pub fn repo_relative(path: &Path) -> String {
     path.components()
         .map(|component| component.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
@@ -71,6 +72,113 @@ pub struct BundleOutput {
     pub version: String,
     pub date: String,
     pub entries: Vec<EntryView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProblemView {
+    pub code: &'static str,
+    pub message: String,
+}
+
+/// An entry file that failed `check`. Valid entries are not listed.
+#[derive(Debug, Serialize)]
+pub struct CheckEntryView {
+    pub file: String,
+    pub problems: Vec<ProblemView>,
+}
+
+/// The `--base` half of `check`. `matched_paths` is filled only when `status` is `missing`.
+#[derive(Debug, Serialize)]
+pub struct EntryRequiredView {
+    pub base: String,
+    pub status: &'static str,
+    pub matched_paths: Vec<String>,
+    pub skipped_by: Option<&'static str>,
+}
+
+/// What `check` found. Field names and `code` values are the contract; `message` text is not.
+#[derive(Debug, Serialize)]
+pub struct CheckOutput {
+    pub ok: bool,
+    pub entries: Vec<CheckEntryView>,
+    /// Null without `--base`.
+    pub entry_required: Option<EntryRequiredView>,
+    /// The `gen` command to run; set only when the entry is missing.
+    pub remedy: Option<String>,
+    /// Entry files examined, for the text report only.
+    #[serde(skip)]
+    pub checked: usize,
+}
+
+impl EntryRequiredView {
+    fn new(base: &str, requirement: &Requirement) -> Self {
+        let (status, matched_paths, skipped_by) = match requirement {
+            Requirement::NotEvaluated | Requirement::NotRequired => ("not_required", vec![], None),
+            Requirement::Satisfied => ("satisfied", vec![], None),
+            Requirement::Skipped(SkipReason::Trailer) => ("skipped", vec![], Some("trailer")),
+            Requirement::Skipped(SkipReason::AllowMissing) => {
+                ("skipped", vec![], Some("allow_missing"))
+            }
+            Requirement::Missing { matched } => ("missing", matched.clone(), None),
+        };
+        Self {
+            base: base.to_string(),
+            status,
+            matched_paths,
+            skipped_by,
+        }
+    }
+}
+
+impl CheckOutput {
+    pub fn new(
+        checked: usize,
+        failing: Vec<(&Path, Vec<Problem>)>,
+        base: Option<&str>,
+        requirement: &Requirement,
+        config: &Config,
+    ) -> Self {
+        let entries: Vec<CheckEntryView> = failing
+            .into_iter()
+            .map(|(path, problems)| CheckEntryView {
+                file: repo_relative(path),
+                problems: problems
+                    .iter()
+                    .map(|problem| ProblemView {
+                        code: problem.code(),
+                        message: problem.message(),
+                    })
+                    .collect(),
+            })
+            .collect();
+
+        let entry_required = match (base, requirement) {
+            (None, _) | (_, Requirement::NotEvaluated) => None,
+            (Some(base), requirement) => Some(EntryRequiredView::new(base, requirement)),
+        };
+        let missing = matches!(requirement, Requirement::Missing { .. });
+
+        Self {
+            ok: entries.is_empty() && !missing,
+            entries,
+            entry_required,
+            remedy: missing.then(|| remedy(config)),
+            checked,
+        }
+    }
+
+    /// Entry problems plus one for a missing entry.
+    pub fn problem_count(&self) -> usize {
+        let missing = self
+            .entry_required
+            .as_ref()
+            .is_some_and(|required| required.status == "missing");
+        self.entries
+            .iter()
+            .map(|entry| entry.problems.len())
+            .sum::<usize>()
+            + usize::from(missing)
+    }
 }
 
 pub fn group_entries<'a>(

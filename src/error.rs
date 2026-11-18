@@ -81,13 +81,21 @@ pub enum ChangelogError {
 
     #[error("{0}")]
     MissingFlags(MissingFlags),
+
+    /// `check` found problems; the report is already on stdout.
+    #[error("check failed: {0} problem(s)")]
+    CheckFailed(usize),
+
+    /// `check` could not decide, so it must not pass.
+    #[error("cannot check: {0}")]
+    CannotCheck(String),
 }
 
 impl ChangelogError {
-    /// 2 when the invocation was incomplete, 1 for every other failure.
+    /// 2 when the invocation was incomplete or `check` could not decide, 1 for every other failure.
     pub fn exit_code(&self) -> i32 {
         match self {
-            ChangelogError::MissingFlags(_) => 2,
+            ChangelogError::MissingFlags(_) | ChangelogError::CannotCheck(_) => 2,
             _ => 1,
         }
     }

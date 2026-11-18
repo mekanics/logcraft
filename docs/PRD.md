@@ -1,7 +1,7 @@
 # Product Requirements Document
 
 **Project**: logcraft
-**Last Updated**: 2026-11-17
+**Last Updated**: 2026-11-18
 **Status**: Active
 
 ## Vision
@@ -138,10 +138,18 @@ marked with its issue.
 
 ### Policy
 
-- Planned (#100): `logcraft check [--base <ref>]` validates every pending
-  entry and, with an `entry_required.paths` config, fails a change that
-  touches those paths without adding an entry. Opt out with a
-  `Changelog: skip` commit trailer.
+- `logcraft check [--base <ref>] [--allow-missing] [--format text|json]`
+  validates every pending entry: it must parse, have a non-empty title, have
+  an author when `require_author` is true, have a built-in or defined type,
+  and have a bump no lower than its type's default. With `--base`, and an
+  `entry_required.paths` config, it fails a change that touches those paths
+  without adding an entry, lists the matching paths, and prints the
+  `logcraft gen` command to run. Opt out with a `Changelog: skip` commit
+  trailer, or `--allow-missing` (entries are still validated). Exit 0 when
+  release-ready, 1 when a rule fails, 2 when it could not check; it never
+  passes when it cannot compute the diff. JSON is `{ok, entries,
+  entry_required, remedy}`. See
+  [ADR-014](./adr/ADR-014-logcraft-check.md).
 - Planned (#102): `logcraft agents` prints the `AGENTS.md` changelog section
   for this project, generated from its config.
 
@@ -209,7 +217,9 @@ adopt it rather than reported by the tool.
   missing-flag error under `require_author`.
   `commit: true` is the exception: git missing, CWD not the work-tree root,
   or unrelated dirty files are a hard error for that project's markdown
-  `bundle`. `logcraft check` (planned, #100) will be the second exception.
+  `bundle`. `logcraft check --base` is the second exception: it needs git
+  2.22 or later, and without it `check` exits 2 and never passes. `check`
+  without `--base` does not run git.
 - **Operates on the current working directory.** All paths (`.changelogs/`,
   `changelog_path`, `version_files`) resolve relative to
   the process CWD. `changelog_path` must be CWD-relative (no absolute paths,
@@ -229,7 +239,3 @@ adopt it rather than reported by the tool.
 - **Workspace versioning vs non-goal.** CEO review held the non-goal for the
   `changelog_path` sprint (Hold Scope). Spike #68 decides between documenting
   per-package configs, documenting lockstep versioning, or a new epic.
-- **How strict `check` is about bumps.** Whether an entry whose bump is lower
-  than its type's default (a `breaking` entry with `bump: patch`) is an error
-  or a warning. ADR-003 lets a project define what a type means. Decided in
-  #100.

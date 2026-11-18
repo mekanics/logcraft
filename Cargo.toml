@@ -17,6 +17,7 @@ chrono = { version = "0.4", features = ["serde"] }
 dialoguer = "0.12"
 thiserror = "2"
 regex = "1"
+globset = "0.4"
 toml_edit = "0.25.13"
 roxmltree = "0.21"
 

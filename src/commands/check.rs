@@ -1,0 +1,137 @@
+use std::path::Path;
+
+use crate::check::{entry_problems, requirement, PathPolicy, Problem, Requirement};
+use crate::commands::OutputFormat;
+use crate::config::{load_config, CHANGELOGS_DIR};
+use crate::entry::{scan_entries, Scanned};
+use crate::error::ChangelogError;
+use crate::format::{to_json, CheckOutput};
+use crate::git::{is_shallow, range_changes};
+
+pub struct CheckArgs {
+    pub base: Option<String>,
+    pub allow_missing: bool,
+    pub format: OutputFormat,
+}
+
+/// Exit 0 when release-ready, 1 when a rule fails (the report is on stdout), 2 when it could
+/// not decide (nothing on stdout).
+pub fn run(args: CheckArgs) -> Result<(), ChangelogError> {
+    let output = compute(&args).map_err(cannot_check)?;
+
+    let rendered = match args.format {
+        OutputFormat::Json => to_json(&output).map_err(cannot_check)?,
+        OutputFormat::Text => render_text(&output),
+    };
+    println!("{rendered}");
+
+    if output.ok {
+        Ok(())
+    } else {
+        Err(ChangelogError::CheckFailed(output.problem_count()))
+    }
+}
+
+fn compute(args: &CheckArgs) -> Result<CheckOutput, ChangelogError> {
+    let config = load_config()?;
+    let paths = config
+        .entry_required
+        .as_ref()
+        .map(|required| required.paths.as_slice())
+        .unwrap_or_default();
+    let policy = PathPolicy::new(paths).map_err(ChangelogError::CannotCheck)?;
+
+    let scanned = scan_entries(Path::new(CHANGELOGS_DIR))?;
+    let checked = scanned.len();
+    let mut failing = vec![];
+    for file in &scanned {
+        let problems = match &file.scanned {
+            Scanned::Entry(entry) => entry_problems(entry, &config),
+            Scanned::Unparseable(message) => vec![Problem::Unparseable {
+                message: message.clone(),
+            }],
+            Scanned::WrongExtension => vec![Problem::WrongExtension],
+        };
+        if !problems.is_empty() {
+            failing.push((file.path.as_path(), problems));
+        }
+    }
+
+    let requirement = match &args.base {
+        None => Requirement::NotEvaluated,
+        Some(base) => {
+            let changes = range_changes(base).map_err(with_shallow_hint)?;
+            requirement(&policy, &changes, args.allow_missing)
+        }
+    };
+
+    Ok(CheckOutput::new(
+        checked,
+        failing,
+        args.base.as_deref(),
+        &requirement,
+        &config,
+    ))
+}
+
+/// Every infrastructure failure means `check` could not decide.
+fn cannot_check(error: ChangelogError) -> ChangelogError {
+    match error {
+        ChangelogError::CannotCheck(_) => error,
+        ChangelogError::Git(message) => ChangelogError::CannotCheck(message),
+        other => ChangelogError::CannotCheck(other.to_string()),
+    }
+}
+
+fn with_shallow_hint(error: ChangelogError) -> ChangelogError {
+    match error {
+        ChangelogError::Git(message) if is_shallow() => ChangelogError::Git(format!(
+            "{message}. This is a shallow clone: fetch the full history (in GitHub Actions, \
+             actions/checkout with `fetch-depth: 0`)"
+        )),
+        other => other,
+    }
+}
+
+fn render_text(output: &CheckOutput) -> String {
+    let mut lines = vec![];
+    for entry in &output.entries {
+        for problem in &entry.problems {
+            lines.push(format!("{}: {}", entry.file, problem.message));
+        }
+    }
+
+    if let Some(required) = &output.entry_required {
+        match required.status {
+            "missing" => {
+                lines.push("These changes need a changelog entry and none was added:".into());
+                lines.extend(
+                    required
+                        .matched_paths
+                        .iter()
+                        .map(|path| format!("  {path}")),
+                );
+                if let Some(remedy) = &output.remedy {
+                    lines.push(format!("Add one with: {remedy}"));
+                }
+                lines.push("Or add a `Changelog: skip` trailer to a commit in the range.".into());
+            }
+            "skipped" => lines.push(format!(
+                "Entry requirement skipped ({}).",
+                match required.skipped_by {
+                    Some("trailer") => "Changelog: skip trailer",
+                    _ => "--allow-missing",
+                }
+            )),
+            "satisfied" => lines.push("Entry requirement satisfied.".into()),
+            _ => lines.push("No entry required for these changes.".into()),
+        }
+    }
+
+    lines.push(if output.ok {
+        format!("OK: {} entries checked", output.checked)
+    } else {
+        format!("FAILED: {} problem(s)", output.problem_count())
+    });
+    lines.join("\n")
+}
