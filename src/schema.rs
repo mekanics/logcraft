@@ -4,24 +4,77 @@
 //! `schemas/`. Regenerate them with `make schemas`.
 
 /// Schema for one entry file, at the tag of the binary that wrote the file.
-pub const ENTRY_SCHEMA_URL: &str = "";
+pub const ENTRY_SCHEMA_URL: &str = concat!(
+    "https://raw.githubusercontent.com/mekanics/logcraft/v",
+    env!("CARGO_PKG_VERSION"),
+    "/schemas/entry.schema.json"
+);
 
 /// Schema for `.changelogs/config.yml`, at the tag of the binary that wrote the file.
-pub const CONFIG_SCHEMA_URL: &str = "";
+pub const CONFIG_SCHEMA_URL: &str = concat!(
+    "https://raw.githubusercontent.com/mekanics/logcraft/v",
+    env!("CARGO_PKG_VERSION"),
+    "/schemas/config.schema.json"
+);
 
-/// The `yaml-language-server` modeline for `url`, newline included.
-pub fn header_line(_url: &str) -> String {
-    String::new()
+/// The `yaml-language-server` modeline for `url`, newline included. YAML reads it as a comment.
+pub fn header_line(url: &str) -> String {
+    format!("# yaml-language-server: $schema={url}\n")
 }
 
 #[cfg(test)]
 pub(crate) fn entry_schema() -> serde_json::Value {
-    serde_json::Value::Bool(false)
+    let mut schema = serde_json::to_value(schemars::schema_for!(crate::entry::Entry))
+        .expect("schema serializes");
+    unwrap_descriptions(&mut schema);
+    schema
 }
 
 #[cfg(test)]
 pub(crate) fn config_schema() -> serde_json::Value {
-    serde_json::Value::Bool(false)
+    let mut schema = serde_json::to_value(schemars::schema_for!(crate::config::Config))
+        .expect("schema serializes");
+    unwrap_descriptions(&mut schema);
+    let removed = |json_type: &str, description: &str| {
+        serde_json::json!({
+            "type": json_type,
+            "deprecated": true,
+            "description": description,
+        })
+    };
+    schema["properties"]["unreleased_dir"] = removed(
+        "string",
+        "Removed: entries always live in `.changelogs/`. logcraft ignores this key; delete it.",
+    );
+    schema["$defs"]["TypeDef"]["properties"]["omit"] = removed(
+        "boolean",
+        "Removed: every pending entry is rendered. logcraft ignores this key; delete it.",
+    );
+    schema
+}
+
+/// Join the wrapped lines of each doc-comment `description` so editors show one paragraph,
+/// keeping blank-line paragraph breaks.
+#[cfg(test)]
+fn unwrap_descriptions(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                match child {
+                    serde_json::Value::String(text) if key == "description" => {
+                        *text = text
+                            .split("\n\n")
+                            .map(|paragraph| paragraph.replace('\n', " "))
+                            .collect::<Vec<_>>()
+                            .join("\n\n");
+                    }
+                    _ => unwrap_descriptions(child),
+                }
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(unwrap_descriptions),
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -74,24 +127,46 @@ mod tests {
             .collect()
     }
 
-    /// The unexpected keys of each `additionalProperties` violation, as `(parent path, key)`.
+    /// The unexpected keys of each `additionalProperties` violation, as `(parent path, key)`,
+    /// including those under an `anyOf` such as an optional nested object.
     fn unexpected_keys(schema: &Value, yaml: &str) -> Vec<(String, String)> {
         let validator = jsonschema::validator_for(schema).expect("schema compiles");
         let instance = instance(yaml);
         let mut keys = vec![];
         for error in validator.iter_errors(&instance) {
-            if let ValidationErrorKind::AdditionalProperties { unexpected } = error.kind() {
-                for key in unexpected {
-                    keys.push((error.instance_path().to_string(), key.clone()));
-                }
-            }
+            collect_unexpected(&error, &mut keys);
         }
         keys
     }
 
+    fn collect_unexpected(
+        error: &jsonschema::ValidationError<'_>,
+        keys: &mut Vec<(String, String)>,
+    ) {
+        match error.kind() {
+            ValidationErrorKind::AdditionalProperties { unexpected } => {
+                for key in unexpected {
+                    keys.push((error.instance_path().to_string(), key.clone()));
+                }
+            }
+            ValidationErrorKind::AnyOf { context }
+            | ValidationErrorKind::OneOfNotValid { context } => {
+                for branch in context {
+                    for nested in branch {
+                        collect_unexpected(nested, keys);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn assert_valid(schema: &Value, yaml: &str) {
         let errors = errors(schema, yaml);
-        assert!(errors.is_empty(), "expected valid:\n{yaml}\ngot: {errors:#?}");
+        assert!(
+            errors.is_empty(),
+            "expected valid:\n{yaml}\ngot: {errors:#?}"
+        );
     }
 
     fn assert_invalid(schema: &Value, yaml: &str) {

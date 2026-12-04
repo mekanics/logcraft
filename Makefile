@@ -1,4 +1,4 @@
-.PHONY: check format lint typecheck test
+.PHONY: check format lint typecheck test schemas
 
 check:
 	cargo fmt --check
@@ -15,3 +15,6 @@ typecheck:
 
 test:
 	cargo test
+
+schemas:
+	LOGCRAFT_BLESS_SCHEMAS=1 cargo test schema::
