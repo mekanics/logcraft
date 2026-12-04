@@ -128,7 +128,7 @@ pub struct Entry {
     /// What changed, written for the people who use the project. Must not be blank.
     #[cfg_attr(test, schemars(regex(pattern = r"\S")))]
     pub title: String,
-    /// The change type: one of the built-in types `breaking`, `feat`, `fix`, `chore`, and
+    /// The entry type: one of the built-in types `breaking`, `feat`, `fix`, `chore`, and
     /// `docs`, or a custom type defined under `type_definitions` in `.changelogs/config.yml`.
     #[serde(rename = "type")]
     #[cfg_attr(test, schemars(with = "String"))]

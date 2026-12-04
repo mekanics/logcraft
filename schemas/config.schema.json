@@ -26,7 +26,7 @@
     },
     "TypeDef": {
       "additionalProperties": false,
-      "description": "Heading, default bump, and section order for one change type. Every key is optional: set only what should differ from the built-in defaults.",
+      "description": "Heading, default bump, and section order for one entry type. Every key is optional: set only what should differ from the built-in defaults.",
       "properties": {
         "bump": {
           "anyOf": [
@@ -114,7 +114,7 @@
         "$ref": "#/$defs/TypeDef"
       },
       "default": {},
-      "description": "Heading, default bump, and order per change type, keyed by type ID such as `feat`, `fix`, or a custom `security`. A key that is not a built-in type defines a custom type. When set, the `gen` picker offers these types in the order they are listed. The built-in types (`breaking`, `feat`, `fix`, `chore`, `docs`) stay valid either way.",
+      "description": "Heading, default bump, and order per entry type, keyed by type ID such as `feat`, `fix`, or a custom `security`. A key that is not a built-in type defines a custom type. When set, the `gen` picker offers these types in the order they are listed. The built-in types (`breaking`, `feat`, `fix`, `chore`, `docs`) stay valid either way.",
       "type": "object"
     },
     "unreleased_dir": {

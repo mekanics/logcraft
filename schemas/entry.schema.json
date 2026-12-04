@@ -38,7 +38,7 @@
       "type": "string"
     },
     "type": {
-      "description": "The change type: one of the built-in types `breaking`, `feat`, `fix`, `chore`, and `docs`, or a custom type defined under `type_definitions` in `.changelogs/config.yml`.",
+      "description": "The entry type: one of the built-in types `breaking`, `feat`, `fix`, `chore`, and `docs`, or a custom type defined under `type_definitions` in `.changelogs/config.yml`.",
       "type": "string"
     }
   },

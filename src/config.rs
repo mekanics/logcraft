@@ -7,7 +7,7 @@ use crate::error::ChangelogError;
 /// Layout directory for `config.yml` and pending entry files.
 pub const CHANGELOGS_DIR: &str = ".changelogs";
 
-/// Heading, default bump, and section order for one change type. Every key is optional:
+/// Heading, default bump, and section order for one entry type. Every key is optional:
 /// set only what should differ from the built-in defaults.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -65,7 +65,7 @@ pub struct Config {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_required: Option<EntryRequired>,
-    /// Heading, default bump, and order per change type, keyed by type ID such as `feat`,
+    /// Heading, default bump, and order per entry type, keyed by type ID such as `feat`,
     /// `fix`, or a custom `security`. A key that is not a built-in type defines a custom type.
     /// When set, the `gen` picker offers these types in the order they are listed. The
     /// built-in types (`breaking`, `feat`, `fix`, `chore`, `docs`) stay valid either way.
