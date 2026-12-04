@@ -9,6 +9,13 @@
 
 ## A — C
 
+**Agent instructions** _(CLI: `logcraft agents`)_ — this project's changelog
+rules as Markdown, printed to stdout for `AGENTS.md`, `CLAUDE.md`, or a Cursor
+rule. Generated from `.changelogs/config.yml` and the `--command` and `--base`
+flags; it never edits a file and never reads stdin. See
+[ADR-015](./adr/ADR-015-json-schemas-are-the-documented-contract.md) and
+[ADR-013](./adr/ADR-013-agents-are-first-class-users.md).
+
 **Author** — the name recorded on an entry and rendered in parentheses after the
 title. Optional. Resolved in order: `--author`, [default_author](#d--f),
 `GIT_AUTHOR_NAME`, the effective `git config user.name`, then a prompt. A blank
@@ -112,6 +119,14 @@ added `.changelogs/<name>.yml` satisfies it. See
 globs naming the changes that need an entry. `*` stays within one directory,
 `**` crosses directories, and paths under `.changelogs/` never match. Absent or
 empty means never required. See [ADR-014](./adr/ADR-014-logcraft-check.md).
+
+**Entry schema** _(files: `schemas/entry.schema.json`,
+`schemas/config.schema.json`)_ — the JSON Schemas for an [entry](#d--f) file
+and for `config.yml`, generated from the Rust types and checked in. `gen` and
+`init` link a file to its schema with a first-line modeline,
+`# yaml-language-server: $schema=<url>`, at the tag of the writing binary. The
+schemas are strict; a schema-valid entry can still fail [check](#a--c). See
+[ADR-015](./adr/ADR-015-json-schemas-are-the-documented-contract.md).
 
 **Entry type** _(code: `EntryType`)_ — the category of a change (`feat`, `fix`,
 `security`, …). Determines the CHANGELOG [heading](#g--l), the section

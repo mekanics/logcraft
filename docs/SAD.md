@@ -24,7 +24,7 @@ strictly downward:
 1. **CLI layer** (`main.rs`) — argument parsing and process exit codes.
 2. **Command layer** (`commands/`) — one module per subcommand, orchestration
    only: load inputs, decide, render, write, print.
-3. **Domain layer** (`config`, `entry`, `check`, `semver`, `version_file`, `format`, `git`, `error`) —
+3. **Domain layer** (`config`, `entry`, `check`, `schema`, `semver`, `version_file`, `format`, `git`, `error`) —
    the data model, the rules, and the IO adapters. Domain modules never call
    into the command layer and never print to stdout.
 
@@ -46,7 +46,8 @@ them.
                                 │ one call per subcommand
 ┌───────────────────────────────▼───────────────────────────────┐
 │ commands/                                                     │
-│   init · gen · list · status · version · check · bundle       │
+│   init · gen · list · status · version                        │
+│   check · agents · bundle                                     │
 │   orchestration + all stdout; no domain rules                 │
 └───┬────────────┬─────────────┬──────────────┬─────────────────┘
     │            │             │              │
@@ -129,8 +130,8 @@ them.
 - **Responsibility**: sequence the domain calls for a single user-facing
   operation, compute the whole result, then print it once.
 - **Interfaces**: `pub fn run(...) -> Result<(), ChangelogError>`. `gen` takes
-  `GenArgs`. `bundle` takes `BundleArgs`. `check` takes `CheckArgs`. `list`,
-  `status`, and `version` take
+  `GenArgs`. `bundle` takes `BundleArgs`. `check` takes `CheckArgs`. `agents`
+  takes `AgentsArgs`. `list`, `status`, and `version` take
   `OutputFormat`. `OutputFormat` lives in this layer: clap `ValueEnum` values
   `text` (alias `markdown`) and `json`. An unknown value is clap's exit 2,
   which names the accepted values. There is no fallback.
@@ -189,6 +190,20 @@ them.
   satisfies the requirement. Parsing and file-name problems come from
   `scan_entries`, not from `entry_problems`. See
   [ADR-014](./adr/ADR-014-logcraft-check.md).
+
+### `schema.rs` — JSON Schemas and the modeline
+
+- **Responsibility**: the schema URLs and the `yaml-language-server` modeline
+  that `gen` and `init` write as the first line of a file.
+- **Interfaces**: `ENTRY_SCHEMA_URL`, `CONFIG_SCHEMA_URL`, `header_line(&str)`.
+- **Data ownership**: none. `schemas/entry.schema.json` and
+  `schemas/config.schema.json` are checked in and generated from `Entry` and
+  `Config` by `schemars`, in test code only. A drift test fails when they
+  differ from the types; `make schemas` regenerates them.
+- **Constraint**: the URLs use `v{CARGO_PKG_VERSION}`. The schemas carry no
+  version string. `schemars` and `jsonschema` are dev-dependencies. Runtime
+  parsing does not read the modeline. See
+  [ADR-015](./adr/ADR-015-json-schemas-are-the-documented-contract.md).
 
 ### `semver.rs` — versioning
 
@@ -456,3 +471,4 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-012](./adr/ADR-012-msbuild-version-files.md) — MSBuild project files are a version-file format
 - [ADR-013](./adr/ADR-013-agents-are-first-class-users.md) — coding agents are first-class users of the CLI
 - [ADR-014](./adr/ADR-014-logcraft-check.md) — `logcraft check` enforces entry validity and the entry requirement
+- [ADR-015](./adr/ADR-015-json-schemas-are-the-documented-contract.md) — JSON Schemas are the documented contract for entry files and `config.yml`

@@ -66,15 +66,16 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 
 ## Commands
 
-| Command                                    | Description                                         |
-| ------------------------------------------ | --------------------------------------------------- |
-| `logcraft init`                            | Initialize `.changelogs/` + `config.yml`            |
-| `logcraft gen`                             | Create a new changelog entry (interactive or flags) |
-| `logcraft list [--format text\|json]`      | Show all pending entries                            |
-| `logcraft status [--format text\|json]`    | Summary of pending entries + next version preview   |
-| `logcraft version [--format text\|json]`   | Print next version string (CI-safe, no decorations) |
-| `logcraft check [--base REF]`              | Fail when an entry is invalid or a change lacks one |
-| `logcraft bundle [VERSION]`                | Assemble entries into the changelog file            |
+| Command                                           | Description                                               |
+| ------------------------------------------------- | --------------------------------------------------------- |
+| `logcraft init`                                   | Initialize `.changelogs/` + `config.yml`                  |
+| `logcraft gen`                                    | Create a new changelog entry (interactive or flags)       |
+| `logcraft list [--format text\|json]`             | Show all pending entries                                  |
+| `logcraft status [--format text\|json]`           | Summary of pending entries + next version preview         |
+| `logcraft version [--format text\|json]`          | Print next version string (CI-safe, no decorations)       |
+| `logcraft check [--base REF]`                     | Fail when an entry is invalid or a change lacks one       |
+| `logcraft agents [--command PREFIX] [--base REF]` | Print this project's changelog instructions for AGENTS.md |
+| `logcraft bundle [VERSION]`                       | Assemble entries into the changelog file                  |
 
 ### `logcraft gen` flags
 
@@ -102,6 +103,19 @@ entry_required:
 Globs are CWD-relative. `*` stays within one directory, `**` crosses directories, `Cargo.toml` matches only the root file, and paths under `.changelogs/` never match. See [ADR-014](docs/adr/ADR-014-logcraft-check.md).
 
 `--format json` prints `{ok, entries, entry_required, remedy}`. `entries` lists only files with problems, each with `problems` of `{code, message}`; `code` is one of `unparseable`, `wrong_extension`, `empty_title`, `missing_author`, `unknown_type`, `bump_below_default`. `entry_required` is `null` without `--base`; otherwise `{base, status, matched_paths, skipped_by}` with `status` one of `not_required`, `satisfied`, `skipped`, `missing`. `remedy` is set only when the status is `missing`. On exit 2 stdout is empty.
+
+### `logcraft agents`
+
+```sh
+logcraft agents                                  # print the instructions
+logcraft agents >> AGENTS.md                     # append them to a file
+logcraft agents --command "npx logcraft"         # how the printed commands invoke logcraft
+logcraft agents --command "cargo run --" --base origin/develop
+```
+
+`agents` prints this project's changelog instructions as Markdown, for `AGENTS.md`, `CLAUDE.md`, or a Cursor rule. It builds them from `.changelogs/config.yml`: the types and their bumps, `entry_required.paths`, `changelog_path`, `version_files`, `require_author`, and `default_author`.
+
+`--command <PREFIX>` sets how the printed commands invoke logcraft (default `logcraft`). `--base <REF>` sets the ref in the printed `check --base` command (default `origin/main`). The output depends only on the config and these flags. `agents` writes to stdout, never edits a file, and never reads stdin. `logcraft init` prints a hint that points at it. Coding agents are a target user of the CLI: see [ADR-013](docs/adr/ADR-013-agents-are-first-class-users.md) and [ADR-015](docs/adr/ADR-015-json-schemas-are-the-documented-contract.md).
 
 ### `logcraft bundle` flags
 
@@ -134,6 +148,25 @@ An entry has the same shape in every payload: `file` (`.changelogs/<name>.yml`),
 - `version` with nothing pending exits 1 and prints nothing, in both formats.
 
 Adding a JSON field is compatible. Renaming a field, removing one, or changing its type (including making it nullable) is `breaking` once a release has shipped. Before the first release, the contract may still be corrected. See [ADR-013](docs/adr/ADR-013-agents-are-first-class-users.md).
+
+## Writing entries by hand
+
+`logcraft gen` and `logcraft init` write a first line that links the file to a JSON Schema:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.1.0/schemas/entry.schema.json
+title: 'Add dark mode support'
+type: feat
+bump: minor
+```
+
+An editor with the [YAML language server](https://github.com/redhat-developer/yaml-language-server) then validates and completes the file. The version in the URL is the version of the logcraft that wrote the file, and `config.yml` links to `config.schema.json` the same way. A file without the line loads exactly as before. To use the line in a hand-written file, copy it.
+
+The schemas are in [`schemas/`](schemas/): `entry.schema.json` and `config.schema.json`. They are generated from the Rust types and checked in. They are strict: an unknown key is an error, except the removed keys `unreleased_dir` and `type_definitions.*.omit`, which are marked `deprecated` so old configs stay valid.
+
+A modeline URL resolves once the tag for the writing binary's version exists. A released binary always points at an existing tag. A file written by an unreleased build points at a tag that may never exist, for example a source build at 0.1.0 while the next release is 0.2.0: editors then show "unable to load schema". Pending entries are deleted at `bundle`, but a `config.yml` written by such a build keeps the URL, so update the version in its first line by hand. logcraft itself never fetches the schema.
+
+A schema-valid entry can still fail `logcraft check`. The schema cannot see `type_definitions`, so `check` is the one that rejects an unknown custom type and a `bump` below the type's default. At runtime logcraft still ignores unknown keys, so a typo loads without an error (#110). See [ADR-015](docs/adr/ADR-015-json-schemas-are-the-documented-contract.md).
 
 ## Configuration (`.changelogs/config.yml`)
 
@@ -219,6 +252,7 @@ make format     # rustfmt
 make lint       # clippy -D warnings
 make typecheck  # cargo check
 make test       # cargo test
+make schemas    # regenerate schemas/*.json after changing Entry or Config
 ```
 
 Git hooks use [lefthook](https://github.com/evilmartians/lefthook):
