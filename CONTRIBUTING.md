@@ -28,6 +28,10 @@ cargo run -- check --base origin/main
 
 If the change needs no entry, say so in git: add a `Changelog: skip` trailer as the last paragraph of a commit message in the pull request. A maintainer can instead add the `skip-changelog` label to the pull request. Renovate commits carry the trailer already. Entries are always validated, even when the requirement is skipped. See [ADR-014](docs/adr/ADR-014-logcraft-check.md).
 
+### Schemas
+
+After you change the fields of `Entry` or `Config`, run `make schemas` and commit the changed files in `schemas/`; a test fails when they drift from the Rust types. See [ADR-015](docs/adr/ADR-015-json-schemas-are-the-documented-contract.md).
+
 ### Entry types
 
 | Type       | Semver bump |
