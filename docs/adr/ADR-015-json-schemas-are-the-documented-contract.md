@@ -12,7 +12,7 @@ Two questions follow. What do the schemas say about keys the runtime ignores? An
 
 ## Options Considered
 
-### Modeline URL (D1)
+### Modeline URL
 
 #### Option 1: The tag of the writing binary
 
@@ -31,7 +31,7 @@ Two questions follow. What do the schemas say about keys the runtime ignores? An
 - Pros: nothing to break.
 - Cons: the user must wire the schema in by hand in every editor.
 
-### Strictness (D2)
+### Strictness
 
 #### Option 1: Strict, with deprecated legacy keys
 
@@ -47,7 +47,7 @@ Two questions follow. What do the schemas say about keys the runtime ignores? An
 
 ## Decision
 
-**Chosen**: D1 Option 1 and D2 Option 1.
+**Chosen**: Option 1 for the modeline URL and Option 1 for strictness.
 
 ### What ships
 
@@ -58,11 +58,11 @@ Two questions follow. What do the schemas say about keys the runtime ignores? An
 
 ### Decisions recorded
 
-- **D1.** The modeline uses `v{CARGO_PKG_VERSION}`. Rejected: the `main` branch URL, and no modeline.
-- **D2.** The schemas are strict with deprecated legacy keys. Runtime is unchanged. Rejected: mirroring the runtime's acceptance of unknown keys.
-- **D4.** `schemars` and `jsonschema` are dev-dependencies. The shipped binary gains nothing.
-- **D5.** The schemas carry no version string and no versioned `$id`. `bundle` bumps `Cargo.toml`, so a version in the schemas would fail the drift test on every release.
-- **A1, an accepted risk.** Release tags must be `v{Cargo.toml version}` and must contain `schemas/`. The release pipeline (#47) has to keep that.
+1. **Modeline URL.** It uses `v{CARGO_PKG_VERSION}`. Rejected: the `main` branch URL, and no modeline.
+2. **Strictness.** The schemas are strict with deprecated legacy keys. Runtime is unchanged. Rejected: mirroring the runtime's acceptance of unknown keys.
+3. **Dev-dependencies.** `schemars` and `jsonschema` are dev-dependencies. The shipped binary gains nothing.
+4. **No version in the schemas.** They carry no version string and no versioned `$id`. `bundle` bumps `Cargo.toml`, so a version in the schemas would fail the drift test on every release.
+5. **Accepted risk.** Release tags must be `v{Cargo.toml version}` and must contain `schemas/`. The release pipeline (#47) has to keep that.
 
 ### Schema-valid is not check-valid
 
@@ -79,8 +79,8 @@ A schema cannot see `type_definitions`, so some rules stay in `logcraft check` (
 
 ### Negative / Trade-offs
 
-- No `v0.1.0` tag exists yet. Until the first tagged release, the URL does not resolve and editors show "unable to load schema". The files still load in logcraft.
-- If a release tag does not follow `v{Cargo.toml version}` or omits `schemas/`, every file written by that binary points at a missing schema (A1).
+- A modeline URL resolves once the tag for the writing binary's version exists. A released binary always points at an existing tag. A file written by an unreleased build points at a tag that may never exist, for example a source build at 0.1.0 while the next release is 0.2.0: editors then show "unable to load schema". The files still load in logcraft. Pending entries are deleted at `bundle`, but a `config.yml` written by such a build keeps the URL, so update the version in its first line by hand.
+- If a release tag does not follow `v{Cargo.toml version}` or omits `schemas/`, every file written by that binary points at a missing schema (decision 5).
 - The schemas reject keys the runtime accepts. A file can be flagged in the editor and still work.
 - The modeline URL pattern and the file names are one-way doors: they are written into adopting repositories.
 

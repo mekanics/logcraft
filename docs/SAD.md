@@ -46,7 +46,8 @@ them.
                                 │ one call per subcommand
 ┌───────────────────────────────▼───────────────────────────────┐
 │ commands/                                                     │
-│  init·gen·list·status·version·check·agents·bundle             │
+│   init · gen · list · status · version                        │
+│   check · agents · bundle                                     │
 │   orchestration + all stdout; no domain rules                 │
 └───┬────────────┬─────────────┬──────────────┬─────────────────┘
     │            │             │              │
@@ -129,8 +130,8 @@ them.
 - **Responsibility**: sequence the domain calls for a single user-facing
   operation, compute the whole result, then print it once.
 - **Interfaces**: `pub fn run(...) -> Result<(), ChangelogError>`. `gen` takes
-  `GenArgs`. `bundle` takes `BundleArgs`. `check` takes `CheckArgs`. `agents` takes `AgentsArgs`. `list`,
-  `status`, and `version` take
+  `GenArgs`. `bundle` takes `BundleArgs`. `check` takes `CheckArgs`. `agents`
+  takes `AgentsArgs`. `list`, `status`, and `version` take
   `OutputFormat`. `OutputFormat` lives in this layer: clap `ValueEnum` values
   `text` (alias `markdown`) and `json`. An unknown value is clap's exit 2,
   which names the accepted values. There is no fallback.
@@ -192,10 +193,17 @@ them.
 
 ### `schema.rs` — JSON Schemas and the modeline
 
-- **Responsibility**: the schema URLs and the `yaml-language-server` modeline that `gen` and `init` write as the first line of a file.
+- **Responsibility**: the schema URLs and the `yaml-language-server` modeline
+  that `gen` and `init` write as the first line of a file.
 - **Interfaces**: `ENTRY_SCHEMA_URL`, `CONFIG_SCHEMA_URL`, `header_line(&str)`.
-- **Data ownership**: none. `schemas/entry.schema.json` and `schemas/config.schema.json` are checked in and generated from `Entry` and `Config` by `schemars`, in test code only. A drift test fails when they differ from the types; `make schemas` regenerates them.
-- **Constraint**: the URLs use `v{CARGO_PKG_VERSION}`. The schemas carry no version string. `schemars` and `jsonschema` are dev-dependencies. Runtime parsing does not read the modeline. See [ADR-015](./adr/ADR-015-json-schemas-are-the-documented-contract.md).
+- **Data ownership**: none. `schemas/entry.schema.json` and
+  `schemas/config.schema.json` are checked in and generated from `Entry` and
+  `Config` by `schemars`, in test code only. A drift test fails when they
+  differ from the types; `make schemas` regenerates them.
+- **Constraint**: the URLs use `v{CARGO_PKG_VERSION}`. The schemas carry no
+  version string. `schemars` and `jsonschema` are dev-dependencies. Runtime
+  parsing does not read the modeline. See
+  [ADR-015](./adr/ADR-015-json-schemas-are-the-documented-contract.md).
 
 ### `semver.rs` — versioning
 
