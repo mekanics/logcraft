@@ -11,37 +11,56 @@ Read these before changing behaviour. They are the source of truth for scope:
 
 Every new command or flag must run with stdin not a TTY and fail by naming any missing flag (ADR-013).
 
+<!-- logcraft agents: start -->
 ## Changelog entries
+
+This project records each user-visible change as one YAML entry file in `.changelogs/`, managed with logcraft. At release time `cargo run -- bundle` turns the pending entries into `CHANGELOG.md`.
+
+### When a change needs an entry
+
+A change to any of these paths needs a new entry: `src/**`, `Cargo.toml`. `cargo run -- check --base origin/main` enforces it and fails when one is missing.
+
+A change that needs no entry passes with a `Changelog: skip` trailer as the last paragraph of a commit message. Never add the trailer to a change a user would notice.
+
+### Create an entry
+
+```sh
+cargo run -- gen --title "<what changed for users>" --type <feat|fix|breaking|chore|docs>
+```
+
+Without a terminal, `gen` never prompts: it exits 2 and names every missing flag. `--issue` takes a reference such as `"#93"` or `PROJ-101`; when omitted, it is detected from a branch named like `fix/93-...`. The author defaults to `GIT_AUTHOR_NAME`, then `git config user.name`; with neither, the entry has no author.
+
+| Type | Default bump | Heading |
+| --- | --- | --- |
+| `feat` | minor | Features |
+| `fix` | patch | Bug Fixes |
+| `breaking` | major | Breaking Changes |
+| `chore` | patch | Chores |
+| `docs` | patch | Documentation |
+
+### Rules
+
+- Never edit `CHANGELOG.md` directly. `cargo run -- bundle` writes it at release time.
+- Never change the version in `Cargo.toml` by hand. `cargo run -- bundle` writes it at release time.
+- Commit the new `.changelogs/*.yml` file in the same pull request as the change.
+
+### Confirm
+
+```sh
+cargo run -- status --format json
+cargo run -- check --base origin/main
+```
+
+`check` exits 0 when release-ready, 1 when an entry is invalid or a required entry is missing (the output names the files and the `gen` command), and 2 when it could not check, for example a missing base or a shallow clone.
+<!-- logcraft agents: end -->
+
+### Which changes need an entry here
 
 Changelog entries are for user-visible changes only. The types live in `.changelogs/config.yml`: `feat`, `fix`, `breaking`, and `docs` or `chore` when a user of the published tool would notice the change.
 
 Many pull requests need no entry. Skip one for dependency bumps (including Renovate), CI or tooling-only changes, refactors, internal docs, and tests-only changes.
 
 Rule of thumb: if someone using the published `logcraft` binary would not notice the change, do not add an entry.
-
-When an entry is needed, create it with this repo's binary. `--title` and `--type` are required; `--bump` defaults to the type's bump, so pass it only to override it or for a custom type with no configured bump. Without a terminal, `gen` never prompts: it exits 2 and names every missing flag.
-
-```sh
-cargo run -- gen --title "Fix the version parser" --type fix --issue "#93"
-```
-
-The default bump follows the type in `.changelogs/config.yml`: `major` for `breaking`, `minor` for `feat`, `patch` for `fix`, `chore`, and `docs`. When `--author` is omitted, `gen` reads `default_author`, then `GIT_AUTHOR_NAME`, then the effective `git config user.name`. A blank value from any of these counts as unset. With `require_author` left false, no name and no terminal writes the entry with no author; at a terminal, `gen` asks once and an empty answer leaves the author unset. With `require_author: true`, no name and no terminal exits 2 and names `--author`, and at a terminal `gen` asks until the answer is non-blank. `--issue` takes a reference such as `"#93"` or `PROJ-101`. When omitted, it is detected from a branch named like `fix/93-...`.
-
-Commit the new `.changelogs/*.yml` file in the same pull request as the change. Never edit `CHANGELOG.md` directly and never bump the `version` in `Cargo.toml` by hand. Only `logcraft bundle` does that at release time.
-
-Confirm the entry is picked up:
-
-```sh
-cargo run -- status
-```
-
-Before you push, run the same gate CI and the pre-push hook run. It exits 0 when release-ready, 1 when an entry is invalid or a change to `src/**` or `Cargo.toml` has no entry (the output names the paths and the `gen` command), and 2 when it could not check, for example a base that is missing or a shallow clone. Add `--format json` to read the result without scraping text.
-
-```sh
-cargo run -- check --base origin/main
-```
-
-A change that needs no entry passes with a `Changelog: skip` trailer as the last paragraph of a commit message. Never add the trailer to a change a user would notice.
 
 ## Quality gates
 
