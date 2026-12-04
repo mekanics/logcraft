@@ -3,7 +3,9 @@
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use crate::config::{cwd_relative, Config, CHANGELOGS_DIR};
-use crate::entry::{configured_default_bump, is_known_type, known_types, BumpLevel, Entry};
+use crate::entry::{
+    configured_default_bump, is_known_type, known_types, non_blank, BumpLevel, Entry,
+};
 use crate::git::{ChangeStatus, RangeChanges};
 
 /// One reason a pending entry file fails `check`. `code` is the JSON contract.
@@ -204,12 +206,29 @@ fn is_entry_file(path: &str) -> bool {
         })
 }
 
+/// The `gen` command that adds an entry without a terminal, invoked as `prefix`.
+///
+/// Names `--author` only when `gen` would otherwise fail: `require_author` with no
+/// `default_author`.
+pub fn gen_command(prefix: &str, config: &Config) -> String {
+    let mut command = format!(
+        "{prefix} gen --title \"<what changed for users>\" --type <{}>",
+        known_types(config).join("|")
+    );
+    let has_default_author = config
+        .default_author
+        .as_deref()
+        .and_then(non_blank)
+        .is_some();
+    if config.require_author && !has_default_author {
+        command.push_str(" --author \"<NAME>\"");
+    }
+    command
+}
+
 /// The command that adds the missing entry.
 pub fn remedy(config: &Config) -> String {
-    format!(
-        "logcraft gen --title \"<what changed for users>\" --type <{}>",
-        known_types(config).join("|")
-    )
+    gen_command("logcraft", config)
 }
 
 #[cfg(test)]

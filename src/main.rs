@@ -11,6 +11,7 @@ mod semver;
 mod version_file;
 
 use clap::{Parser, Subcommand};
+use commands::agents::AgentsArgs;
 use commands::bundle::BundleArgs;
 use commands::check::CheckArgs;
 use commands::gen::GenArgs;
@@ -94,6 +95,17 @@ enum Commands {
         format: OutputFormat,
     },
 
+    /// Print this project's changelog instructions for AGENTS.md as Markdown
+    Agents {
+        /// How to invoke logcraft in the printed commands (e.g. "npx logcraft", "cargo run --")
+        #[arg(long, default_value = "logcraft", value_parser = parse_non_blank)]
+        command: String,
+
+        /// Base ref for the printed `check --base` command
+        #[arg(long, value_name = "REF", default_value = "origin/main")]
+        base: String,
+    },
+
     /// Bundle unreleased entries into the changelog file
     Bundle {
         /// Target version (auto-calculated if omitted)
@@ -115,6 +127,10 @@ enum Commands {
 
 fn parse_author(s: &str) -> Result<String, String> {
     entry::non_blank(s).ok_or_else(|| "author cannot be empty".into())
+}
+
+fn parse_non_blank(s: &str) -> Result<String, String> {
+    entry::non_blank(s).ok_or_else(|| "--command cannot be empty".into())
 }
 
 fn parse_bump(s: &str) -> Result<BumpLevel, String> {
@@ -167,6 +183,8 @@ fn main() {
             allow_missing,
             format,
         }),
+
+        Commands::Agents { command, base } => commands::agents::run(AgentsArgs { command, base }),
 
         Commands::Bundle {
             version,

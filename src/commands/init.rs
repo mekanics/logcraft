@@ -20,6 +20,11 @@ pub fn run() -> Result<(), ChangelogError> {
         println!("Created {CHANGELOGS_DIR}/config.yml");
     }
 
+    println!(
+        "Next: run `logcraft agents` and paste its output into AGENTS.md so coding agents \
+         follow this project's changelog rules."
+    );
+
     Ok(())
 }
 
