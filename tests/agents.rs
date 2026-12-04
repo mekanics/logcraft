@@ -374,6 +374,18 @@ fn blank_command_prefix_exits_2_and_names_the_flag() {
     }
 }
 
+/// A blank `--base` exits 2 and names the flag, instead of printing `check --base ` with no ref.
+#[test]
+fn blank_base_exits_2_and_names_the_flag() {
+    let sandbox = Isolated::with_config("entry_required:\n  paths: [\"src/**\"]\n");
+    for blank in ["", "   "] {
+        let output = sandbox.logcraft(&["agents", "--base", blank]);
+        assert_eq!(output.status.code(), Some(2), "{blank:?}");
+        assert!(stderr(&output).contains("--base"), "{}", stderr(&output));
+        assert!(stdout(&output).is_empty());
+    }
+}
+
 /// T-B6: the changelog path and version files come from the config.
 #[test]
 fn rules_name_the_configured_changelog_and_version_files() {

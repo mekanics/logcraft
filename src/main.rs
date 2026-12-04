@@ -98,11 +98,11 @@ enum Commands {
     /// Print this project's changelog instructions for AGENTS.md as Markdown
     Agents {
         /// How to invoke logcraft in the printed commands (e.g. "npx logcraft", "cargo run --")
-        #[arg(long, default_value = "logcraft", value_parser = parse_non_blank)]
+        #[arg(long, default_value = "logcraft", value_parser = parse_command)]
         command: String,
 
         /// Base ref for the printed `check --base` command
-        #[arg(long, value_name = "REF", default_value = "origin/main")]
+        #[arg(long, value_name = "REF", default_value = "origin/main", value_parser = parse_base)]
         base: String,
     },
 
@@ -129,8 +129,12 @@ fn parse_author(s: &str) -> Result<String, String> {
     entry::non_blank(s).ok_or_else(|| "author cannot be empty".into())
 }
 
-fn parse_non_blank(s: &str) -> Result<String, String> {
+fn parse_command(s: &str) -> Result<String, String> {
     entry::non_blank(s).ok_or_else(|| "--command cannot be empty".into())
+}
+
+fn parse_base(s: &str) -> Result<String, String> {
+    entry::non_blank(s).ok_or_else(|| "--base cannot be empty".into())
 }
 
 fn parse_bump(s: &str) -> Result<BumpLevel, String> {
