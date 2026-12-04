@@ -1,0 +1,136 @@
+{
+  "$defs": {
+    "BumpLevel": {
+      "description": "How far the release version moves for a change.",
+      "enum": [
+        "patch",
+        "minor",
+        "major"
+      ],
+      "type": "string"
+    },
+    "EntryRequired": {
+      "additionalProperties": false,
+      "description": "Which changes need a pending entry. Absent or empty `paths` means never required.",
+      "properties": {
+        "paths": {
+          "default": [],
+          "description": "CWD-relative globs: `*` stays within one directory, `**` crosses directories.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "TypeDef": {
+      "additionalProperties": false,
+      "description": "Heading, default bump, and section order for one entry type. Every key is optional: set only what should differ from the built-in defaults.",
+      "properties": {
+        "bump": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BumpLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default bump for the type: pre-selected in the `gen` picker, and used when `--bump` is omitted."
+        },
+        "heading": {
+          "description": "Section heading for this type in the changelog, such as \"Bug Fixes\" for `fix`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "omit": {
+          "deprecated": true,
+          "description": "Removed: every pending entry is rendered. logcraft ignores this key; delete it.",
+          "type": "boolean"
+        },
+        "order": {
+          "description": "Position of this type's section in the changelog; lower comes first. Unset uses the built-in order for built-in types and 99 for custom types.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`.changelogs/config.yml`: project settings for logcraft.",
+  "properties": {
+    "changelog_path": {
+      "description": "The changelog file, CWD-relative. Unset means `CHANGELOG.md`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "commit": {
+      "description": "When true, `bundle` commits the files it changed in one git commit.",
+      "type": "boolean"
+    },
+    "current_version": {
+      "default": null,
+      "description": "Version `bundle` releases from when no file in `version_files` holds one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "default_author": {
+      "default": null,
+      "description": "Author `gen` writes when `--author` is omitted. Takes precedence over `GIT_AUTHOR_NAME` and `git config user.name`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "entry_required": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EntryRequired"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Paths whose change needs a pending entry, enforced by `check --base`."
+    },
+    "require_author": {
+      "description": "When true, `gen` requires an author: it prompts until one is given, and without a terminal it exits 2 naming `--author`. Default false; omit the key.",
+      "type": "boolean"
+    },
+    "type_definitions": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TypeDef"
+      },
+      "default": {},
+      "description": "Heading, default bump, and order per entry type, keyed by type ID such as `feat`, `fix`, or a custom `security`. A key that is not a built-in type defines a custom type. When set, the `gen` picker offers these types in the order they are listed. The built-in types (`breaking`, `feat`, `fix`, `chore`, `docs`) stay valid either way.",
+      "type": "object"
+    },
+    "unreleased_dir": {
+      "deprecated": true,
+      "description": "Removed: entries always live in `.changelogs/`. logcraft ignores this key; delete it.",
+      "type": "string"
+    },
+    "version_files": {
+      "default": [],
+      "description": "CWD-relative manifests, such as `Cargo.toml` or `package.json`, that hold the version. `bundle` reads the current version from them and writes the next one.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "title": "logcraft config",
+  "type": "object"
+}

@@ -6,6 +6,7 @@ mod error;
 mod format;
 mod git;
 mod release;
+mod schema;
 mod semver;
 mod version_file;
 

@@ -7,35 +7,48 @@ use crate::error::ChangelogError;
 /// Layout directory for `config.yml` and pending entry files.
 pub const CHANGELOGS_DIR: &str = ".changelogs";
 
-/// Per-type configuration for headings, bump defaults, and sort order.
-/// All fields are optional — only specify what you want to override from built-in defaults.
+/// Heading, default bump, and section order for one entry type. Every key is optional:
+/// set only what should differ from the built-in defaults.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
 pub struct TypeDef {
-    /// Human-readable section heading in CHANGELOG.md (e.g. "Bug Fixes" for "fix")
+    /// Section heading for this type in the changelog, such as "Bug Fixes" for `fix`.
     pub heading: Option<String>,
     /// Default bump for the type: pre-selected in the `gen` picker, and used when `--bump` is omitted.
     pub bump: Option<crate::entry::BumpLevel>,
-    /// Sort order in CHANGELOG sections (lower = first). Default: built-in order or 99.
+    /// Position of this type's section in the changelog; lower comes first. Unset uses the
+    /// built-in order for built-in types and 99 for custom types.
     pub order: Option<i32>,
 }
 
 /// Which changes need a pending entry. Absent or empty `paths` means never required.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
 pub struct EntryRequired {
     /// CWD-relative globs: `*` stays within one directory, `**` crosses directories.
     #[serde(default)]
     pub paths: Vec<String>,
 }
 
+/// `.changelogs/config.yml`: project settings for logcraft.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(test, schemars(title = "logcraft config", deny_unknown_fields))]
 pub struct Config {
+    /// Author `gen` writes when `--author` is omitted. Takes precedence over
+    /// `GIT_AUTHOR_NAME` and `git config user.name`.
     #[serde(default)]
     pub default_author: Option<String>,
+    /// Version `bundle` releases from when no file in `version_files` holds one.
     #[serde(default)]
     pub current_version: Option<String>,
+    /// CWD-relative manifests, such as `Cargo.toml` or `package.json`, that hold the
+    /// version. `bundle` reads the current version from them and writes the next one.
     #[serde(default)]
     pub version_files: Vec<String>,
-    /// When true, markdown bundle creates one git commit of the files it touched.
+    /// When true, `bundle` commits the files it changed in one git commit.
     #[serde(default)]
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub commit: bool,
@@ -44,7 +57,7 @@ pub struct Config {
     #[serde(default)]
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub require_author: bool,
-    /// The repo's changelog file, CWD-relative. Unset means CHANGELOG.md.
+    /// The changelog file, CWD-relative. Unset means `CHANGELOG.md`.
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changelog_path: Option<String>,
@@ -52,9 +65,10 @@ pub struct Config {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_required: Option<EntryRequired>,
-    /// Type definitions map: controls headings, bump defaults, and order per type.
-    /// Keys are type IDs (e.g. "feat", "fix", "security"). Insertion order = gen prompt order.
-    /// Built-in types (feat, fix, breaking, chore, docs) are always available as fallback.
+    /// Heading, default bump, and order per entry type, keyed by type ID such as `feat`,
+    /// `fix`, or a custom `security`. A key that is not a built-in type defines a custom type.
+    /// When set, the `gen` picker offers these types in the order they are listed. The
+    /// built-in types (`breaking`, `feat`, `fix`, `chore`, `docs`) stay valid either way.
     #[serde(default)]
     pub type_definitions: IndexMap<String, TypeDef>,
 }
@@ -143,7 +157,8 @@ pub fn save_config(config: &Config) -> Result<(), ChangelogError> {
     if !dir.exists() {
         std::fs::create_dir_all(dir)?;
     }
-    let content = serde_yaml::to_string(config)?;
+    let content = crate::schema::header_line(crate::schema::CONFIG_SCHEMA_URL)
+        + &serde_yaml::to_string(config)?;
     std::fs::write(dir.join("config.yml"), content)?;
     Ok(())
 }

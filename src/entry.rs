@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use crate::error::ChangelogError;
 
+/// How far the release version moves for a change.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum BumpLevel {
     Patch,
@@ -115,18 +117,32 @@ impl std::str::FromStr for EntryType {
     }
 }
 
+/// One pending change, stored as a YAML file in `.changelogs/`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(
+    test,
+    schemars(title = "logcraft changelog entry", deny_unknown_fields)
+)]
 pub struct Entry {
+    /// What changed, written for the people who use the project. Must not be blank.
+    #[cfg_attr(test, schemars(regex(pattern = r"\S")))]
     pub title: String,
+    /// The entry type: one of the built-in types `breaking`, `feat`, `fix`, `chore`, and
+    /// `docs`, or a custom type defined under `type_definitions` in `.changelogs/config.yml`.
     #[serde(rename = "type")]
+    #[cfg_attr(test, schemars(with = "String"))]
     pub entry_type: EntryType,
+    /// How far the release version moves for this change.
     pub bump: BumpLevel,
+    /// Who made the change. A blank value counts as no author.
     #[serde(
         default,
         deserialize_with = "blank_as_none",
         skip_serializing_if = "Option::is_none"
     )]
     pub author: Option<String>,
+    /// The issue the change belongs to, such as `"#93"` or `PROJ-101`.
     pub issue_ref: Option<String>,
 }
 
@@ -217,7 +233,8 @@ pub fn save_entry(dir: &Path, entry: &Entry) -> Result<PathBuf, ChangelogError> 
     std::fs::create_dir_all(dir)?;
     let filename = generate_filename(entry);
     let path = dir.join(&filename);
-    let content = serde_yaml::to_string(entry)?;
+    let content = crate::schema::header_line(crate::schema::ENTRY_SCHEMA_URL)
+        + &serde_yaml::to_string(entry)?;
     std::fs::write(&path, content)?;
     Ok(path)
 }
