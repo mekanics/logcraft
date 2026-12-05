@@ -1,3 +1,4 @@
+// Probe for #104: changelog check must fail without an entry.
 use thiserror::Error;
 
 /// A `gen` flag the invocation left unset. Declaration order is the CLI order.
