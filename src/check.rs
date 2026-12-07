@@ -4,7 +4,8 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use crate::config::{cwd_relative, Config, CHANGELOGS_DIR};
 use crate::entry::{
-    configured_default_bump, is_known_type, known_types, non_blank, BumpLevel, Entry,
+    configured_default_bump, is_entry_file_name, is_known_type, known_types, non_blank, BumpLevel,
+    Entry,
 };
 use crate::git::{ChangeStatus, RangeChanges};
 
@@ -14,7 +15,7 @@ pub enum Problem {
     Unparseable {
         message: String,
     },
-    WrongExtension,
+    MisnamedConfig,
     EmptyTitle,
     MissingAuthor,
     UnknownType {
@@ -32,7 +33,7 @@ impl Problem {
     pub fn code(&self) -> &'static str {
         match self {
             Problem::Unparseable { .. } => "unparseable",
-            Problem::WrongExtension => "wrong_extension",
+            Problem::MisnamedConfig => "misnamed_config",
             Problem::EmptyTitle => "empty_title",
             Problem::MissingAuthor => "missing_author",
             Problem::UnknownType { .. } => "unknown_type",
@@ -43,8 +44,9 @@ impl Problem {
     pub fn message(&self) -> String {
         match self {
             Problem::Unparseable { message } => format!("not a valid entry: {message}"),
-            Problem::WrongExtension => {
-                "uses the .yaml extension; logcraft only reads .yml, so rename the file".into()
+            Problem::MisnamedConfig => {
+                "logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml"
+                    .into()
             }
             Problem::EmptyTitle => "title is empty".into(),
             Problem::MissingAuthor => {
@@ -194,16 +196,11 @@ pub fn requirement(
     }
 }
 
-/// `.changelogs/<name>.yml`, not `config.yml` and not hidden.
+/// `.changelogs/<name>` directly, where `name` is an entry file name.
 fn is_entry_file(path: &str) -> bool {
     path.strip_prefix(CHANGELOGS_DIR)
         .and_then(|rest| rest.strip_prefix('/'))
-        .is_some_and(|name| {
-            !name.contains('/')
-                && !name.starts_with('.')
-                && name != "config.yml"
-                && name.ends_with(".yml")
-        })
+        .is_some_and(|name| !name.contains('/') && is_entry_file_name(name))
 }
 
 /// The `gen` command that adds an entry without a terminal, invoked as `prefix`.
@@ -398,7 +395,7 @@ mod tests {
                 },
                 "unparseable",
             ),
-            (Problem::WrongExtension, "wrong_extension"),
+            (Problem::MisnamedConfig, "misnamed_config"),
             (Problem::EmptyTitle, "empty_title"),
             (Problem::MissingAuthor, "missing_author"),
         ];
@@ -515,7 +512,7 @@ mod tests {
             changed(".changelogs/20260101-x.yml", ChangeStatus::Deleted),
             changed(".changelogs/config.yml", ChangeStatus::Added),
             changed(".changelogs/.gitkeep", ChangeStatus::Added),
-            changed(".changelogs/x.yaml", ChangeStatus::Added),
+            changed(".changelogs/config.yaml", ChangeStatus::Added),
             changed(".changelogs/sub/x.yml", ChangeStatus::Added),
             changed("docs/x.yml", ChangeStatus::Added),
         ] {
@@ -528,6 +525,22 @@ mod tests {
                 "{not_an_entry:?} must not satisfy the rule"
             );
         }
+    }
+
+    /// T10: a `.yaml` entry counts the same as a `.yml` one.
+    #[test]
+    fn an_added_yaml_entry_satisfies_the_requirement() {
+        let changes = range(
+            vec![
+                changed("src/a.rs", ChangeStatus::Modified),
+                changed(".changelogs/20260101-x.yaml", ChangeStatus::Added),
+            ],
+            false,
+        );
+        assert_eq!(
+            requirement(&policy(&["src/**"]), &changes, false),
+            Requirement::Satisfied
+        );
     }
 
     #[test]

@@ -50,7 +50,7 @@ fn compute(args: &CheckArgs) -> Result<CheckOutput, ChangelogError> {
             Scanned::Unparseable(message) => vec![Problem::Unparseable {
                 message: message.clone(),
             }],
-            Scanned::WrongExtension => vec![Problem::WrongExtension],
+            Scanned::MisnamedConfig => vec![Problem::MisnamedConfig],
         };
         if !problems.is_empty() {
             failing.push((file.path.as_path(), problems));

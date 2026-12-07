@@ -152,8 +152,8 @@ pub enum Scanned {
     Entry(Entry),
     /// The serde message for a file that is not a valid entry.
     Unparseable(String),
-    /// A non-hidden `.yaml` file: logcraft only reads `.yml`.
-    WrongExtension,
+    /// `.changelogs/config.yaml`: logcraft reads only `config.yml`, so this config is ignored.
+    MisnamedConfig,
 }
 
 #[derive(Debug)]
@@ -162,8 +162,23 @@ pub struct ScannedEntry {
     pub scanned: Scanned,
 }
 
+/// The config file name logcraft would read if it had the `.yml` extension.
+const MISNAMED_CONFIG: &str = "config.yaml";
+
+/// A file name in `.changelogs/` that holds an entry: not hidden, not `config.yml`/`config.yaml`,
+/// extension `.yml` or `.yaml`. The one definition `scan_entries` and the entry requirement share.
+pub fn is_entry_file_name(name: &str) -> bool {
+    !name.starts_with('.')
+        && name != "config.yml"
+        && name != MISNAMED_CONFIG
+        && matches!(
+            Path::new(name).extension().and_then(|e| e.to_str()),
+            Some("yml" | "yaml")
+        )
+}
+
 /// Every candidate entry file in `dir`, sorted by path, with nothing skipped or warned about.
-/// Hidden files and `config.yml` are not candidates.
+/// Candidates are the files `is_entry_file_name` accepts, plus a misnamed `config.yaml`.
 pub fn scan_entries(dir: &Path) -> Result<Vec<ScannedEntry>, ChangelogError> {
     if !dir.exists() {
         return Ok(vec![]);
@@ -171,20 +186,20 @@ pub fn scan_entries(dir: &Path) -> Result<Vec<ScannedEntry>, ChangelogError> {
     let mut scanned = vec![];
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
-        let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if filename.starts_with('.') || filename == "config.yml" {
+        if path.is_dir() {
             continue;
         }
-        let result = match path.extension().and_then(|e| e.to_str()) {
-            Some("yml") => {
-                let content = std::fs::read_to_string(&path)?;
-                match serde_yaml::from_str::<Entry>(&content) {
-                    Ok(entry) => Scanned::Entry(entry),
-                    Err(err) => Scanned::Unparseable(err.to_string()),
-                }
+        let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let result = if filename == MISNAMED_CONFIG {
+            Scanned::MisnamedConfig
+        } else if is_entry_file_name(filename) {
+            let content = std::fs::read_to_string(&path)?;
+            match serde_yaml::from_str::<Entry>(&content) {
+                Ok(entry) => Scanned::Entry(entry),
+                Err(err) => Scanned::Unparseable(err.to_string()),
             }
-            Some("yaml") => Scanned::WrongExtension,
-            _ => continue,
+        } else {
+            continue;
         };
         scanned.push(ScannedEntry {
             path,
@@ -223,7 +238,7 @@ pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError>
             Scanned::Unparseable(message) => {
                 eprintln!("Warning: skipping {:?}: {}", scanned.path, message)
             }
-            Scanned::WrongExtension => {}
+            Scanned::MisnamedConfig => {}
         }
     }
     Ok(entries)
@@ -358,19 +373,23 @@ mod tests {
         assert_eq!(loaded[0].1.title, "Fix it");
     }
 
-    /// T25: hidden files, `config.yml`, `.yaml` files, and other extensions never load.
+    /// T2: `.yml` and `.yaml` entries both load; hidden files, `config.yml`, and other
+    /// extensions never do.
     #[test]
-    fn load_entries_ignores_non_entry_files() {
+    fn load_entries_reads_yml_and_yaml_and_ignores_non_entry_files() {
         let dir = write_files(&[
             ("a.yml", VALID),
+            ("b.yaml", VALID),
             (".hidden.yml", VALID),
             ("config.yml", "version_files: []\n"),
-            ("wrong.yaml", VALID),
             ("notes.md", "hello"),
         ]);
         let loaded = load_entries(dir.path()).unwrap();
-        assert_eq!(loaded.len(), 1);
-        assert!(loaded[0].0.ends_with("a.yml"));
+        let names: Vec<_> = loaded
+            .iter()
+            .map(|(path, _)| path.file_name().unwrap().to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, vec!["a.yml", "b.yaml"]);
     }
 
     #[test]
@@ -379,17 +398,23 @@ mod tests {
         assert!(load_entries(&dir.path().join("nope")).unwrap().is_empty());
     }
 
+    /// T2: `.yaml` files parse like `.yml`; only a misnamed `config.yaml` is flagged.
     #[test]
-    fn scan_entries_reports_unparseable_and_wrong_extension() {
+    fn scan_entries_parses_yaml_and_reports_misnamed_config() {
         let dir = write_files(&[
             ("a.yml", VALID),
             ("b.yml", "title: x\n"),
             ("c.yaml", VALID),
+            ("config.yaml", "version_files: []\n"),
             (".keep", ""),
             ("config.yml", "version_files: []\n"),
         ]);
         let scanned = scan_entries(dir.path()).unwrap();
-        assert_eq!(scanned.len(), 3);
+        let names: Vec<_> = scanned
+            .iter()
+            .map(|s| s.path.file_name().unwrap().to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, vec!["a.yml", "b.yml", "c.yaml", "config.yaml"]);
         assert!(matches!(scanned[0].scanned, Scanned::Entry(_)));
         match &scanned[1].scanned {
             Scanned::Unparseable(message) => {
@@ -397,7 +422,39 @@ mod tests {
             }
             other => panic!("expected Unparseable, got {other:?}"),
         }
-        assert!(matches!(scanned[2].scanned, Scanned::WrongExtension));
+        assert!(matches!(scanned[2].scanned, Scanned::Entry(_)));
+        assert!(matches!(scanned[3].scanned, Scanned::MisnamedConfig));
+    }
+
+    /// T10: the one definition of an entry file name that scanning and `check --base` share.
+    #[test]
+    fn is_entry_file_name_accepts_yml_and_yaml_entries_only() {
+        for name in [
+            "20260101-x.yml",
+            "20260101-x.yaml",
+            "a.b.yml",
+            "config.yml.yaml",
+        ] {
+            assert!(is_entry_file_name(name), "{name} must be an entry file");
+        }
+        for name in [
+            "config.yml",
+            "config.yaml",
+            ".hidden.yml",
+            ".hidden.yaml",
+            ".gitkeep",
+            "notes.md",
+            "x.YML",
+            "x.Yaml",
+            "x.yml.bak",
+            "yml",
+            "",
+        ] {
+            assert!(
+                !is_entry_file_name(name),
+                "{name:?} must not be an entry file"
+            );
+        }
     }
 
     #[test]
