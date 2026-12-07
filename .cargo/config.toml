@@ -1,3 +1,0 @@
-[target.aarch64-unknown-linux-gnu]
-linker = "/home/node/projects/.rustup/toolchains/stable-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
-rustflags = ["-C", "link-arg=-dynamic-linker", "-C", "link-arg=/lib/ld-linux-aarch64.so.1"]
