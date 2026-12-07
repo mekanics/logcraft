@@ -1,6 +1,6 @@
 # Releasing logcraft
 
-A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the release, builds 8 targets, hosts the archives, `release-verify.yml` runs every archive, and only then does `announce` create the GitHub Release. The decisions behind this are in [ADR-017](adr/ADR-017-release-pipeline-with-dist.md).
+A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the release, builds 8 targets, hosts the archives, `release-verify.yml` runs every archive, and only then does `announce` create the GitHub Release. After `announce`, the crate is published to crates.io automatically. The decisions behind this are in [ADR-017](adr/ADR-017-release-pipeline-with-dist.md) and [ADR-019](adr/ADR-019-crates-io-trusted-publishing.md).
 
 ## Procedure
 
@@ -42,6 +42,7 @@ A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the r
 6. If the run fails before `announce`, no Release exists. See [Recovering from a failed run](#recovering-from-a-failed-run).
 
 7. After `announce`, download one archive and check it. See [Downloading and checking an archive](#downloading-and-checking-an-archive). Treat a published release as immutable.
+8. Check that `custom-publish-crate` passed. See [Publishing to crates.io](#publishing-to-cratesio).
 
 The tag must be `v` plus the version in `Cargo.toml`. A tag that does not match fails `plan` with `× This workspace doesn't have anything for dist to Release!`, and nothing is built.
 
@@ -88,9 +89,43 @@ If the run fails before `announce`, no Release exists.
 
 If a Release was created, do not delete a Release that anyone may have downloaded. Fix the problem in a new patch version instead. Deleting is acceptable only for a Release nobody has used yet, for example one published by mistake minutes ago. Then `gh release delete vX.Y.Z --cleanup-tag` deletes the Release and the remote tag; run `git tag -d vX.Y.Z` for the local one.
 
+## Publishing to crates.io
+
+Publishing is automatic. `release.yml` runs the job `custom-publish-crate` after `announce`, so a run that failed verify never publishes. The job calls `.github/workflows/publish-crate.yml`:
+
+1. `read-plan` reads the version and the prerelease flag. A prerelease is never published; the job prints a notice and skips `publish` and `smoke`.
+2. `publish` runs in the GitHub environment `release`. It skips with "already published, skipping" when crates.io already has the version. Otherwise it gets a 30-minute token by trusted publishing and runs `cargo publish --locked`.
+3. `smoke` installs the published version with `cargo install` and `cargo binstall` on ubuntu, macos, and windows. Each must print `logcraft X.Y.Z`.
+
+No registry secret is stored. The trusted publisher registered on crates.io for `logcraft` is:
+
+| Field       | Value         |
+| ----------- | ------------- |
+| Owner       | `mekanics`    |
+| Repository  | `logcraft`    |
+| Workflow    | `release.yml` |
+| Environment | `release`     |
+
+crates.io matches the top-level workflow, not the reusable `publish-crate.yml` that runs the publish. Renaming `release.yml` or the environment breaks publishing until the registration is updated. After the first automated publish succeeds, the maintainer can turn on "require trusted publishing" for the crate.
+
+### When publishing fails
+
+If `custom-publish-crate` fails, for example on a trusted-publisher mismatch or a crates.io outage, the GitHub Release exists and the crate does not.
+
+1. Fix the cause.
+2. Re-run only the failed `custom-publish-crate` job in that workflow run. It is idempotent.
+
+Do not re-run the whole workflow. It fails earlier, at `announce`, because the Release already exists.
+
+As a last resort, from a clean checkout of the tag, run `cargo publish --locked` with a temporary scoped token, then revoke the token.
+
+### Yank, never delete
+
+crates.io versions can be yanked, never deleted. If a published version is bad, run `cargo yank --version X.Y.Z logcraft` and release a fixed patch version.
+
 ## Downloading and checking an archive
 
-While the repository is private, only collaborators can download release assets. Use a fresh, empty directory:
+Use a fresh, empty directory:
 
 ```sh
 mkdir logcraft-check && cd logcraft-check
@@ -125,14 +160,13 @@ Every third-party action in `release.yml` is pinned to a full commit SHA through
 
 ## Cost
 
-One release uses about 16 minutes of runner time, about 4½ minutes wall clock: roughly 8 minutes Linux, 2½ minutes macOS, and 5 minutes Windows. On a private Free repository, macOS minutes bill at 10× and Windows at 2×, so a release costs about 40–45 billed minutes of the 2,000 a month. Pull requests run only the `plan` job, about 15 seconds.
+One release uses about 16 minutes of runner time, about 4½ minutes wall clock: roughly 8 minutes Linux, 2½ minutes macOS, and 5 minutes Windows. The repository is public, so these minutes are not billed. For every stable release, the `smoke` job also runs one `cargo install` (a compile) and one `cargo binstall` on each of ubuntu, macos and windows, which adds to the release's run time. Pull requests run only the `plan` job, about 15 seconds.
 
-## Go-public checklist
+## Open release work
 
-Installers and attestations are off while the repository is private. When it goes public:
+Installers and attestations are off. Still open:
 
 - [ ] Enable installers (shell, PowerShell, Homebrew) by setting `installers` in `dist-workspace.toml`, then run `dist generate`.
 - [ ] Enable attestations (`github-attestations`, #50).
-- [ ] Add `cargo binstall` metadata (#51).
 - [ ] Check whether dist's npm installer suits agent sandboxes (#60). It downloads from GitHub at install time, which fails under `--ignore-scripts` or without github.com access. The per-platform `optionalDependencies` pattern may be needed instead.
-- [ ] Unblock the `$schema` modeline URLs ([ADR-015](adr/ADR-015-json-schemas-are-the-documented-contract.md)) and the distribution channels (#51–#61).
+- [ ] Unblock the `$schema` modeline URLs ([ADR-015](adr/ADR-015-json-schemas-are-the-documented-contract.md)) and the distribution channels (#52–#61).
