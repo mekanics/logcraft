@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+title: Reject a root Cargo.toml whose package and workspace versions disagree, and point inherited member versions at the workspace root
+type: fix
+bump: patch
+author: Alexandre Joly
+issue_ref: '#70'
