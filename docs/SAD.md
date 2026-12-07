@@ -70,6 +70,7 @@ them.
      │           │  │     Format (enum)  │   │            │
      │           │  ├────────────────────┤   │            │
      │           │  │   cargo_toml.rs    │   │            │
+     │           │  │   cargo_lock.rs    │   │            │
      │           │  │   package_json.rs  │   │            │
      │           │  │   pyproject.rs     │   │            │
      │           │  │   msbuild.rs       │   │            │
@@ -252,9 +253,9 @@ them.
 - **Data ownership**: the CWD-relative manifest paths listed in config.
 - **Structure**: `mod.rs` holds `VersionFiles` and a private `Format` enum that
   dispatches to one file per supported manifest — `cargo_toml.rs`,
-  `package_json.rs`, `pyproject.rs`, `msbuild.rs` — with `toml_field.rs`
-  holding the parse, read, and decor-preserving replace shared by the two
-  TOML adapters. Dispatch is filename first, then lowercase extension
+  `cargo_lock.rs`, `package_json.rs`, `pyproject.rs`, `msbuild.rs` — with
+  `toml_field.rs` holding the parse, read, and decor-preserving replace
+  shared by the TOML adapters. Dispatch is filename first, then lowercase extension
   (`*.csproj` / `*.fsproj` / `*.vbproj`, plus `Directory.Build.props` by
   name). Each adapter exposes a paired `extract` + `splice`, and `splice`
   re-derives the same field `extract` read so the two cannot disagree.
@@ -265,8 +266,9 @@ them.
   trait objects, deliberately: the format set is closed and compiled in, so the
   compiler should name every site a new format must satisfy. See
   [ADR-008](./adr/ADR-008-bidirectional-version-files.md),
-  [ADR-009](./adr/ADR-009-table-addressed-version-fields.md), and
-  [ADR-012](./adr/ADR-012-msbuild-version-files.md).
+  [ADR-009](./adr/ADR-009-table-addressed-version-fields.md),
+  [ADR-012](./adr/ADR-012-msbuild-version-files.md), and
+  [ADR-018](./adr/ADR-018-cargo-lock-and-workspace-versions.md).
 
 ### `format.rs` — rendering
 
@@ -501,3 +503,4 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-015](./adr/ADR-015-json-schemas-are-the-documented-contract.md) — JSON Schemas are the documented contract for entry files and `config.yml`
 - [ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md) — an entry file that cannot be read fails the command, and `.yaml` is an entry extension
 - [ADR-017](./adr/ADR-017-release-pipeline-with-dist.md) — releases are built, verified, and published by dist
+- [ADR-018](./adr/ADR-018-cargo-lock-and-workspace-versions.md) — `Cargo.lock` is a version file, and a root `Cargo.toml` releases one version

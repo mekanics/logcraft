@@ -382,7 +382,7 @@ type_definitions:
     fn test_this_repo_config_loads_without_commit() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(".changelogs/config.yml");
         let config = load_config_from(&path).unwrap();
-        assert_eq!(config.version_files, vec!["Cargo.toml"]);
+        assert_eq!(config.version_files, vec!["Cargo.toml", "Cargo.lock"]);
         assert!(!config.commit, "this repo must not set commit: true yet");
     }
 

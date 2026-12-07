@@ -3,6 +3,7 @@
 **Date**: 2026-12-07
 **Status**: Accepted
 **Deciders**: Project maintainer
+**Amended by**: [ADR-018](./ADR-018-cargo-lock-and-workspace-versions.md) — `Cargo.lock` is a version file, so `bundle` updates it
 
 ## Context
 
@@ -120,7 +121,7 @@ Every third-party action in `release.yml` is pinned to a full commit SHA through
 - `aarch64-pc-windows-msvc` is built but never run. No arm64 Windows runner exists.
 - A release costs about 16 minutes of runner time (about 4½ minutes wall clock): roughly 8 minutes Linux, 2½ macOS, and 5 Windows. On a private Free repository macOS minutes bill at 10× and Windows at 2×, so a release costs about 40–45 billed minutes of the 2,000 a month. PRs run only the `plan` job.
 - Action pins do not follow Renovate. Someone must bump them.
-- **Accepted risk:** a release tag must be `v{Cargo.toml version}`, and `Cargo.lock` must be updated after `bundle` (#70). A tag that does not match fails `plan` with `× This workspace doesn't have anything for dist to Release!` and builds nothing. A stale `Cargo.lock` fails the `--locked` release build. The procedure in [docs/releasing.md](../releasing.md) covers both.
+- **Accepted risk:** a release tag must be `v{Cargo.toml version}`. A tag that does not match fails `plan` with `× This workspace doesn't have anything for dist to Release!` and builds nothing. A stale `Cargo.lock` used to fail the `--locked` release build; [ADR-018](./ADR-018-cargo-lock-and-workspace-versions.md) closes that risk, because `bundle` now updates `Cargo.lock`. The procedure in [docs/releasing.md](../releasing.md) covers the tag.
 - Installers and attestations are off until the repository is public (D2).
 
 ## Implementation Notes

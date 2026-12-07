@@ -16,23 +16,17 @@ A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the r
    cargo run -- bundle
    ```
 
-3. Update `Cargo.lock`. `bundle` does not do it yet (#70), and the release build uses `--locked`:
+   `bundle` also updates `Cargo.lock`, because it is listed in `version_files` (#70). The release build uses `--locked`, so the lock must match.
 
-   ```sh
-   cargo update -p logcraft --offline
-   ```
+3. Commit as `Release X.Y.Z`. The release commit needs no entry, so the last paragraph of the message is the single line `Changelog: skip`. Open a pull request, let CI pass, and merge.
 
-   Only logcraft's own entry in `Cargo.lock` should change.
-
-4. Commit as `Release X.Y.Z`. The release commit needs no entry, so the last paragraph of the message is the single line `Changelog: skip`. Open a pull request, let CI pass, and merge.
-
-5. Tag the merge commit on `main` and push the tag:
+4. Tag the merge commit on `main` and push the tag:
 
    ```sh
    git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z
    ```
 
-6. Watch the Release workflow:
+5. Watch the Release workflow:
 
    ```sh
    gh run list --workflow release.yml --event push --limit 1
@@ -45,9 +39,9 @@ A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the r
    gh api repos/mekanics/logcraft/actions/jobs/<job-id>/logs
    ```
 
-7. If the run fails before `announce`, no Release exists. See [Recovering from a failed run](#recovering-from-a-failed-run).
+6. If the run fails before `announce`, no Release exists. See [Recovering from a failed run](#recovering-from-a-failed-run).
 
-8. After `announce`, download one archive and check it. See [Downloading and checking an archive](#downloading-and-checking-an-archive). Treat a published release as immutable.
+7. After `announce`, download one archive and check it. See [Downloading and checking an archive](#downloading-and-checking-an-archive). Treat a published release as immutable.
 
 The tag must be `v` plus the version in `Cargo.toml`. A tag that does not match fails `plan` with `× This workspace doesn't have anything for dist to Release!`, and nothing is built.
 

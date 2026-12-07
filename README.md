@@ -197,7 +197,7 @@ A schema-valid entry can still fail `logcraft check`. The schema cannot see `typ
 ```yaml
 default_author: alex
 current_version: '1.0.0'
-version_files: ['Cargo.toml']
+version_files: ['Cargo.toml', 'Cargo.lock']
 # commit: true
 # require_author: true
 # entry_required:
@@ -230,15 +230,20 @@ All fields are optional with sensible defaults — an empty config works.
 
 `bundle <VERSION>` must be `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild. A prerelease or a non-version is an error and writes nothing.
 
-| Path                               | Version field                                                                    |
-| ---------------------------------- | -------------------------------------------------------------------------------- |
-| `Cargo.toml`                       | `package.version`, or `workspace.package.version` when that is the only one      |
-| `package.json`                     | the top-level `version` key                                                      |
-| `pyproject.toml`                   | `project.version` (PEP-621) and `tool.poetry.version`; both are updated together |
-| `*.csproj`, `*.fsproj`, `*.vbproj` | `<Version>` and/or `<VersionPrefix>`; both are updated together                  |
-| `Directory.Build.props`            | same MSBuild properties                                                          |
+| Path                               | Version field                                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `Cargo.toml`                       | `package.version` and `workspace.package.version`; both are updated together and must agree       |
+| `Cargo.lock`                       | the `[[package]]` entries of the crates the sibling `Cargo.toml` releases, and references to them |
+| `package.json`                     | the top-level `version` key                                                                       |
+| `pyproject.toml`                   | `project.version` (PEP-621) and `tool.poetry.version`; both are updated together                  |
+| `*.csproj`, `*.fsproj`, `*.vbproj` | `<Version>` and/or `<VersionPrefix>`; both are updated together                                   |
+| `Directory.Build.props`            | same MSBuild properties                                                                           |
 
-Fields are addressed by their position in the file, not by pattern matching, so a dependency's pinned version is never mistaken for the project's own. Comments, key order, and indentation survive the write — including a trailing comment on the version line. A `Cargo.toml` whose version is inherited (`version.workspace = true`), a `pyproject.toml` with `dynamic = ["version"]`, an MSBuild file with `<VersionSuffix>`, or a `pyproject.toml` / MSBuild file whose two declarations disagree, is rejected rather than guessed at. See [ADR-009](docs/adr/ADR-009-table-addressed-version-fields.md), [ADR-011](docs/adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md), and [ADR-012](docs/adr/ADR-012-msbuild-version-files.md).
+`Cargo.lock` needs the `Cargo.toml` next to it. A root `[package]` with `version.workspace = true` releases `workspace.package.version`.
+
+Only `[[package]]` entries with that name and no `source` change, and a registry or git crate with the same name is never touched. Dependency references that read exactly `"name old-version"` change too. Every other line of the lock stays byte-identical, in lockfile versions 1–4. When the root releases the workspace version, the crates are the root crate (if it inherits) and every `workspace.members` crate that has `version.workspace = true`. Keeping members in step works only when they inherit the version; versioning workspace packages independently is not supported (#68).
+
+Fields are addressed by their position in the file, not by pattern matching, so a dependency's pinned version is never mistaken for the project's own. Comments, key order, and indentation survive the write — including a trailing comment on the version line. A member `Cargo.toml` whose version is inherited (`version.workspace = true`; the error says to list the workspace root's `Cargo.toml` instead), a root `Cargo.toml` whose `[package]` and `[workspace.package]` versions disagree, a `Cargo.lock` with no `Cargo.toml` beside it, a `pyproject.toml` with `dynamic = ["version"]`, an MSBuild file with `<VersionSuffix>`, or a `pyproject.toml` / MSBuild file whose two declarations disagree, is rejected rather than guessed at. See [ADR-009](docs/adr/ADR-009-table-addressed-version-fields.md), [ADR-018](docs/adr/ADR-018-cargo-lock-and-workspace-versions.md), [ADR-011](docs/adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md), and [ADR-012](docs/adr/ADR-012-msbuild-version-files.md).
 
 `commit` defaults to false and is omitted from `init`. When true, markdown `bundle` (not `--dry-run`, not `--format json`) creates one git commit of the files it touched, message `chore: release {version}`. Git must be available, the command must run from the work-tree root, and files outside that touch set must be clean. No tag, no push.
 
