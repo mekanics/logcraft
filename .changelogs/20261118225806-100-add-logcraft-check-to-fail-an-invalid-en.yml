@@ -1,5 +1,0 @@
-title: Add logcraft check to fail an invalid entry or a change that needs an entry and has none
-type: feat
-bump: minor
-author: Alexandre Joly
-issue_ref: '#100'

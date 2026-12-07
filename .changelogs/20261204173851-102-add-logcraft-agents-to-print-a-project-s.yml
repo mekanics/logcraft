@@ -1,5 +1,0 @@
-title: Add logcraft agents to print a project's changelog instructions for AGENTS.md
-type: feat
-bump: minor
-author: Alexandre Joly
-issue_ref: '#102'

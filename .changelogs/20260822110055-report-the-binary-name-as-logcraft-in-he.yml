@@ -1,5 +1,0 @@
-title: Report the binary name as logcraft in --help and error messages
-type: fix
-bump: patch
-author: Alexandre Joly
-issue_ref: null

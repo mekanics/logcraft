@@ -1,5 +1,0 @@
-title: '`list` no longer crashes on titles with multi-byte characters.'
-type: fix
-bump: patch
-author: Alexandre Joly
-issue_ref: '#99'

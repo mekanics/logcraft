@@ -1,5 +1,0 @@
-title: '`bundle --format json` no longer deletes entry files and prints only JSON; its entries use `type` and gain `file` and `heading`.'
-type: fix
-bump: patch
-author: Alexandre Joly
-issue_ref: '#99'

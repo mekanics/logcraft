@@ -1,5 +1,0 @@
-title: Address version fields by table so a dependency version is never bumped
-type: fix
-bump: patch
-author: Alexandre Joly
-issue_ref: null

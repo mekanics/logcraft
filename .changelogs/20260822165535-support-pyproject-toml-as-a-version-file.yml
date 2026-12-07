@@ -1,5 +1,0 @@
-title: Support pyproject.toml as a version file
-type: feat
-bump: minor
-author: Alexandre Joly
-issue_ref: null

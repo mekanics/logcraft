@@ -1,5 +1,0 @@
-title: 'Stop gen from prompting without a terminal: name every missing flag and default --bump from the type'
-type: fix
-bump: patch
-author: Alexandre Joly
-issue_ref: '#97'

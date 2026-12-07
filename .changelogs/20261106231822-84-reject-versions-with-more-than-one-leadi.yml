@@ -1,5 +1,0 @@
-title: Reject versions with more than one leading v
-type: fix
-bump: patch
-author: Alexandre Joly
-issue_ref: '#84'

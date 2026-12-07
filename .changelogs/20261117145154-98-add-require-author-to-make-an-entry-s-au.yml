@@ -1,5 +1,0 @@
-title: Add require_author to make an entry's author mandatory
-type: feat
-bump: minor
-author: Alexandre Joly
-issue_ref: '#98'
