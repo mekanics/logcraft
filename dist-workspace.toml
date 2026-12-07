@@ -27,9 +27,13 @@ github-release = "announce"
 publish-jobs = ["./release-verify"]
 # Run publish-jobs for prereleases too, so release-verify gates every Release, not only stable ones
 publish-prereleases = true
+# Publish to crates.io only after announce created the Release: a publish cannot be undone,
+# so it must not run alongside release-verify in publish-jobs
+post-announce-jobs = ["./publish-crate"]
 # release-verify only reads the plan and the run's artifacts; drop dist's default
-# { id-token = "write", packages = "write" } for publish jobs
-github-custom-job-permissions = { "release-verify" = { contents = "read" } }
+# { id-token = "write", packages = "write" } for publish jobs. publish-crate needs
+# id-token for crates.io trusted publishing.
+github-custom-job-permissions = { "release-verify" = { contents = "read" }, "publish-crate" = { contents = "read", id-token = "write" } }
 # Run 'dist plan' on pull requests, which fails when release.yml drifts from this config
 pr-run-mode = "plan"
 # Attestations need Enterprise Cloud on private repos (#50)
