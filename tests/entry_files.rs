@@ -97,5 +97,8 @@ fn bundle_renders_and_deletes_yaml_entries_like_yml() {
     assert!(changelog.contains("Written as yml"), "{changelog}");
     assert!(changelog.contains("Written as yaml"), "{changelog}");
     assert!(!sandbox.repo().join(yml).exists(), "{yml} must be deleted");
-    assert!(!sandbox.repo().join(yaml).exists(), "{yaml} must be deleted");
+    assert!(
+        !sandbox.repo().join(yaml).exists(),
+        "{yaml} must be deleted"
+    );
 }

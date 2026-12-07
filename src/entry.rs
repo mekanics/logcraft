@@ -152,15 +152,8 @@ pub enum Scanned {
     Entry(Entry),
     /// The serde message for a file that is not a valid entry.
     Unparseable(String),
-    /// A non-hidden `.yaml` file: logcraft only reads `.yml`.
-    WrongExtension,
     /// `.changelogs/config.yaml`: logcraft reads only `config.yml`, so this config is ignored.
     MisnamedConfig,
-}
-
-/// Stub: not implemented yet.
-pub fn is_entry_file_name(_name: &str) -> bool {
-    false
 }
 
 #[derive(Debug)]
@@ -169,8 +162,23 @@ pub struct ScannedEntry {
     pub scanned: Scanned,
 }
 
+/// The config file name logcraft would read if it had the `.yml` extension.
+const MISNAMED_CONFIG: &str = "config.yaml";
+
+/// A file name in `.changelogs/` that holds an entry: not hidden, not `config.yml`/`config.yaml`,
+/// extension `.yml` or `.yaml`. The one definition `scan_entries` and the entry requirement share.
+pub fn is_entry_file_name(name: &str) -> bool {
+    !name.starts_with('.')
+        && name != "config.yml"
+        && name != MISNAMED_CONFIG
+        && matches!(
+            Path::new(name).extension().and_then(|e| e.to_str()),
+            Some("yml" | "yaml")
+        )
+}
+
 /// Every candidate entry file in `dir`, sorted by path, with nothing skipped or warned about.
-/// Hidden files and `config.yml` are not candidates.
+/// Candidates are the files `is_entry_file_name` accepts, plus a misnamed `config.yaml`.
 pub fn scan_entries(dir: &Path) -> Result<Vec<ScannedEntry>, ChangelogError> {
     if !dir.exists() {
         return Ok(vec![]);
@@ -178,20 +186,20 @@ pub fn scan_entries(dir: &Path) -> Result<Vec<ScannedEntry>, ChangelogError> {
     let mut scanned = vec![];
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
-        let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if filename.starts_with('.') || filename == "config.yml" {
+        if path.is_dir() {
             continue;
         }
-        let result = match path.extension().and_then(|e| e.to_str()) {
-            Some("yml") => {
-                let content = std::fs::read_to_string(&path)?;
-                match serde_yaml::from_str::<Entry>(&content) {
-                    Ok(entry) => Scanned::Entry(entry),
-                    Err(err) => Scanned::Unparseable(err.to_string()),
-                }
+        let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let result = if filename == MISNAMED_CONFIG {
+            Scanned::MisnamedConfig
+        } else if is_entry_file_name(filename) {
+            let content = std::fs::read_to_string(&path)?;
+            match serde_yaml::from_str::<Entry>(&content) {
+                Ok(entry) => Scanned::Entry(entry),
+                Err(err) => Scanned::Unparseable(err.to_string()),
             }
-            Some("yaml") => Scanned::WrongExtension,
-            _ => continue,
+        } else {
+            continue;
         };
         scanned.push(ScannedEntry {
             path,
@@ -230,7 +238,7 @@ pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError>
             Scanned::Unparseable(message) => {
                 eprintln!("Warning: skipping {:?}: {}", scanned.path, message)
             }
-            Scanned::WrongExtension | Scanned::MisnamedConfig => {}
+            Scanned::MisnamedConfig => {}
         }
     }
     Ok(entries)
@@ -421,7 +429,12 @@ mod tests {
     /// T10: the one definition of an entry file name that scanning and `check --base` share.
     #[test]
     fn is_entry_file_name_accepts_yml_and_yaml_entries_only() {
-        for name in ["20260101-x.yml", "20260101-x.yaml", "a.b.yml", "config.yml.yaml"] {
+        for name in [
+            "20260101-x.yml",
+            "20260101-x.yaml",
+            "a.b.yml",
+            "config.yml.yaml",
+        ] {
             assert!(is_entry_file_name(name), "{name} must be an entry file");
         }
         for name in [
@@ -437,7 +450,10 @@ mod tests {
             "yml",
             "",
         ] {
-            assert!(!is_entry_file_name(name), "{name:?} must not be an entry file");
+            assert!(
+                !is_entry_file_name(name),
+                "{name:?} must not be an entry file"
+            );
         }
     }
 

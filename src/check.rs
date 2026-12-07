@@ -4,7 +4,8 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use crate::config::{cwd_relative, Config, CHANGELOGS_DIR};
 use crate::entry::{
-    configured_default_bump, is_known_type, known_types, non_blank, BumpLevel, Entry,
+    configured_default_bump, is_entry_file_name, is_known_type, known_types, non_blank, BumpLevel,
+    Entry,
 };
 use crate::git::{ChangeStatus, RangeChanges};
 
@@ -14,7 +15,6 @@ pub enum Problem {
     Unparseable {
         message: String,
     },
-    WrongExtension,
     MisnamedConfig,
     EmptyTitle,
     MissingAuthor,
@@ -33,8 +33,7 @@ impl Problem {
     pub fn code(&self) -> &'static str {
         match self {
             Problem::Unparseable { .. } => "unparseable",
-            Problem::WrongExtension => "wrong_extension",
-            Problem::MisnamedConfig => "",
+            Problem::MisnamedConfig => "misnamed_config",
             Problem::EmptyTitle => "empty_title",
             Problem::MissingAuthor => "missing_author",
             Problem::UnknownType { .. } => "unknown_type",
@@ -45,10 +44,10 @@ impl Problem {
     pub fn message(&self) -> String {
         match self {
             Problem::Unparseable { message } => format!("not a valid entry: {message}"),
-            Problem::WrongExtension => {
-                "uses the .yaml extension; logcraft only reads .yml, so rename the file".into()
+            Problem::MisnamedConfig => {
+                "logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml"
+                    .into()
             }
-            Problem::MisnamedConfig => String::new(),
             Problem::EmptyTitle => "title is empty".into(),
             Problem::MissingAuthor => {
                 "author is missing and require_author is true in .changelogs/config.yml".into()
@@ -197,16 +196,11 @@ pub fn requirement(
     }
 }
 
-/// `.changelogs/<name>.yml`, not `config.yml` and not hidden.
+/// `.changelogs/<name>` directly, where `name` is an entry file name.
 fn is_entry_file(path: &str) -> bool {
     path.strip_prefix(CHANGELOGS_DIR)
         .and_then(|rest| rest.strip_prefix('/'))
-        .is_some_and(|name| {
-            !name.contains('/')
-                && !name.starts_with('.')
-                && name != "config.yml"
-                && name.ends_with(".yml")
-        })
+        .is_some_and(|name| !name.contains('/') && is_entry_file_name(name))
 }
 
 /// The `gen` command that adds an entry without a terminal, invoked as `prefix`.
