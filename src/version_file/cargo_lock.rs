@@ -1,0 +1,701 @@
+use std::io::ErrorKind;
+use std::path::Path;
+
+use globset::Glob;
+use toml_edit::{DocumentMut, Item, Table, Value};
+
+use super::cargo_toml::{self, Released};
+use super::toml_field::{parse, read, replace};
+
+const NO_MANIFEST: &str = "Cargo.lock needs the Cargo.toml next to it, which was not found";
+
+/// Crate names whose lock entries carry the version released by `dir/Cargo.toml`.
+pub(super) fn owners(manifest_dir: &Path) -> Result<Vec<String>, String> {
+    let dir = if manifest_dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        manifest_dir
+    };
+    let source = match std::fs::read_to_string(dir.join("Cargo.toml")) {
+        Ok(source) => source,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Err(NO_MANIFEST.into()),
+        Err(err) => return Err(format!("Cargo.toml: {err}")),
+    };
+    let root = |reason: String| format!("Cargo.toml: {reason}");
+    let doc = parse(&source).map_err(root)?;
+    let (released, _) = cargo_toml::released(&doc).map_err(root)?;
+
+    let mut owners = Vec::new();
+    match released {
+        Released::Package => owners.push(package_name(&doc).map_err(root)?),
+        Released::Workspace => {
+            if inherits_version(&doc) {
+                owners.push(package_name(&doc).map_err(root)?);
+            }
+            owners.extend(inheriting_members(dir, &doc)?);
+        }
+        Released::Both => {
+            owners.push(package_name(&doc).map_err(root)?);
+            owners.extend(inheriting_members(dir, &doc)?);
+        }
+    }
+
+    let mut unique = Vec::with_capacity(owners.len());
+    for owner in owners {
+        if !unique.contains(&owner) {
+            unique.push(owner);
+        }
+    }
+    if unique.is_empty() {
+        return Err(nothing_carries(released));
+    }
+    Ok(unique)
+}
+
+/// The one version the owners' entries share in the lock.
+pub(super) fn extract(source: &str, owners: &[String]) -> Result<String, String> {
+    shared_version(&parse(source)?, owners)
+}
+
+/// Rewrite only the owners' entries and the references to them; every other byte
+/// of the lock is unchanged.
+pub(super) fn splice(source: &str, owners: &[String], next: &str) -> Result<String, String> {
+    let mut doc = parse(source)?;
+    // Validate first: a lock whose owners disagree must not be half-written.
+    let previous = shared_version(&doc, owners)?;
+    bump_references(&mut doc, owners, &previous, next);
+    for owner in owners {
+        let index = locate(&doc, owner)?;
+        let entry = doc
+            .get_mut("package")
+            .and_then(Item::as_array_of_tables_mut)
+            .and_then(|packages| packages.get_mut(index))
+            .ok_or_else(|| missing(owner))?;
+        let field = version_field(owner);
+        let item = entry
+            .get_mut("version")
+            .ok_or_else(|| format!("{field} is missing"))?;
+        replace(item, &field, next)?;
+    }
+    Ok(doc.to_string())
+}
+
+/// Point `dependencies` elements that are exactly `"{owner} {previous}"` at `next`.
+///
+/// Cargo names a dependency by version in lockfile v1 and v2, and in v3 and v4
+/// when two crates share a name. An element with a source suffix, such as
+/// `"foo 1.0.0 (registry+...)"`, is a foreign crate of the same name: a path
+/// crate never gets one, so it is left alone.
+fn bump_references(doc: &mut DocumentMut, owners: &[String], previous: &str, next: &str) {
+    let stale: Vec<String> = owners
+        .iter()
+        .map(|owner| format!("{owner} {previous}"))
+        .collect();
+    let Some(packages) = doc
+        .get_mut("package")
+        .and_then(Item::as_array_of_tables_mut)
+    else {
+        return;
+    };
+    for entry in packages.iter_mut() {
+        let Some(dependencies) = entry.get_mut("dependencies").and_then(Item::as_array_mut) else {
+            continue;
+        };
+        for value in dependencies.iter_mut() {
+            let Some(owner) = value.as_str().and_then(|reference| {
+                stale
+                    .iter()
+                    .position(|candidate| candidate == reference)
+                    .map(|index| &owners[index])
+            }) else {
+                continue;
+            };
+            let decor = value.decor().clone();
+            *value = Value::from(format!("{owner} {next}"));
+            *value.decor_mut() = decor;
+        }
+    }
+}
+
+fn nothing_carries(released: Released) -> String {
+    let field = match released {
+        Released::Package => "package.version",
+        Released::Workspace | Released::Both => "workspace.package.version",
+    };
+    format!("nothing in Cargo.lock carries {field}")
+}
+
+fn missing(owner: &str) -> String {
+    format!("no [[package]] entry for {owner} without a source; run cargo generate-lockfile")
+}
+
+fn version_field(owner: &str) -> String {
+    format!("the version of {owner} in Cargo.lock")
+}
+
+fn shared_version(doc: &DocumentMut, owners: &[String]) -> Result<String, String> {
+    let mut shared: Option<(&str, String)> = None;
+    for owner in owners {
+        let entry = entry(doc, locate(doc, owner)?).ok_or_else(|| missing(owner))?;
+        let field = version_field(owner);
+        let version = read(
+            entry
+                .get("version")
+                .ok_or_else(|| format!("{field} is missing"))?,
+            &field,
+        )?;
+        match &shared {
+            None => shared = Some((owner, version)),
+            Some((first, expected)) if *expected != version => {
+                return Err(format!(
+                    "{first} is {expected} but {owner} is {version} in Cargo.lock"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    shared
+        .map(|(_, version)| version)
+        .ok_or_else(|| nothing_carries(Released::Workspace))
+}
+
+fn entry(doc: &DocumentMut, index: usize) -> Option<&Table> {
+    doc.get("package")?.as_array_of_tables()?.get(index)
+}
+
+/// Index of the owner's one `[[package]]` entry without a `source`. Registry and
+/// git dependencies always have one, so this is the workspace's own crate.
+fn locate(doc: &DocumentMut, owner: &str) -> Result<usize, String> {
+    let Some(packages) = doc.get("package").and_then(Item::as_array_of_tables) else {
+        return Err(missing(owner));
+    };
+    let mut matches = packages.iter().enumerate().filter(|(_, entry)| {
+        entry.get("name").and_then(Item::as_str) == Some(owner) && !entry.contains_key("source")
+    });
+    let (index, _) = matches.next().ok_or_else(|| missing(owner))?;
+    if matches.next().is_some() {
+        return Err(format!(
+            "more than one [[package]] entry for {owner} without a source"
+        ));
+    }
+    Ok(index)
+}
+
+fn package_name(doc: &DocumentMut) -> Result<String, String> {
+    doc.get("package")
+        .and_then(Item::as_table_like)
+        .and_then(|package| package.get("name"))
+        .and_then(Item::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| "package.name is missing".into())
+}
+
+/// `[package] version.workspace = true`.
+fn inherits_version(doc: &DocumentMut) -> bool {
+    doc.get("package")
+        .and_then(Item::as_table_like)
+        .and_then(|package| package.get("version"))
+        .is_some_and(cargo_toml::inherits_workspace)
+}
+
+/// Names of the workspace members whose manifest inherits the workspace version.
+fn inheriting_members(dir: &Path, root: &DocumentMut) -> Result<Vec<String>, String> {
+    let workspace = root.get("workspace").and_then(Item::as_table_like);
+    let members = paths(
+        workspace.and_then(|w| w.get("members")),
+        "workspace.members",
+    )?;
+    let exclude: Vec<String> = paths(
+        workspace.and_then(|w| w.get("exclude")),
+        "workspace.exclude",
+    )?
+    .iter()
+    .map(|path| normalize(path))
+    .collect();
+
+    let mut names = Vec::new();
+    for pattern in &members {
+        for member in expand(dir, pattern)? {
+            if exclude.iter().any(|ex| {
+                !ex.is_empty() && (member == *ex || member.starts_with(&format!("{ex}/")))
+            }) {
+                continue;
+            }
+            let shown = if member.is_empty() {
+                "."
+            } else {
+                member.as_str()
+            };
+            let manifest = match std::fs::read_to_string(dir.join(&member).join("Cargo.toml")) {
+                Ok(source) => source,
+                Err(err) if err.kind() == ErrorKind::NotFound => {
+                    return Err(format!("workspace member {shown} has no Cargo.toml"));
+                }
+                Err(err) => return Err(format!("workspace member {shown}: {err}")),
+            };
+            let doc =
+                parse(&manifest).map_err(|reason| format!("workspace member {shown}: {reason}"))?;
+            if inherits_version(&doc) {
+                names.push(
+                    package_name(&doc)
+                        .map_err(|reason| format!("workspace member {shown}: {reason}"))?,
+                );
+            }
+        }
+    }
+    Ok(names)
+}
+
+fn paths(item: Option<&Item>, field: &str) -> Result<Vec<String>, String> {
+    let Some(item) = item else {
+        return Ok(Vec::new());
+    };
+    let invalid = || format!("Cargo.toml: {field} is not a list of paths");
+    item.as_array()
+        .ok_or_else(invalid)?
+        .iter()
+        .map(|value| value.as_str().map(str::to_owned).ok_or_else(invalid))
+        .collect()
+}
+
+/// `a/./b/` as `a/b`: the form members and excludes are compared in.
+fn normalize(path: &str) -> String {
+    path.split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn is_glob(segment: &str) -> bool {
+    segment.contains(['*', '?', '[', '{'])
+}
+
+/// Member directories, relative to `dir`, that `pattern` names. One segment at a
+/// time: a literal segment is taken as is, a glob matches subdirectory names,
+/// and `**` matches any depth, including none.
+fn expand(dir: &Path, pattern: &str) -> Result<Vec<String>, String> {
+    let cannot = |reason: String| {
+        format!("workspace.members pattern {pattern} cannot be expanded: {reason}")
+    };
+    let mut found = vec![String::new()];
+    for segment in normalize(pattern).split('/').filter(|s| !s.is_empty()) {
+        if !is_glob(segment) {
+            found = found.iter().map(|base| join(base, segment)).collect();
+            continue;
+        }
+        let mut next = Vec::new();
+        if segment == "**" {
+            for base in &found {
+                descend(dir, base, &mut next).map_err(cannot)?;
+            }
+        } else {
+            let matcher = Glob::new(segment)
+                .map_err(|err| cannot(err.to_string()))?
+                .compile_matcher();
+            for base in &found {
+                for name in subdirectories(dir, base).map_err(cannot)? {
+                    if matcher.is_match(&name) {
+                        next.push(join(base, &name));
+                    }
+                }
+            }
+        }
+        found = next;
+    }
+    Ok(found)
+}
+
+fn join(base: &str, name: &str) -> String {
+    if base.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{base}/{name}")
+    }
+}
+
+/// `base` and every directory below it, parents first.
+fn descend(dir: &Path, base: &str, out: &mut Vec<String>) -> Result<(), String> {
+    if !dir.join(base).is_dir() {
+        return Ok(());
+    }
+    out.push(base.to_owned());
+    for name in subdirectories(dir, base)? {
+        descend(dir, &join(base, &name), out)?;
+    }
+    Ok(())
+}
+
+/// Sorted names of the directories directly inside `dir/base`; none if it does not exist.
+fn subdirectories(dir: &Path, base: &str) -> Result<Vec<String>, String> {
+    let path = dir.join(base);
+    let entries = match std::fs::read_dir(&path) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(format!("{}: {err}", path.display())),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|err| format!("{}: {err}", path.display()))?;
+        if entry.path().is_dir() {
+            if let Some(name) = entry.file_name().to_str() {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| (*name).to_string()).collect()
+    }
+
+    /// A directory holding `files`, each a path relative to it and its contents.
+    fn tree(files: &[(&str, &str)]) -> TempDir {
+        let dir = TempDir::new().unwrap();
+        for (relative, contents) in files {
+            let path = dir.path().join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        }
+        dir
+    }
+
+    fn member(name: &str) -> String {
+        format!("[package]\nname = \"{name}\"\nversion.workspace = true\n")
+    }
+
+    fn literal(name: &str, version: &str) -> String {
+        format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\n")
+    }
+
+    fn lock(version_line: &str, packages: &[(&str, &str, Option<&str>)]) -> String {
+        let mut out = String::from(
+            "# This file is automatically @generated by Cargo.\n# It is not intended for manual editing.\n",
+        );
+        out.push_str(version_line);
+        for (name, version, source) in packages {
+            out.push_str(&format!(
+                "\n[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n"
+            ));
+            if let Some(source) = source {
+                out.push_str(&format!(
+                    "source = \"{source}\"\nchecksum = \"0123456789abcdef\"\n"
+                ));
+            }
+        }
+        out
+    }
+
+    /// L1: this repo's real lock comes back byte for byte, except logcraft's version.
+    #[test]
+    fn splice_changes_only_the_owners_version_line_in_a_real_lock() {
+        let source =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock"))
+                .unwrap();
+        let owners = names(&["logcraft"]);
+        let current = extract(&source, &owners).unwrap();
+        assert_eq!(current, env!("CARGO_PKG_VERSION"));
+
+        let after = splice(&source, &owners, "9.9.9").unwrap();
+
+        let before: Vec<&str> = source.split('\n').collect();
+        let lines: Vec<&str> = after.split('\n').collect();
+        assert_eq!(lines.len(), before.len(), "line count changed");
+        let owner_line = before
+            .iter()
+            .position(|line| *line == "name = \"logcraft\"")
+            .unwrap()
+            + 1;
+        for (index, (old, new)) in before.iter().zip(&lines).enumerate() {
+            if index == owner_line {
+                assert_eq!(*old, format!("version = \"{current}\""));
+                assert_eq!(*new, "version = \"9.9.9\"");
+            } else {
+                assert_eq!(old, new, "line {} changed", index + 1);
+            }
+        }
+    }
+
+    /// L2: a registry crate with the owner's name and version is never the owner.
+    #[test]
+    fn splice_leaves_a_registry_entry_with_the_same_name_and_version_alone() {
+        let source = lock(
+            "version = 4\n",
+            &[("foo", "1.0.0", Some(REGISTRY)), ("foo", "1.0.0", None)],
+        );
+        let owners = names(&["foo"]);
+        assert_eq!(extract(&source, &owners).unwrap(), "1.0.0");
+
+        let after = splice(&source, &owners, "1.1.0").unwrap();
+
+        let expected = lock(
+            "version = 4\n",
+            &[("foo", "1.0.0", Some(REGISTRY)), ("foo", "1.1.0", None)],
+        );
+        assert_eq!(after, expected);
+    }
+
+    /// L3: the owners' shared version is the lock's version.
+    #[test]
+    fn extract_returns_the_version_every_owner_shares() {
+        let source = lock(
+            "version = 4\n",
+            &[
+                ("a", "0.3.0", None),
+                ("serde", "1.0.0", Some(REGISTRY)),
+                ("b", "0.3.0", None),
+            ],
+        );
+        assert_eq!(extract(&source, &names(&["a", "b"])).unwrap(), "0.3.0");
+    }
+
+    /// L3: an owner with only a registry entry is missing, not matched by name.
+    #[test]
+    fn extract_names_an_owner_without_a_sourceless_entry() {
+        let source = lock(
+            "version = 4\n",
+            &[("foo", "1.0.0", Some(REGISTRY)), ("bar", "1.0.0", None)],
+        );
+        assert_eq!(extract(&source, &names(&["bar"])).unwrap(), "1.0.0");
+        assert_eq!(
+            extract(&source, &names(&["foo"])).unwrap_err(),
+            "no [[package]] entry for foo without a source; run cargo generate-lockfile"
+        );
+    }
+
+    /// L3: two sourceless entries for one owner are ambiguous.
+    #[test]
+    fn extract_rejects_two_sourceless_entries_for_one_owner() {
+        let unique = lock("version = 4\n", &[("foo", "1.0.0", None)]);
+        assert_eq!(extract(&unique, &names(&["foo"])).unwrap(), "1.0.0");
+        let source = lock(
+            "version = 4\n",
+            &[("foo", "1.0.0", None), ("foo", "2.0.0", None)],
+        );
+        assert_eq!(
+            extract(&source, &names(&["foo"])).unwrap_err(),
+            "more than one [[package]] entry for foo without a source"
+        );
+    }
+
+    /// L3: owners that disagree have no one version to release from, and none is written.
+    #[test]
+    fn extract_and_splice_reject_owners_that_disagree() {
+        let agree = lock(
+            "version = 4\n",
+            &[("a", "1.0.0", None), ("b", "1.0.0", None)],
+        );
+        assert_eq!(extract(&agree, &names(&["a", "b"])).unwrap(), "1.0.0");
+        let source = lock(
+            "version = 4\n",
+            &[("a", "1.0.0", None), ("b", "1.2.0", None)],
+        );
+        let expected = "a is 1.0.0 but b is 1.2.0 in Cargo.lock";
+        assert_eq!(extract(&source, &names(&["a", "b"])).unwrap_err(), expected);
+        assert_eq!(
+            splice(&source, &names(&["a", "b"]), "1.3.0").unwrap_err(),
+            expected
+        );
+    }
+
+    /// L4: lockfile v1 has no top-level version, keeps checksums in `[metadata]`,
+    /// and names every dependency as `"name version"`.
+    #[test]
+    fn splice_handles_a_v1_lock_and_leaves_metadata_alone() {
+        let metadata =
+            format!("[metadata]\n\"checksum bar 1.0.0 ({REGISTRY})\" = \"0123456789abcdef\"\n");
+        let v1 = |foo: &str| {
+            format!(
+                "[[package]]\nname = \"app\"\nversion = \"0.5.0\"\ndependencies = [\n \"bar 1.0.0 ({REGISTRY})\",\n \"foo {foo}\",\n]\n\n\
+                 [[package]]\nname = \"bar\"\nversion = \"1.0.0\"\nsource = \"{REGISTRY}\"\n\n\
+                 [[package]]\nname = \"foo\"\nversion = \"{foo}\"\ndependencies = [\n \"bar 1.0.0 ({REGISTRY})\",\n]\n\n\
+                 {metadata}"
+            )
+        };
+        let source = v1("1.0.0");
+        let owners = names(&["foo"]);
+        assert_eq!(extract(&source, &owners).unwrap(), "1.0.0");
+
+        let after = splice(&source, &owners, "1.1.0").unwrap();
+
+        assert_eq!(after, v1("1.1.0"));
+        assert!(after.ends_with(&metadata), "got: {after}");
+        assert_eq!(extract(&after, &owners).unwrap(), "1.1.0");
+    }
+
+    /// A bare `"name version"` reference is the owner; one with a source suffix is a
+    /// foreign crate of the same name and must keep pointing at it.
+    #[test]
+    fn splice_bumps_bare_references_to_the_owner_but_not_ones_with_a_source() {
+        let v4 = |foo: &str| {
+            format!(
+                "version = 4\n\n\
+                 [[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"foo {foo}\",\n \"foo 1.0.0 ({REGISTRY})\",\n]\n\n\
+                 [[package]]\nname = \"foo\"\nversion = \"{foo}\"\n\n\
+                 [[package]]\nname = \"foo\"\nversion = \"1.0.0\"\nsource = \"{REGISTRY}\"\nchecksum = \"0123456789abcdef\"\n"
+            )
+        };
+        let source = v4("1.0.0");
+        let owners = names(&["foo"]);
+
+        let after = splice(&source, &owners, "1.1.0").unwrap();
+
+        assert_eq!(after, v4("1.1.0"));
+    }
+
+    /// L4: lockfile v3 and v4 differ only in the top-level version.
+    #[test]
+    fn splice_handles_v3_and_v4_locks() {
+        for version_line in ["version = 3\n", "version = 4\n"] {
+            let source = lock(
+                version_line,
+                &[("bar", "1.0.0", Some(REGISTRY)), ("foo", "0.1.0", None)],
+            );
+            let owners = names(&["foo"]);
+            assert_eq!(
+                extract(&source, &owners).unwrap(),
+                "0.1.0",
+                "{version_line}"
+            );
+
+            let after = splice(&source, &owners, "0.2.0").unwrap();
+
+            let expected = lock(
+                version_line,
+                &[("bar", "1.0.0", Some(REGISTRY)), ("foo", "0.2.0", None)],
+            );
+            assert_eq!(after, expected, "{version_line}");
+        }
+    }
+
+    /// L5: a single crate owns its own entry.
+    #[test]
+    fn owners_of_a_single_crate_is_its_name() {
+        let dir = tree(&[("Cargo.toml", &literal("foo", "1.0.0"))]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["foo"]));
+    }
+
+    /// L6: only members that inherit the workspace version own it, globs expanded,
+    /// literal paths taken as is, and excluded paths dropped.
+    #[test]
+    fn owners_of_a_virtual_workspace_are_the_inheriting_members() {
+        let root = "[workspace]\nmembers = [\"crates/*\", \"tools/pinned\"]\nexclude = [\"crates/skipped\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n";
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/a/Cargo.toml", &member("a")),
+            ("crates/b/Cargo.toml", &member("b")),
+            ("crates/skipped/Cargo.toml", &member("skipped")),
+            ("crates/README.md", "not a member\n"),
+            ("tools/pinned/Cargo.toml", &literal("pinned", "9.0.0")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["a", "b"]));
+    }
+
+    /// L7: a root crate that inherits the workspace version owns it too.
+    #[test]
+    fn owners_include_a_root_crate_that_inherits_the_workspace_version() {
+        let root = "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n\n[package]\nname = \"root\"\nversion.workspace = true\n";
+        let dir = tree(&[("Cargo.toml", root), ("crates/a/Cargo.toml", &member("a"))]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "a"]));
+    }
+
+    /// When the root releases both fields, the root crate and the inheritors own them.
+    #[test]
+    fn owners_of_a_root_releasing_both_fields_are_the_root_and_the_inheritors() {
+        let root = "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n\n[package]\nname = \"root\"\nversion = \"0.4.0\"\n";
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/a/Cargo.toml", &member("a")),
+            ("crates/pinned/Cargo.toml", &literal("pinned", "9.0.0")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "a"]));
+    }
+
+    /// A root that releases only `package.version` owns only its own entry.
+    #[test]
+    fn owners_of_a_root_releasing_package_version_ignore_members() {
+        let root = "[workspace]\nmembers = [\"crates/*\"]\n\n[package]\nname = \"root\"\nversion = \"0.4.0\"\n";
+        let dir = tree(&[("Cargo.toml", root), ("crates/a/Cargo.toml", &member("a"))]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root"]));
+    }
+
+    /// `**` matches any depth, including none.
+    #[test]
+    fn owners_expand_a_recursive_glob() {
+        let root =
+            "[workspace]\nmembers = [\"crates/**\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n";
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/a/Cargo.toml", &member("a")),
+            ("crates/nested/b/Cargo.toml", &member("b")),
+            ("crates/nested/Cargo.toml", &literal("nested", "9.0.0")),
+            ("crates/Cargo.toml", &literal("group", "9.0.0")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["a", "b"]));
+    }
+
+    #[test]
+    fn owners_require_the_manifest_next_to_the_lock() {
+        let dir = tree(&[("Cargo.lock", "version = 4\n")]);
+        assert_eq!(
+            owners(dir.path()).unwrap_err(),
+            "Cargo.lock needs the Cargo.toml next to it, which was not found"
+        );
+    }
+
+    #[test]
+    fn owners_name_a_member_without_a_manifest() {
+        let root = "[workspace]\nmembers = [\"crates/*\", \"tools/gone\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n";
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/a/Cargo.toml", &member("a")),
+            ("crates/empty/.keep", ""),
+        ]);
+        assert_eq!(
+            owners(dir.path()).unwrap_err(),
+            "workspace member crates/empty has no Cargo.toml"
+        );
+    }
+
+    #[test]
+    fn owners_reject_a_workspace_version_nothing_inherits() {
+        let root =
+            "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n";
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/pinned/Cargo.toml", &literal("pinned", "9.0.0")),
+        ]);
+        assert_eq!(
+            owners(dir.path()).unwrap_err(),
+            "nothing in Cargo.lock carries workspace.package.version"
+        );
+    }
+
+    #[test]
+    fn owners_pass_the_manifests_own_errors_through() {
+        let dir = tree(&[("Cargo.toml", "[package]\nname = \"foo\"\n")]);
+        assert_eq!(
+            owners(dir.path()).unwrap_err(),
+            "Cargo.toml: no package.version or workspace.package.version"
+        );
+        let dir = tree(&[("Cargo.toml", &literal("foo", "1.0.0"))]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["foo"]));
+    }
+
+    #[test]
+    fn owners_name_a_members_pattern_that_cannot_be_expanded() {
+        let root =
+            "[workspace]\nmembers = [\"crates/[a\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n";
+        let dir = tree(&[("Cargo.toml", root), ("crates/a/Cargo.toml", &member("a"))]);
+        let err = owners(dir.path()).unwrap_err();
+        assert!(err.contains("crates/[a"), "got: {err}");
+    }
+}

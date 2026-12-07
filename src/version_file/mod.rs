@@ -1,3 +1,4 @@
+mod cargo_lock;
 mod cargo_toml;
 mod msbuild;
 mod package_json;
@@ -17,12 +18,15 @@ struct Snapshot {
     source: String,
     version: String,
     format: Format,
+    /// Crates whose lock entries carry the version; empty unless `CargoLock`.
+    owners: Vec<String>,
 }
 
 /// The manifests logcraft knows how to read and write, keyed by filename or extension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Format {
     CargoToml,
+    CargoLock,
     PackageJson,
     PyProject,
     MsBuild,
@@ -64,14 +68,22 @@ impl VersionFiles {
                 }
                 Err(err) => return Err(err.into()),
             };
+            let owners = match format {
+                Format::CargoLock => {
+                    cargo_lock::owners(path.parent().unwrap_or_else(|| Path::new("")))
+                        .map_err(|reason| invalid(rel, &reason))?
+                }
+                _ => Vec::new(),
+            };
             let version = format
-                .extract(&source)
+                .extract(&source, &owners)
                 .map_err(|reason| invalid(rel, &reason))?;
             files.push(Snapshot {
                 path: path.to_path_buf(),
                 source,
                 version,
                 format,
+                owners,
             });
             listed.push(path.to_path_buf());
         }
@@ -115,7 +127,7 @@ impl VersionFiles {
         for file in &self.files {
             let contents = file
                 .format
-                .splice(&file.source, next)
+                .splice(&file.source, &file.owners, next)
                 .map_err(|reason| invalid(file.path.to_string_lossy().as_ref(), &reason))?;
             images.push((&file.path, contents));
         }
@@ -136,6 +148,7 @@ impl Format {
         let name = path.file_name()?.to_str()?;
         match name {
             "Cargo.toml" => Some(Self::CargoToml),
+            "Cargo.lock" => Some(Self::CargoLock),
             "package.json" => Some(Self::PackageJson),
             "pyproject.toml" => Some(Self::PyProject),
             "Directory.Build.props" => Some(Self::MsBuild),
@@ -146,18 +159,21 @@ impl Format {
         }
     }
 
-    fn extract(self, source: &str) -> Result<String, String> {
+    /// `owners` is read only by `CargoLock`.
+    fn extract(self, source: &str, owners: &[String]) -> Result<String, String> {
         match self {
             Self::CargoToml => cargo_toml::extract(source),
+            Self::CargoLock => cargo_lock::extract(source, owners),
             Self::PackageJson => package_json::extract(source),
             Self::PyProject => pyproject::extract(source),
             Self::MsBuild => msbuild::extract(source),
         }
     }
 
-    fn splice(self, source: &str, next: &str) -> Result<String, String> {
+    fn splice(self, source: &str, owners: &[String], next: &str) -> Result<String, String> {
         match self {
             Self::CargoToml => cargo_toml::splice(source, next),
+            Self::CargoLock => cargo_lock::splice(source, owners, next),
             Self::PackageJson => package_json::splice(source, next),
             Self::PyProject => pyproject::splice(source, next),
             Self::MsBuild => msbuild::splice(source, next),
@@ -177,12 +193,21 @@ mod tests {
 
     const CARGO: &str = "[package]\nname = \"foo\"\nversion = \"1.0.0\"\n";
 
+    /// Restores the previous CWD on drop, so a failing test does not strand the next one
+    /// in a deleted directory.
+    struct RestoreDir(std::path::PathBuf);
+
+    impl Drop for RestoreDir {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.0);
+        }
+    }
+
     fn with_dir<F: FnOnce(&std::path::Path)>(f: F) {
         let dir = TempDir::new().unwrap();
-        let prev = std::env::current_dir().unwrap();
+        let _restore = RestoreDir(std::env::current_dir().unwrap());
         std::env::set_current_dir(dir.path()).unwrap();
         f(dir.path());
-        std::env::set_current_dir(prev).unwrap();
     }
 
     #[test]
@@ -368,6 +393,72 @@ mod tests {
                 assert!(after.contains("1.1.0"), "{path} was not stamped: {after}");
             }
         });
+    }
+
+    const LOCK: &str = "version = 4\n\n[[package]]\nname = \"foo\"\nversion = \"1.0.0\"\n";
+
+    #[test]
+    #[serial]
+    fn open_cargo_lock_reads_the_owners_version_and_write_bumps_it() {
+        with_dir(|_| {
+            std::fs::write("Cargo.toml", CARGO).unwrap();
+            std::fs::write("Cargo.lock", LOCK).unwrap();
+            let files = VersionFiles::open(&["Cargo.toml".into(), "Cargo.lock".into()]).unwrap();
+            assert_eq!(files.current(), Some("1.0.0"));
+            files.write("1.1.0").unwrap();
+            assert_eq!(
+                std::fs::read_to_string("Cargo.lock").unwrap(),
+                LOCK.replace("1.0.0", "1.1.0")
+            );
+            assert!(std::fs::read_to_string("Cargo.toml")
+                .unwrap()
+                .contains("version = \"1.1.0\""));
+        });
+    }
+
+    #[test]
+    #[serial]
+    fn open_cargo_lock_in_a_subdirectory_reads_the_manifest_beside_it() {
+        with_dir(|_| {
+            std::fs::create_dir("app").unwrap();
+            std::fs::write(
+                "Cargo.toml",
+                "[package]\nname = \"other\"\nversion = \"5.0.0\"\n",
+            )
+            .unwrap();
+            std::fs::write("app/Cargo.toml", CARGO).unwrap();
+            std::fs::write("app/Cargo.lock", LOCK).unwrap();
+            let files = VersionFiles::open(&["app/Cargo.lock".into()]).unwrap();
+            assert_eq!(files.current(), Some("1.0.0"));
+        });
+    }
+
+    #[test]
+    #[serial]
+    fn open_cargo_lock_without_its_manifest_names_the_lock() {
+        with_dir(|_| {
+            std::fs::write("Cargo.lock", LOCK).unwrap();
+            let err = VersionFiles::open(&["Cargo.lock".into()]).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                ChangelogError::InvalidVersionFile(
+                    "Cargo.lock: Cargo.lock needs the Cargo.toml next to it, which was not found"
+                        .into()
+                )
+                .to_string()
+            );
+        });
+    }
+
+    #[test]
+    fn only_the_exact_filename_cargo_lock_is_a_lock() {
+        assert_eq!(
+            Format::from_path(Path::new("sub/Cargo.lock")),
+            Some(Format::CargoLock)
+        );
+        for path in ["cargo.lock", "Cargo.lock.bak", "other.lock"] {
+            assert_eq!(Format::from_path(Path::new(path)), None, "{path}");
+        }
     }
 
     fn write_csproj(path: &str, version: &str) {
