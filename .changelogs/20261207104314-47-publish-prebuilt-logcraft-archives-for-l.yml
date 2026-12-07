@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.1.0/schemas/entry.schema.json
+title: Publish prebuilt logcraft archives for Linux, macOS and Windows with each GitHub Release
+type: feat
+bump: minor
+author: Alexandre Joly
+issue_ref: '#47'
