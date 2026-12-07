@@ -18,6 +18,8 @@ struct Snapshot {
     source: String,
     version: String,
     format: Format,
+    /// Crates whose lock entries carry the version; empty unless `CargoLock`.
+    owners: Vec<String>,
 }
 
 /// The manifests logcraft knows how to read and write, keyed by filename or extension.
@@ -66,14 +68,22 @@ impl VersionFiles {
                 }
                 Err(err) => return Err(err.into()),
             };
+            let owners = match format {
+                Format::CargoLock => {
+                    cargo_lock::owners(path.parent().unwrap_or_else(|| Path::new("")))
+                        .map_err(|reason| invalid(rel, &reason))?
+                }
+                _ => Vec::new(),
+            };
             let version = format
-                .extract(&source)
+                .extract(&source, &owners)
                 .map_err(|reason| invalid(rel, &reason))?;
             files.push(Snapshot {
                 path: path.to_path_buf(),
                 source,
                 version,
                 format,
+                owners,
             });
             listed.push(path.to_path_buf());
         }
@@ -117,7 +127,7 @@ impl VersionFiles {
         for file in &self.files {
             let contents = file
                 .format
-                .splice(&file.source, next)
+                .splice(&file.source, &file.owners, next)
                 .map_err(|reason| invalid(file.path.to_string_lossy().as_ref(), &reason))?;
             images.push((&file.path, contents));
         }
@@ -138,6 +148,7 @@ impl Format {
         let name = path.file_name()?.to_str()?;
         match name {
             "Cargo.toml" => Some(Self::CargoToml),
+            "Cargo.lock" => Some(Self::CargoLock),
             "package.json" => Some(Self::PackageJson),
             "pyproject.toml" => Some(Self::PyProject),
             "Directory.Build.props" => Some(Self::MsBuild),
@@ -148,20 +159,21 @@ impl Format {
         }
     }
 
-    fn extract(self, source: &str) -> Result<String, String> {
+    /// `owners` is read only by `CargoLock`.
+    fn extract(self, source: &str, owners: &[String]) -> Result<String, String> {
         match self {
             Self::CargoToml => cargo_toml::extract(source),
-            Self::CargoLock => Err("not implemented".into()),
+            Self::CargoLock => cargo_lock::extract(source, owners),
             Self::PackageJson => package_json::extract(source),
             Self::PyProject => pyproject::extract(source),
             Self::MsBuild => msbuild::extract(source),
         }
     }
 
-    fn splice(self, source: &str, next: &str) -> Result<String, String> {
+    fn splice(self, source: &str, owners: &[String], next: &str) -> Result<String, String> {
         match self {
             Self::CargoToml => cargo_toml::splice(source, next),
-            Self::CargoLock => Err("not implemented".into()),
+            Self::CargoLock => cargo_lock::splice(source, owners, next),
             Self::PackageJson => package_json::splice(source, next),
             Self::PyProject => pyproject::splice(source, next),
             Self::MsBuild => msbuild::splice(source, next),
@@ -409,8 +421,11 @@ mod tests {
     fn open_cargo_lock_in_a_subdirectory_reads_the_manifest_beside_it() {
         with_dir(|_| {
             std::fs::create_dir("app").unwrap();
-            std::fs::write("Cargo.toml", "[package]\nname = \"other\"\nversion = \"5.0.0\"\n")
-                .unwrap();
+            std::fs::write(
+                "Cargo.toml",
+                "[package]\nname = \"other\"\nversion = \"5.0.0\"\n",
+            )
+            .unwrap();
             std::fs::write("app/Cargo.toml", CARGO).unwrap();
             std::fs::write("app/Cargo.lock", LOCK).unwrap();
             let files = VersionFiles::open(&["app/Cargo.lock".into()]).unwrap();

@@ -88,13 +88,7 @@ impl Sandbox {
 
     /// The lock still matches every manifest: what `cargo build --locked` needs.
     fn assert_locked(&self) {
-        let output = self.cargo(&[
-            "metadata",
-            "--locked",
-            "--offline",
-            "--format-version",
-            "1",
-        ]);
+        let output = self.cargo(&["metadata", "--locked", "--offline", "--format-version", "1"]);
         assert!(
             output.status.success(),
             "the lock is stale: {}",

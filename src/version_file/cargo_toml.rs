@@ -88,7 +88,7 @@ pub(super) fn released(doc: &DocumentMut) -> Result<(Released, String), String> 
 }
 
 /// `version.workspace = true`, in dotted-key or inline-table form.
-fn inherits_workspace(item: &Item) -> bool {
+pub(super) fn inherits_workspace(item: &Item) -> bool {
     item.as_table_like()
         .and_then(|table| table.get("workspace"))
         .and_then(Item::as_bool)
