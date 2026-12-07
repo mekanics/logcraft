@@ -190,10 +190,14 @@ pub fn scan_entries(dir: &Path) -> Result<Vec<ScannedEntry>, ChangelogError> {
         if path.is_dir() {
             continue;
         }
-        let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        // Lossy, not `to_str`: a name that is not UTF-8 must still be judged by its extension.
+        let filename = path
+            .file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
         let result = if filename == MISNAMED_CONFIG {
             Scanned::MisnamedConfig
-        } else if is_entry_file_name(filename) {
+        } else if is_entry_file_name(&filename) {
             let content = std::fs::read_to_string(&path)?;
             match serde_yaml::from_str::<Entry>(&content) {
                 Ok(entry) => Scanned::Entry(entry),
@@ -420,6 +424,26 @@ mod tests {
     fn load_entries_of_a_missing_dir_is_empty() {
         let dir = tempfile::TempDir::new().unwrap();
         assert!(load_entries(&dir.path().join("nope")).unwrap().is_empty());
+    }
+
+    /// A file name that is not UTF-8 still loads: dropping it would release without the entry.
+    #[cfg(unix)]
+    #[test]
+    fn load_entries_reads_an_entry_whose_file_name_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = write_files(&[("a.yml", VALID)]);
+        let name = std::ffi::OsStr::from_bytes(b"\xff-b.yml");
+        std::fs::write(
+            dir.path().join(name),
+            "title: Break it\ntype: breaking\nbump: major\n",
+        )
+        .unwrap();
+        let titles: Vec<_> = load_entries(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|(_, entry)| entry.title)
+            .collect();
+        assert_eq!(titles, vec!["Fix it", "Break it"]);
     }
 
     /// T2: `.yaml` files parse like `.yml`; only a misnamed `config.yaml` is flagged.
