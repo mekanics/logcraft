@@ -467,30 +467,49 @@ mod tests {
         );
     }
 
-    /// L4: lockfile v1 has no top-level version and keeps checksums in `[metadata]`.
+    /// L4: lockfile v1 has no top-level version, keeps checksums in `[metadata]`,
+    /// and names every dependency as `"name version"`.
     #[test]
     fn splice_handles_a_v1_lock_and_leaves_metadata_alone() {
         let metadata =
             format!("[metadata]\n\"checksum bar 1.0.0 ({REGISTRY})\" = \"0123456789abcdef\"\n");
-        let source = format!(
-            "[[package]]\nname = \"bar\"\nversion = \"1.0.0\"\nsource = \"{REGISTRY}\"\n\n\
-             [[package]]\nname = \"foo\"\nversion = \"0.1.0\"\ndependencies = [\n \"bar 1.0.0 ({REGISTRY})\",\n]\n\n\
-             {metadata}"
-        );
-        let owners = names(&["foo"]);
-        assert_eq!(extract(&source, &owners).unwrap(), "0.1.0");
-
-        let after = splice(&source, &owners, "0.2.0").unwrap();
-
-        assert_eq!(
-            after,
-            source.replace(
-                "name = \"foo\"\nversion = \"0.1.0\"",
-                "name = \"foo\"\nversion = \"0.2.0\""
+        let v1 = |foo: &str| {
+            format!(
+                "[[package]]\nname = \"app\"\nversion = \"0.5.0\"\ndependencies = [\n \"bar 1.0.0 ({REGISTRY})\",\n \"foo {foo}\",\n]\n\n\
+                 [[package]]\nname = \"bar\"\nversion = \"1.0.0\"\nsource = \"{REGISTRY}\"\n\n\
+                 [[package]]\nname = \"foo\"\nversion = \"{foo}\"\ndependencies = [\n \"bar 1.0.0 ({REGISTRY})\",\n]\n\n\
+                 {metadata}"
             )
-        );
+        };
+        let source = v1("1.0.0");
+        let owners = names(&["foo"]);
+        assert_eq!(extract(&source, &owners).unwrap(), "1.0.0");
+
+        let after = splice(&source, &owners, "1.1.0").unwrap();
+
+        assert_eq!(after, v1("1.1.0"));
         assert!(after.ends_with(&metadata), "got: {after}");
-        assert_eq!(extract(&after, &owners).unwrap(), "0.2.0");
+        assert_eq!(extract(&after, &owners).unwrap(), "1.1.0");
+    }
+
+    /// A bare `"name version"` reference is the owner; one with a source suffix is a
+    /// foreign crate of the same name and must keep pointing at it.
+    #[test]
+    fn splice_bumps_bare_references_to_the_owner_but_not_ones_with_a_source() {
+        let v4 = |foo: &str| {
+            format!(
+                "version = 4\n\n\
+                 [[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"foo {foo}\",\n \"foo 1.0.0 ({REGISTRY})\",\n]\n\n\
+                 [[package]]\nname = \"foo\"\nversion = \"{foo}\"\n\n\
+                 [[package]]\nname = \"foo\"\nversion = \"1.0.0\"\nsource = \"{REGISTRY}\"\nchecksum = \"0123456789abcdef\"\n"
+            )
+        };
+        let source = v4("1.0.0");
+        let owners = names(&["foo"]);
+
+        let after = splice(&source, &owners, "1.1.0").unwrap();
+
+        assert_eq!(after, v4("1.1.0"));
     }
 
     /// L4: lockfile v3 and v4 differ only in the top-level version.
