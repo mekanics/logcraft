@@ -191,13 +191,13 @@ mod tests {
     }
 
     /// T-A2: this repo's own `config.yml` and every pending entry validate.
+    /// Right after a release `bundle` has deleted every entry, so zero entries is valid.
     #[test]
     fn this_repos_changelog_files_validate() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(".changelogs");
         let config = std::fs::read_to_string(dir.join("config.yml")).unwrap();
         assert_valid(&config_schema(), &config);
 
-        let mut checked = 0;
         for file in std::fs::read_dir(&dir).unwrap() {
             let path = file.unwrap().path();
             let name = path.file_name().unwrap().to_str().unwrap();
@@ -207,9 +207,7 @@ mod tests {
             let content = std::fs::read_to_string(&path).unwrap();
             let errors = errors(&entry_schema(), &content);
             assert!(errors.is_empty(), "{name}: {errors:#?}");
-            checked += 1;
         }
-        assert!(checked > 0, "expected entries in .changelogs/");
     }
 
     /// T-A3: a misspelled entry key fails, and the error names it.
