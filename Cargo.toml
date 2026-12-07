@@ -5,11 +5,10 @@ edition = "2021"
 description = "Conflict-free changelog management for teams"
 license = "MIT"
 repository = "https://github.com/mekanics/logcraft"
-homepage = "https://github.com/mekanics/logcraft"
 readme = "README.md"
 keywords = ["changelog", "semver", "release", "cli", "versioning"]
 categories = ["command-line-utilities", "development-tools"]
-rust-version = "1.98"            # stable − 2 when this ships
+rust-version = "1.98"            # MSRV policy: latest stable - 2
 include = ["src/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE", "CHANGELOG.md"]
 
 [[bin]]
