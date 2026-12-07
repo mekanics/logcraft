@@ -34,3 +34,11 @@ tempfile = "3"
 serial_test = "4"
 schemars = { version = "1", features = ["indexmap2"] }
 jsonschema = { version = "0.64", default-features = false }
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1
+strip = true
+# panic stays "unwind": dialoguer restores the terminal in Drop
