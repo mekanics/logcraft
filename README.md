@@ -146,7 +146,7 @@ An entry has the same shape in every payload: `file` (`.changelogs/<name>.yml` o
 - `current_version` and `next_version` are `null` when no version is configured. `status` still exits 0.
 - An unparseable current version is exit 1 and empty stdout, from `status` and from `version`, in both formats. `null` does not mean "unparseable".
 - `version` with nothing pending exits 1 and prints nothing, in both formats.
-- An entry file that cannot be read is exit 1 and empty stdout from `bundle`, `version`, `status` and `list`, in both formats; nothing is written. `logcraft check` lists every problem.
+- An entry file that cannot be read, or a `.changelogs/config.yaml`, is exit 1 and empty stdout from `bundle`, `version`, `status` and `list`, in both formats; nothing is written. `logcraft check` lists every problem.
 
 Adding a JSON field is compatible. Renaming a field, removing one, or changing its type (including making it nullable) is `breaking` once a release has shipped. Before the first release, the contract may still be corrected. See [ADR-013](docs/adr/ADR-013-agents-are-first-class-users.md).
 

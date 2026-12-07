@@ -3,15 +3,15 @@
 **Date**: 2026-12-07
 **Status**: Accepted
 **Deciders**: Project maintainer
-**Amends**: [ADR-014](./ADR-014-logcraft-check.md), [ADR-010](./ADR-010-every-pending-entry-renders.md)
+**Amends**: [ADR-001](./ADR-001-file-per-entry-changelog-fragments.md), [ADR-014](./ADR-014-logcraft-check.md), [ADR-010](./ADR-010-every-pending-entry-renders.md)
 
 ## Context
 
-`bundle`, `version`, `status` and `list` loaded entries with `load_entries`. It printed `Warning: skipping …` for an unparseable entry and carried on. `bundle` then released without that entry and left the file in `.changelogs/`. The entry stayed pending, and was skipped again at every release. [ADR-014](./ADR-014-logcraft-check.md) made `check` strict and left this open (#109).
+`bundle`, `version`, `status` and `list` loaded entries with `load_entries`. It printed `Warning: skipping …` for an unparseable entry and carried on. `bundle` then released without that entry and left the file in `.changelogs/`. The entry stayed pending, and was skipped again at every release. [ADR-014](./ADR-014-logcraft-check.md) made `check` strict and left this open (#109). [ADR-001](./ADR-001-file-per-entry-changelog-fragments.md) chose the warning on purpose: "A malformed entry file is skipped with a warning, never fatal. One bad file must not block a release."
 
 A dropped entry changes the release. A `breaking` entry that fails to parse hides a major bump. `version` and `status` reported a bump computed without it.
 
-The same loader skipped `.yaml` files silently, and `check` reported them as `wrong_extension`. No ADR ever chose `.yml` only. The extension came from the names `gen` writes. ADR-014 turned that habit into a problem instead of questioning it. A contributor who writes `fix-login.yaml` by hand gets an entry that is never released.
+The same loader skipped `.yaml` files silently, and `check` reported them as `wrong_extension`. No ADR argued for `.yml` only. The extension came from the names `gen` writes. ADR-014 turned that habit into a problem instead of questioning it. A contributor who writes `fix-login.yaml` by hand gets an entry that is never released.
 
 ## Options Considered
 
@@ -23,7 +23,7 @@ The same loader skipped `.yaml` files silently, and `check` reported them as `wr
 ### Option 2: Fail `bundle`, `version` and `status`; keep `list` as a warning
 
 - Pros: `list` stays usable while an entry is broken.
-- Cons: two loading paths, one that fails and one that warns. `list` already names the bad file when it fails, so it still serves diagnosis, and `check` lists every problem.
+- Cons: two loading paths, one that fails and one that warns. `list` would show a partial set of entries, with the bad file named only on stderr, while `status` and `bundle` refuse the same input.
 
 ### Option 3: All four commands fail
 
@@ -41,7 +41,9 @@ The same loader skipped `.yaml` files silently, and `check` reported them as `wr
 
 ### Unreadable entry files fail the command
 
-`bundle`, `version`, `status` and `list` exit 1 when any entry file cannot be read. An entry file cannot be read when it is an unparseable `.yml` or `.yaml` file, or when `.changelogs/config.yaml` exists.
+[ADR-001](./ADR-001-file-per-entry-changelog-fragments.md) held that one bad file must not block a release. That no longer holds. A skipped entry is left out of the release and stays pending forever, and a dropped `breaking` entry hides the major bump. A release that blocks on a bad file is the lesser harm.
+
+`bundle`, `version`, `status` and `list` exit 1 when any entry file cannot be read. The commands fail when an entry file cannot be read (an unparseable `.yml` or `.yaml` file), or when `.changelogs/config.yaml` exists.
 
 - Stdout is empty, in both formats.
 - Nothing is written: no changelog file, no version file, no deleted entry, no git commit.
@@ -81,7 +83,7 @@ The `check` problem code `wrong_extension` is removed. `misnamed_config` replace
 
 - `entry::scan_entries` returns every candidate file as `Scanned::Entry`, `Scanned::Unparseable`, or `Scanned::MisnamedConfig`. `load_entries` is built on it and returns `ChangelogError::UnreadableEntries` with every bad file, so the error lists all of them.
 - `status` loads entries before it opens version files, so all four commands report unreadable entry files before a version-file error.
-- Checked against the built binary with one valid `.yaml` entry and one broken `.yml` entry. The `.yaml` entry here has no `bump`, so it is also unreadable. `list` printed nothing on stdout and exited 1:
+- Checked against the built binary with one `.yaml` entry with no `bump` and one broken `.yml` entry. `list` printed nothing on stdout and exited 1:
 
   ```
   Error: 2 entry files cannot be read:

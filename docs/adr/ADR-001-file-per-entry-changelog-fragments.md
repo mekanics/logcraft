@@ -3,6 +3,8 @@
 **Date**: 2026-08-22 (retroactive — decision made in `f6720e0`, the initial implementation)
 **Status**: Accepted
 **Deciders**: Project maintainer
+**Amended by**: [ADR-016](./ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md) — a malformed entry file now fails the
+command instead of being skipped
 
 ## Context
 

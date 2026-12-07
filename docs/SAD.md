@@ -166,7 +166,8 @@ them.
   write entry files; and resolve per-type presentation against the config.
 - **Interfaces**: `is_entry_file_name(&str)`, `scan_entries(&Path)` (strict:
   every candidate file as `Scanned::Entry`, `Unparseable`, or
-  `MisnamedConfig`), `load_entries(&Path)` (built on it), `save_entry(&Path, &Entry)`, `generate_filename(&Entry)`,
+  `MisnamedConfig`), `load_entries(&Path)` (built on it),
+  `save_entry(&Path, &Entry)`, `generate_filename(&Entry)`,
   `known_types(&Config)`, `is_known_type`, `configured_default_bump`, and the
   three resolvers `resolve_heading`, `resolve_default_bump`, `resolve_order`.
 - **Data ownership**: `.changelogs/*.yml` and `.changelogs/*.yaml` entry files.
@@ -176,12 +177,11 @@ them.
   `scan_entries` reports every entry file, plus a misnamed `config.yaml`, and
   never warns. `load_entries` returns the entries or
   `ChangelogError::UnreadableEntries`, which names every file that cannot be
-  read (an unparseable entry, or `config.yaml`). It never skips a file: a
+  read (an unparseable entry, or `config.yaml`). It never skips an entry file: a
   skipped entry would leave a release without it and the file pending
   forever. `bundle`, `version`, `status` and `list` fail on it before any
   write. See [ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md).
-  `author` is `Option<String>`: a missing, null, or
-  blank value loads as `None`, and `None` is omitted when the entry is written.
+  `author` is `Option<String>`: a missing, null, or blank value loads as `None`, and `None` is omitted when the entry is written.
 
 ### `check.rs` — the `check` rules
 
@@ -192,9 +192,9 @@ them.
 - **Data ownership**: none.
 - **Rule**: `PathPolicy` compiles `entry_required.paths` with `literal_separator(true)`,
   rejects absolute and `..` patterns through `config::cwd_relative`, and never
-  matches a path under `.changelogs/`. Only an added `.changelogs/<name>.yml` or
-  `.changelogs/<name>.yaml` satisfies the requirement. Parsing and file-name problems come from
-  `scan_entries`, not from `entry_problems`. See
+  matches a path under `.changelogs/`. Only an added `.changelogs/<name>.yml`
+  or `.changelogs/<name>.yaml` satisfies the requirement. Parsing and file-name
+  problems come from `scan_entries`, not from `entry_problems`. See
   [ADR-014](./adr/ADR-014-logcraft-check.md).
 
 ### `schema.rs` — JSON Schemas and the modeline

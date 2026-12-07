@@ -108,8 +108,9 @@ cannot be read fails `bundle`, `version`, `status` and `list`. See
 
 **Entry directory** _(code: `CHANGELOGS_DIR`)_ — where entry files live,
 `.changelogs/`. Holds the entry files (`.yml` or `.yaml`). Also holds
-`config.yml`, which entry loading excludes; a `config.yaml` is flagged because
-logcraft reads only `config.yml`. Not configurable. See
+`config.yml`, which entry loading excludes; a `config.yaml` is ignored
+because logcraft reads only `config.yml`, so `check` reports it as
+`misnamed_config` and the four commands fail on it. Not configurable. See
 [ADR-002](./adr/ADR-002-flat-changelogs-directory.md) and
 [ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md).
 

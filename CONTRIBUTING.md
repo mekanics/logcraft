@@ -49,6 +49,6 @@ After you change the fields of `Entry` or `Config`, run `make schemas` and commi
 logcraft status
 logcraft version
 
-# Bundle entries into CHANGELOG.md, stamp Cargo.toml, delete the .yml files
+# Bundle entries into CHANGELOG.md, stamp Cargo.toml, delete the entry files
 logcraft bundle
 ```
