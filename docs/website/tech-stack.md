@@ -212,6 +212,8 @@ Docs authors write root paths (`/docs/quickstart`), as the content book does, or
 
 Smart punctuation is off (`markdown.smartypants: false`): Sätteri turned `--help` in the changelog into an en dash.
 
+A third plugin, a Sätteri mdast plugin in `src/lib/version.mjs`, replaces `{version}` with the `Cargo.toml` version in prose, inline code, code blocks (it runs before Expressive Code), link URLs, and raw HTML. The twins, `llms.txt`, and `llms-full.txt` get the same replacement, and so do the page's `<title>`, meta tags, and H1 (`routeData.ts`, `PageTitle`). Authors write `{version}` wherever a page names the release (content book 9.1).
+
 ## Search
 
 Pagefind 1.6.0, through Starlight's built-in integration.
@@ -399,6 +401,13 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 ```
 
+Two guards keep runs green when there is nothing to deploy:
+
+- **A resolved ref without `website/`** (any release before the site existed) skips the build and deploy with a notice instead of failing in `pnpm/action-setup`.
+- **A prerelease tag** (`vX.Y.Z-rc.1`) skips the job: the `workflow_run` condition requires `head_branch` (the tag name) to contain no `-`. `resolve-ref.sh` also refuses such a tag, so a dispatch of one fails with a message.
+
+`website/scripts/resolve-ref.test.sh` (`pnpm test:scripts`, and the first step of every PR run) builds a throwaway repository and checks every event branch, including that `main` with a pending `.yml` or `.yaml` entry is refused.
+
 Why these triggers:
 
 - **No `push: tags`.** GitHub creates the `github-pages` environment with a rule that allows only the default branch. A tag-triggered deploy fails with "Tag … is not allowed to deploy to github-pages due to environment protection rules". `workflow_run` and `workflow_dispatch` run in the default branch's context, so they pass that rule while building the tag's commit (`head_sha`).
@@ -450,7 +459,7 @@ What Pages gives and lacks:
 - No `_headers`, no server redirects, no `Accept` negotiation, no PR previews. A moved page leaves an HTML redirect page through Astro's `redirects` config. PRs get no live preview: download the `dist` artifact if needed.
 - Actions-based deploys do not run Jekyll, so `_astro/` needs no `.nojekyll`.
 
-First launch: tag `v0.2.0` has no `website/`. The first deploy is either the next release, or a dispatch from `main` when `.changelogs/` holds no pending entries. Today two are pending.
+First launch: tags `v0.2.0` and `v0.3.0` have no `website/`. The first deploy is either the next release, or a dispatch from `main` when `.changelogs/` holds no pending entries. Until then the weekly run and a dispatch without a ref resolve to a tag without `website/`: `resolve-ref.sh` writes `build=false` and a notice, every later step and the deploy job are skipped, and the run is green.
 
 Alternatives (Cloudflare Pages / Workers static assets, Netlify) add headers, `Accept: text/markdown` negotiation, and PR previews. They cost a third-party account and an API token in repository secrets. Nothing in the requirements needs them today. Moving later is a deploy-step change, not a site change.
 

@@ -128,11 +128,11 @@ Next to the wordmark in the header, and as the "Applies to" line on docs pages.
 
 | Element | Copy |
 | --- | --- |
-| Badge text | `v0.2.0` |
-| Badge accessible name | `logcraft version 0.2.0, view the changelog` |
+| Badge text | `v{version}` |
+| Badge accessible name | `logcraft version {version}, view the changelog` |
 | Badge link | `/changelog` |
-| Docs page line (under the H1) | `Applies to logcraft 0.2.0` |
-| Next release callout label | `Next release` with body `On main, not in 0.2.0 yet.` followed by the issue link |
+| Docs page line (under the H1) | `Applies to logcraft {version}` |
+| Next release callout label | `Next release` with body `On main, not in {version} yet.` followed by the issue link |
 | Planned callout label | `Planned (#NN)` |
 
 The version comes from the release tag the site is built from. It is never

@@ -5,6 +5,7 @@ import { satteri } from '@astrojs/markdown-satteri';
 import { base, site, repo } from './site.config.mjs';
 import { sidebar } from './src/sidebar.mjs';
 import { baseLinksPlugin, focusableTablesPlugin } from './src/lib/link-plugin.mjs';
+import { readVersion, versionPlugin } from './src/lib/version.mjs';
 
 export default defineConfig({
   site,
@@ -15,7 +16,12 @@ export default defineConfig({
   markdown: {
     // `--base` must stay two hyphens in prose; smart punctuation would make it an en dash.
     smartypants: false,
-    processor: satteri({ features: { smartPunctuation: false }, hastPlugins: [baseLinksPlugin(base), focusableTablesPlugin()] }),
+    processor: satteri({
+      features: { smartPunctuation: false },
+      // `{version}` -> the Cargo.toml version, in prose and code (src/lib/version.mjs).
+      mdastPlugins: [versionPlugin(readVersion())],
+      hastPlugins: [baseLinksPlugin(base), focusableTablesPlugin()],
+    }),
   },
   integrations: [
     starlight({

@@ -45,15 +45,16 @@ blocks the page must contain; captured output comes from the scripts in
 
 - **H1**: Install logcraft
 - **Type**: How-to · **Persona**: SOLO, AGENT
-- **Lead**: Download the archive for your platform from the latest GitHub Release, check its SHA-256, and put `logcraft` on your `PATH`; or build it with `cargo install --git`.
-- **Source of truth**: `docs/releasing.md` (What a release contains, target table), `Cargo.toml` (`rust-version`), the v0.2.0 release assets.
+- **Lead**: Install logcraft from crates.io with `cargo install logcraft --locked` or `cargo binstall logcraft`, or download the archive for your platform from the latest GitHub Release and put `logcraft` on your `PATH`.
+- **Source of truth**: `README.md` (Installation), `docs/releasing.md` (What a release contains, target table, Publishing to crates.io), ADR-019 (crates.io trusted publishing), `Cargo.toml` (`rust-version`, `[package.metadata.binstall]`), the latest release assets.
 - **Outline**:
+  - H2 Install from crates.io — `cargo install logcraft --locked` (compiles; Rust 1.98 or newer); `cargo binstall logcraft` (downloads the release archive). Pinning a version.
   - H2 Download a release archive
     - H3 Linux — musl (static, recommended for containers and sandboxes) and gnu (glibc 2.28 or newer: RHEL 8, Rocky 8, Ubuntu 20.04 or newer).
     - H3 macOS — Apple silicon and Intel.
     - H3 Windows — x86_64 and ARM64 `.zip`.
-  - H2 Build from source — Rust 1.98 or newer.
-  - H2 Check the installation — `logcraft --version` prints `logcraft 0.2.0`.
+  - H2 Build from the repository — `cargo install --git`, Rust 1.98 or newer; builds `main`, which can hold unreleased changes.
+  - H2 Check the installation — `logcraft --version` prints `logcraft {version}`.
   - H2 Install in CI — link to the CI snippet; pin a version, do not use `latest` in CI.
   - H2 Planned install channels — table, each row labelled Planned with its issue.
 - **Key points**:
@@ -61,7 +62,7 @@ blocks the page must contain; captured output comes from the scripts in
   - Archive names carry no version; the version is in the URL. `releases/latest/download/<name>` always serves the latest release.
   - Each archive has a `.sha256`; `sha256.sum` covers the release.
   - `aarch64-pc-windows-msvc` is built but not executed in release verification (no arm64 Windows runner). Say so.
-  - Planned table: crates.io and `cargo binstall` (#51); GitHub Action (#58); `npx` (#60); `uvx` (#61); Homebrew, apt, and shell installers (#46). No commands for planned channels.
+  - Planned table: GitHub Action (#58); `npx` (#60); `uvx` (#61); Homebrew, apt, and shell installers (#46). No commands for planned channels.
 - **Examples**: the install blocks in [Snippets 6.1](06-snippets.md#61-install); the target table:
 
   | Platform | Archive |
@@ -271,17 +272,17 @@ Full copy in [5.2 Coding agents guide](05-docs-full-copy.md#52-coding-agents-gui
 - **H1**: Write the version into your manifests
 - **Type**: How-to · **Persona**: SOLO, WS
 - **Lead**: List your manifests under `version_files` in `.changelogs/config.yml`; the first one supplies the current version, and `bundle` writes the next version into all of them.
-- **Source of truth**: ADR-008, ADR-009, ADR-011, ADR-012, ADR-018 (next release), `README.md` (version table).
+- **Source of truth**: ADR-008, ADR-009, ADR-011, ADR-012, ADR-018, `README.md` (version table).
 - **Outline**:
   - H2 List your version files — exact set; every path must exist and be supported.
   - H2 Node.js — `package.json`.
-  - H2 Rust — `Cargo.toml`; a workspace root. In 0.2.0, refresh `Cargo.lock` with Cargo after `bundle`, or a `--locked` build fails. **Next release** callout for `Cargo.lock` as a version file and the stricter workspace rules (#70).
+  - H2 Rust — `version_files: [Cargo.toml, Cargo.lock]`. Which version a root `Cargo.toml` releases (`package.version`, `workspace.package.version`, or both, which must agree); which crates' `Cargo.lock` entries change; inheriting members are rejected when listed (ADR-018, #70).
   - H2 Python — `pyproject.toml`; `dynamic = ["version"]` is rejected.
   - H2 .NET — MSBuild files; four-part versions; `<VersionSuffix>` is rejected.
   - H2 Something else — `current_version` in config; logcraft writes no manifest.
   - H2 What logcraft refuses to guess — the rejection list, each with its error.
 - **Key points**: the version is addressed by position, so a dependency's version is never touched; formatting and comments survive; `status` and `version` never write.
-- **Examples**: one config per ecosystem; the captured `Updated package.json` line; the 0.2.0 error for an inherited root version: `Error: Invalid version file: Cargo.toml: package.version is not a version string; workspace inheritance is not supported`.
+- **Examples**: one config per ecosystem; the captured `Updated package.json` line; the captured `Updated Cargo.lock` line; the error for a listed member that inherits its version: `Error: Invalid version file: crates/core/Cargo.toml: package.version is inherited from the workspace (version.workspace = true); list the workspace root's Cargo.toml instead`.
 - **Next**: Supported version files (reference).
 
 ### `/docs/guides/custom-types`
@@ -314,10 +315,10 @@ Full copy in [5.2 Coding agents guide](05-docs-full-copy.md#52-coding-agents-gui
   - H2 Unknown keys — the schema rejects them; the runtime ignores them (a typo loads silently, #110 Planned).
   - H2 Files written by a source build — may point at a tag that does not exist; editors show "unable to load schema"; fix the version in the first line.
 - **Key points**: logcraft itself never fetches the schema; legacy keys `unreleased_dir` and `type_definitions.*.omit` are marked deprecated in the schema.
-- **Examples**: the modeline for 0.2.0:
+- **Examples**: the modeline, with the release version filled in at build time:
 
   ```yaml
-  # yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+  # yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/entry.schema.json
   ```
 
 - **Next**: Entry file format.
@@ -386,7 +387,7 @@ Eight pages, one template. Generated: the usage line and options table, from
 - **Outline**: H2 per key, in this order: `version_files`, `current_version`, `changelog_path`, `entry_required`, `type_definitions`, `default_author`, `require_author`, `commit`. Then H2 Deprecated keys (`unreleased_dir`, `type_definitions.*.omit`), H2 Full example, H2 `config.yaml` is not read.
 - **Each key section**: type, default, one-sentence effect, rules, example.
 - **Key points**: `config.yaml` is flagged (`misnamed_config`) and fails `bundle`, `version`, `status`, `list`; unknown keys are ignored at run time but rejected by the schema; paths are CWD-relative, no absolute paths, no `..`.
-- **Examples**: this repository's own `.changelogs/config.yml` as the full example (dogfooding), with `Cargo.lock` removed until the next release.
+- **Examples**: this repository's own `.changelogs/config.yml` as the full example (dogfooding).
 - **Next**: Entry file format.
 
 ### `/docs/reference/entry-file`
@@ -403,8 +404,8 @@ Eight pages, one template. Generated: the usage line and options table, from
 
 - **H1**: Supported version files
 - **Type**: Reference · **Persona**: SOLO, WS
-- **Lead**: logcraft reads and writes the version in `package.json`, `Cargo.toml`, `pyproject.toml`, and MSBuild project and props files; anything else is an error.
-- **Source of truth**: `src/version_file/`, ADR-008/009/011/012, `README.md` version table. `Cargo.lock` row and the root-workspace rules from ADR-018 are **Next release** until bundled.
+- **Lead**: logcraft reads and writes the version in `package.json`, `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, and MSBuild project and props files; anything else is an error.
+- **Source of truth**: `src/version_file/`, ADR-008/009/011/012/018, `README.md` version table.
 - **Outline**: H2 Supported files (table: path pattern, field, notes), H2 Version format (`X.Y.Z`; `X.Y.Z.B` only when every file is MSBuild; one leading `v` accepted on input), H2 Rejected on purpose (table: case, error), H2 What is preserved.
 - **Next**: Configuration.
 
@@ -473,11 +474,11 @@ Eight pages, one template. Generated: the usage line and options table, from
 - **H1**: Monorepos and workspaces
 - **Type**: Explanation · **Persona**: WS
 - **Lead**: One `.changelogs/` directory produces one version and one changelog file; logcraft does not yet version several packages independently from one command, and [#68](https://github.com/mekanics/logcraft/issues/68) tracks whether it will.
-- **Source of truth**: PRD (Non-Goals, Open Questions), `docs/personas.md` (workspace maintainer), ADR-006, ADR-018 (next release).
+- **Source of truth**: PRD (Non-Goals, Open Questions), `docs/personas.md` (workspace maintainer), ADR-006, ADR-018.
 - **Outline**:
   - H2 What works today
     - H3 One changelog in a subdirectory — `changelog_path: apps/web/CHANGELOG.md`.
-    - H3 One version for a Cargo workspace — list the root `Cargo.toml`. In 0.2.0, `Cargo.lock` is not a version file, so refresh it with Cargo after `bundle`; **Next release** lists it in `version_files` (#70).
+    - H3 One version for a Cargo workspace — list the root `Cargo.toml` and `Cargo.lock`; inheriting members follow the root, and their lock entries are updated (#70).
     - H3 One logcraft project per package — every path resolves from the current directory, so each package directory can hold its own `.changelogs/`; you run logcraft from each one. Say plainly this is N commands at release.
   - H2 What does not work — one root command that versions each package independently; one entry that names several packages.
   - H2 Follow the decision — #68; the PRD Open Question.

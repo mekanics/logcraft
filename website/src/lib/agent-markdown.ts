@@ -10,7 +10,7 @@
 //   6. layout-only HTML wrapper lines (the changelog's release rows) go
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { sidebarSlugs } from '../sidebar.mjs';
-import { base, href, version } from './site';
+import { base, fill, href, version } from './site';
 import { rewriteHref } from './link-plugin.mjs';
 
 type Doc = CollectionEntry<'docs'>;
@@ -89,13 +89,13 @@ export function docBody(doc: Doc): string {
   body = asidesToBlockquotes(body);
   body = stripLayoutHtml(body);
   body = absolutizeLinks(body, pagePath);
-  return `# ${doc.data.title}\n\n${tidy(body)}\n`;
+  return fill(`# ${doc.data.title}\n\n${tidy(body)}\n`);
 }
 
 /** A complete docs twin. */
 export function docTwin(doc: Doc): string {
   return `${frontMatter({
-    title: doc.data.title,
+    title: fill(doc.data.title),
     url: href(docPath(doc)),
     applies_to: `logcraft ${version}`,
     type: doc.data.type?.toLowerCase(),

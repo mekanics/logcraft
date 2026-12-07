@@ -4,7 +4,7 @@
 // footer the marketing pages use.
 import { getCollection } from 'astro:content';
 import SiteFooter from '../SiteFooter.astro';
-import { absolute, links, sitePath, twinPath } from '../../lib/site';
+import { absolute, fill, links, sitePath, twinPath } from '../../lib/site';
 
 const route = Astro.locals.starlightRoute;
 const { entry, pagination, lastUpdated } = route;
@@ -17,11 +17,11 @@ if (pagination.next) {
   const target = sitePath(new URL(pagination.next.href, Astro.url).pathname);
   const docs = await getCollection('docs');
   const page = docs.find((d) => `/${d.id}/` === target || (d.id === 'index' && target === '/'));
-  next = { href: pagination.next.href, title: page?.data.title ?? pagination.next.label };
+  next = { href: pagination.next.href, title: fill(page?.data.title ?? pagination.next.label) };
 }
 
 const issueUrl = `${links.issues}/new?${new URLSearchParams({
-  title: `Docs: ${entry.data.title}`,
+  title: `Docs: ${fill(entry.data.title)}`,
   body: absolute(pagePath),
 })}`;
 ---

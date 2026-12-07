@@ -3,7 +3,7 @@
 // every docs page: a breadcrumb, the "Applies to" line under the H1, and the
 // page actions (copy the twin, view the twin, edit the source).
 import { sidebarSlugs } from '../../sidebar.mjs';
-import { href, twinPath, version } from '../../lib/site';
+import { fill, href, twinPath, version } from '../../lib/site';
 import Icon from '../Icon.astro';
 
 const route = Astro.locals.starlightRoute;
@@ -20,7 +20,7 @@ const generated = entry.data.generated === true;
     {group && <><span aria-hidden="true">/</span><span>{group}</span></>}
   </nav>
 )}
-<h1 id="_top">{entry.data.title}</h1>
+<h1 id="_top">{fill(entry.data.title)}</h1>
 {isDocs && <p class="lc-applies">Applies to logcraft {version}</p>}
 <div class="lc-page-actions">
   <button type="button" class="lc-action" data-copy-twin={twin} hidden>

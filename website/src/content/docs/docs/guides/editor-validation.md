@@ -14,10 +14,10 @@ Files that `logcraft gen` and `logcraft init` write start with a `# yaml-languag
 
 ## How it works
 
-The first line of an entry that logcraft 0.2.0 writes links the file to the entry JSON Schema:
+The first line of an entry that logcraft {version} writes links the file to the entry JSON Schema:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/entry.schema.json
 ```
 
 An editor with the [YAML language server](https://github.com/redhat-developer/yaml-language-server), such as VS Code with the Red Hat YAML extension, reads that line and validates the file against the schema. It completes keys, offers `patch`, `minor`, and `major` for `bump`, and marks a misspelt key. `.changelogs/config.yml`, as `logcraft init` writes it, links to `config.schema.json` the same way.
@@ -29,7 +29,7 @@ The URL is pinned to the tag of the logcraft release that wrote the file, so a f
 A file without the line loads exactly as one with it. To get editor validation in an entry or a config you wrote by hand, copy the first line from a file `logcraft gen` or `logcraft init` wrote, or paste the matching line:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/entry.schema.json
 title: Add dark mode to the dashboard
 type: feat
 bump: minor
@@ -63,4 +63,4 @@ Two removed config keys stay valid in the schema, marked deprecated, so old conf
 
 ## Files written by a source build
 
-A file written by logcraft built from source points at the tag of the version in that build's `Cargo.toml`. If that tag does not exist yet, the editor shows "unable to load schema". Pending entries are deleted at the next `bundle`, but a `config.yml` keeps its first line: change the version in the URL to a released one, such as `v0.2.0`.
+A file written by logcraft built from source points at the tag of the version in that build's `Cargo.toml`. If that tag does not exist yet, the editor shows "unable to load schema". Pending entries are deleted at the next `bundle`, but a `config.yml` keeps its first line: change the version in the URL to a released one, such as `v{version}`.

@@ -43,31 +43,37 @@ version_files: [package.json]
 
 ## Rust
 
-List `Cargo.toml`. logcraft reads and writes `package.version`, or `workspace.package.version` when that is the only version in the file, as in a virtual workspace root:
+List the root `Cargo.toml`, and `Cargo.lock` after it so the lock stays in step:
 
 ```yaml
-version_files: [Cargo.toml]
+version_files: [Cargo.toml, Cargo.lock]
 ```
 
-A crate whose own version is inherited (`version.workspace = true`) is rejected:
+logcraft reads and writes the version a root `Cargo.toml` releases:
+
+- `package.version` for a single crate.
+- `workspace.package.version` for a workspace root, including a virtual one with no `[package]`, and a root `[package]` with `version.workspace = true`.
+- Both, when the file has a literal `package.version` and a literal `workspace.package.version`. They must agree; if they differ, logcraft names both values and writes nothing.
+
+`Cargo.lock` is read with the `Cargo.toml` next to it, which decides the crates that change: the root crate, if the file has a `[package]`, and every workspace member that inherits the workspace version. `bundle` updates only those crates' entries in the lock and the references to them, so a build with `--locked` passes after `bundle`:
+
+```console
+$ logcraft bundle
+Updated CHANGELOG.md
+Updated Cargo.toml
+Updated Cargo.lock
+Deleted 1 entry file(s) from .changelogs/
+```
+
+A registry or git crate with the same name is never changed, and every other line of the lock stays as it is. Lockfile versions 1 to 4 work. A lock that has no entry for a crate it should change fails with `no [[package]] entry for <name> without a source; run cargo generate-lockfile`.
+
+A member crate whose version is inherited (`version.workspace = true`) is rejected if you list it, because the version lives in the root:
 
 ```text
-Error: Invalid version file: Cargo.toml: package.version is not a version string; workspace inheritance is not supported
+Error: Invalid version file: crates/core/Cargo.toml: package.version is inherited from the workspace (version.workspace = true); list the workspace root's Cargo.toml instead
 ```
 
-List the workspace root's `Cargo.toml` instead. Members that inherit the version are not written by logcraft; Cargo reads the version from the root.
-
-logcraft 0.2.0 does not write `Cargo.lock`. After `bundle`, refresh the lock with Cargo, or a build with `--locked` fails:
-
-```sh
-cargo update -p <your-crate> --offline
-```
-
-Listing `Cargo.lock` in `version_files` is an error in 0.2.0: `Invalid version file: Cargo.lock: not a known version file`.
-
-:::note[Next release]
-The next release adds `Cargo.lock` as a version file ([#70](https://github.com/mekanics/logcraft/issues/70)): list it after `Cargo.toml`, and `bundle` updates the lock entries of the crates that `Cargo.toml` releases. A root `Cargo.toml` then releases one version: a literal `package.version` and `workspace.package.version` must agree and are written together, and a root `[package]` with `version.workspace = true` releases the workspace version. See [ADR-018: `Cargo.lock` is a version file, and a root `Cargo.toml` releases one version](https://github.com/mekanics/logcraft/blob/main/docs/adr/ADR-018-cargo-lock-and-workspace-versions.md).
-:::
+Members that inherit the version are not written by logcraft: Cargo reads their version from the root. Members with their own literal version are left as they are; versioning workspace packages independently is not supported ([#68](https://github.com/mekanics/logcraft/issues/68)). See [ADR-018: `Cargo.lock` is a version file, and a root `Cargo.toml` releases one version](https://github.com/mekanics/logcraft/blob/main/docs/adr/ADR-018-cargo-lock-and-workspace-versions.md).
 
 ## Python
 
@@ -121,7 +127,9 @@ logcraft rejects a version file it cannot read with certainty, rather than guess
 | An unsupported file | `Invalid version file: setup.py: not a known version file` |
 | A file listed twice | `Invalid version file: package.json: listed more than once` |
 | A path with `..` | `Invalid version file: ../package.json: ../package.json must not contain '..'` |
-| A `Cargo.toml` whose version is inherited | `Invalid version file: Cargo.toml: package.version is not a version string; workspace inheritance is not supported` |
+| A member `Cargo.toml` whose version is inherited | `Invalid version file: crates/core/Cargo.toml: package.version is inherited from the workspace (version.workspace = true); list the workspace root's Cargo.toml instead` |
+| A root `Cargo.toml` whose two versions disagree | `Invalid version file: Cargo.toml: package.version is 1.0.0 but workspace.package.version is 2.0.0; set [package] version.workspace = true to release the workspace version, or remove [workspace.package] version if no member inherits it` |
+| A `Cargo.lock` with no `Cargo.toml` next to it | `Invalid version file: Cargo.lock: Cargo.lock needs the Cargo.toml next to it, which was not found` |
 | A `pyproject.toml` with `dynamic = ["version"]` | `Invalid version file: pyproject.toml: project.version is dynamic; the build backend owns it` |
 | A `pyproject.toml` whose two versions disagree | `Invalid version file: pyproject.toml: project.version is 1.0.0 but tool.poetry.version is 1.1.0` |
 | An MSBuild file with `<VersionSuffix>` | `Invalid version file: App.csproj: VersionSuffix is present; prerelease versions are not supported` |

@@ -40,7 +40,7 @@ Next: run `logcraft agents` and paste its output into AGENTS.md so coding agents
 The config it writes holds the defaults, after a first line that links the file to its JSON Schema:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/config.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/config.schema.json
 default_author: null
 current_version: null
 version_files: []
@@ -55,7 +55,7 @@ List the manifest that holds your version under `version_files` in `.changelogs/
 version_files: [package.json]
 ```
 
-logcraft reads `package.json`, `Cargo.toml`, `pyproject.toml`, and MSBuild files (`*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Build.props`). Every listed path must exist; a missing or unsupported file is an error. See [Write the version into your manifests](../version-files/).
+logcraft reads `package.json`, `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, and MSBuild files (`*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Build.props`). Every listed path must exist; a missing or unsupported file is an error. See [Write the version into your manifests](../version-files/).
 
 If your project has no supported manifest, set `current_version` instead. logcraft then computes the next version from it and writes no manifest:
 

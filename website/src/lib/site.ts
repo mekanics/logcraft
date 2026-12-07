@@ -1,22 +1,13 @@
 // Facts about the release and the site root, shared by pages, endpoints, and
 // the Starlight overrides. Nothing here is typed by hand: the version comes
 // from Cargo.toml at the commit being built (the release tag in production).
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { base, repo, siteUrl } from '../../site.config.mjs';
 import { rewriteHref } from './link-plugin.mjs';
-
-const repoDir = resolve(process.cwd(), process.env.LOGCRAFT_REPO ?? '..');
-
-function readVersion(): string {
-  const cargo = readFileSync(resolve(repoDir, 'Cargo.toml'), 'utf8');
-  // The first `version = "..."` under [package] or [workspace.package].
-  const match = cargo.match(/^\[(?:workspace\.)?package\][^[]*?^version\s*=\s*"([^"]+)"/ms);
-  if (!match) throw new Error('Cargo.toml: no package version found');
-  return match[1];
-}
+import { fillVersion, readVersion } from './version.mjs';
 
 export const version = readVersion();
+/** Replace `{version}` with the release version (src/lib/version.mjs). */
+export const fill = (text: string) => fillVersion(text, version);
 export const repoUrl = repo;
 export { base, siteUrl };
 

@@ -289,6 +289,9 @@ after you change `.changelogs/config.yml`, and replace the old section. Its
 full output for a typical project is in
 [the AGENTS.md snippet](../../reference/cli/agents/#output).
 
-To get logcraft into an agent's sandbox, download the static Linux archive;
-see [Install logcraft](../../install/). Planned channels for sandboxes
-(`cargo binstall` [#51](https://github.com/mekanics/logcraft/issues/51), `npx` [#60](https://github.com/mekanics/logcraft/issues/60), `uvx` [#61](https://github.com/mekanics/logcraft/issues/61)) are not available yet.
+To get logcraft into an agent's sandbox, run `cargo binstall logcraft` where
+Cargo is available, which downloads the release archive instead of compiling,
+or download the static Linux archive; see [Install logcraft](../../install/).
+`npx` ([#60](https://github.com/mekanics/logcraft/issues/60)) and `uvx`
+([#61](https://github.com/mekanics/logcraft/issues/61)) are planned and not
+available yet.

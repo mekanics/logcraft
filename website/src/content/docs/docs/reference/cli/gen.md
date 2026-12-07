@@ -117,7 +117,7 @@ For example, `logcraft gen --title "Fix the login redirect loop after a session 
 The file starts with a line that links it to the entry JSON Schema, for editor validation, followed by the entry. `author` is left out when there is none; `issue_ref` is written as `null`:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/entry.schema.json
 title: Add CSV export
 type: feat
 bump: minor

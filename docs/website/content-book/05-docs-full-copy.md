@@ -23,7 +23,7 @@ name.
 
 # Quickstart
 
-Applies to logcraft 0.2.0
+Applies to logcraft {version}
 
 In this tutorial you set up logcraft in a practice repository, make a change,
 watch `logcraft check` fail because the change has no entry, add the entry,
@@ -36,7 +36,7 @@ afterwards.
 You need:
 
 - logcraft on your `PATH`. Run `logcraft --version`; it prints
-  `logcraft 0.2.0`. If not, see [Install logcraft](/docs/install).
+  `logcraft {version}`. If not, see [Install logcraft](/docs/install).
 - git 2.28 or newer, with a name and email configured. If `git config
   user.name` prints nothing, set them for the practice repository after
   step 1 with `git config user.name "<your-name>"` and
@@ -139,7 +139,7 @@ at the file:
 
 ```console
 $ cat .changelogs/*-greet-users-by-name.yml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/entry.schema.json
 title: Greet users by name
 type: feat
 bump: minor
@@ -274,7 +274,7 @@ when an agent retrieves it alone.]
 
 # Use logcraft from a coding agent
 
-Applies to logcraft 0.2.0
+Applies to logcraft {version}
 
 A coding agent records a user-visible change by running
 `logcraft gen --title "<what-changed-for-users>" --type <type>`, committing
@@ -554,8 +554,9 @@ after you change `.changelogs/config.yml`, and replace the old section. Its
 full output for a typical project is in
 [the AGENTS.md snippet](/docs/reference/cli/agents#output).
 
-To get logcraft into an agent's sandbox, download the static Linux archive;
-see [Install logcraft](/docs/install). Planned channels for sandboxes
-(`cargo binstall` #51, `npx` #60, `uvx` #61) are not available yet.
+To get logcraft into an agent's sandbox, run `cargo binstall logcraft` where
+Cargo is available, which downloads the release archive instead of compiling,
+or download the static Linux archive; see [Install logcraft](/docs/install).
+`npx` (#60) and `uvx` (#61) are planned and not available yet.
 
 [Page copy ends]

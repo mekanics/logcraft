@@ -2,6 +2,7 @@
 
 **Status**: Draft for review
 **Written**: 2026-12-07, against `main` at `dc663ce` (logcraft 0.2.0 plus two pending entries)
+**Updated**: 2026-12-07 for logcraft 0.3.0 (crates.io publishing #51, `Cargo.lock` and workspace rules #70)
 **Owner**: project maintainer
 
 This book is the source of truth for the words on the logcraft website: the
@@ -58,16 +59,18 @@ accident. Each is revisited if its premise changes.
 
 1. **The docs describe the latest release, not `main`.** The site is built
    from the latest `vX.Y.Z` tag. A feature that is only on `main` (a pending
-   entry in `.changelogs/`) is not documented as available. Today that is
-   `Cargo.lock` as a version file and the root `Cargo.toml` workspace rules
-   (#70): the 0.2.0 binary rejects `Cargo.lock` with
-   `Invalid version file: Cargo.lock: not a known version file`. Their specs
-   are in this book, marked **Next release**, so they ship the day `bundle`
-   releases them. See [Maintenance](content-book/09-maintenance.md#93-release-gating).
-2. **Install copy names two channels, because two exist.** The GitHub Release
-   archive and `cargo install --git`. Every other channel (crates.io and
-   `cargo binstall` #51, a GitHub Action #58, `npx` #60, `uvx` #61, Homebrew,
-   shell installers) is planned and appears only on the install page, under
+   entry in `.changelogs/`) is not documented as available; its spec is
+   marked **Next release** until `bundle` releases it. Nothing is pending
+   today: 0.3.0 shipped `Cargo.lock` as a version file and the root
+   `Cargo.toml` workspace rules (#70), and they are documented as current.
+   The current version is never typed: pages write `{version}` and the build
+   fills it in. See [Maintenance](content-book/09-maintenance.md#93-release-gating).
+2. **Install copy names the channels that exist, crates.io first.**
+   `cargo install logcraft --locked` and `cargo binstall logcraft` (#51,
+   shipped in 0.3.0), as `README.md` leads with them; then the GitHub Release
+   archive, and `cargo install --git` for unreleased changes. Every other
+   channel (a GitHub Action #58, `npx` #60, `uvx` #61, Homebrew and shell
+   installers #46) is planned and appears only on the install page, under
    "Planned", with its issue number.
 3. **No social proof we do not have.** No star counts, logos, user counts, or
    quotes. The proof is that logcraft releases itself with logcraft, and the
@@ -91,17 +94,22 @@ accident. Each is revisited if its premise changes.
    book then gets that prefix from the site's base setting, `llms.txt` is not
    at the host root, and `Accept: text/markdown` negotiation and `Link`
    headers (7.3, marked optional) are unavailable.
-2. **Repository docs are stale about visibility.** `README.md` (Installation),
-   `docs/releasing.md`, ADR-017 D1, and `dist-workspace.toml` comments say the
-   repository is private and release assets download only for collaborators.
+2. **Repository docs are stale about visibility.** Partly fixed in 0.3.0:
+   `README.md` and `docs/releasing.md` no longer say the repository is
+   private. ADR-017 D1 and `dist-workspace.toml` comments still do. Originally:
+   `README.md` (Installation), `docs/releasing.md`, ADR-017 D1, and
+   `dist-workspace.toml` comments said the repository is private and release
+   assets download only for collaborators.
    On 2026-12-07 the repository is public: `gh repo view` reports
    `PUBLIC`, and the v0.2.0 archive and the `v0.2.0` schema URLs return 200
    without authentication. The site copy in this book assumes public. Fix the
    repo docs (and work the go-public checklist in `docs/releasing.md`) before
    launch, or the README and the site will disagree.
 3. **PRD drift.** `docs/PRD.md` still marks JSON Schemas (#101) and
-   `logcraft agents` (#102) as "Planned". Both shipped in 0.2.0. The site
-   treats them as shipped.
+   `logcraft agents` (#102) as "Planned". Both shipped in 0.2.0. Its
+   Constraints section still lists crates.io with `cargo binstall` (#51) among
+   the channels to come; it shipped in 0.3.0. The site treats all three as
+   shipped.
 4. **CLI output wording.** Real output says `OK: 1 entries checked`,
    `FAILED: 1 problem(s)`, and `Deleted 1 entry file(s)`. The site shows
    output verbatim, so these appear on the home page. Consider pluralising

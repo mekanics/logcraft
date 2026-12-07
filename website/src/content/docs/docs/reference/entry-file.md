@@ -43,7 +43,7 @@ bump: minor
 An entry as `logcraft gen` writes it starts with a line that links it to the schema, for editor validation:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/entry.schema.json
 title: Add dark mode to the dashboard
 type: feat
 bump: minor

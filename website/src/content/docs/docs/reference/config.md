@@ -50,7 +50,7 @@ The first file supplies the current version. `bundle` writes the next version in
 version_files: [package.json]
 ```
 
-Supported files are `package.json`, `Cargo.toml`, `pyproject.toml`, `*.csproj`, `*.fsproj`, `*.vbproj`, and `Directory.Build.props`. See [Supported version files](../version-files/).
+Supported files are `package.json`, `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `*.csproj`, `*.fsproj`, `*.vbproj`, and `Directory.Build.props`. See [Supported version files](../version-files/).
 
 ## `current_version`
 
@@ -155,11 +155,12 @@ Two keys from earlier versions are ignored. The schema still accepts them, marke
 
 ## Full example
 
-logcraft releases itself with logcraft. Its own `.changelogs/config.yml`, as it applies to logcraft 0.2.0:
+logcraft releases itself with logcraft. Its own `.changelogs/config.yml`:
 
 ```yaml
 version_files:
   - Cargo.toml
+  - Cargo.lock
 
 entry_required:
   paths: ["src/**", "Cargo.toml"]
@@ -186,10 +187,6 @@ type_definitions:
     bump: patch
     order: 4
 ```
-
-:::note[Next release]
-The next release lists `Cargo.lock` under `version_files` too ([#70](https://github.com/mekanics/logcraft/issues/70)). In 0.2.0, `Cargo.lock` is not a version file.
-:::
 
 ## `config.yaml` is not read
 

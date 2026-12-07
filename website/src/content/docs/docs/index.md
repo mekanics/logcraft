@@ -17,7 +17,7 @@ Because every change adds its own file, two branches never edit the same lines, 
 An entry has five fields. `logcraft gen` writes it, and you can also write it by hand:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/entry.schema.json
 title: Add dark mode to the dashboard
 type: feat
 bump: minor

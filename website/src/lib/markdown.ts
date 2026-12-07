@@ -4,7 +4,7 @@
 import { createSatteriMarkdownProcessor } from '@astrojs/markdown-satteri';
 import { base } from '../../site.config.mjs';
 import { baseLinksPlugin } from './link-plugin.mjs';
-import { version } from './site';
+import { fill } from './site';
 
 const processor = createSatteriMarkdownProcessor({
   syntaxHighlight: false,
@@ -12,8 +12,7 @@ const processor = createSatteriMarkdownProcessor({
   hastPlugins: [baseLinksPlugin(base)],
 });
 
-/** Fill `{version}` placeholders: the version is never typed by hand (content book 8.6). */
-export const fill = (text: string) => text.replaceAll('{version}', version);
+export { fill };
 
 /** Block Markdown to HTML. */
 export async function md(text: string | undefined): Promise<string> {

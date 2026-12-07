@@ -48,7 +48,7 @@ Options:
 The config it writes holds the defaults, after a first line that links the file to its JSON Schema for editor validation:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/config.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/config.schema.json
 default_author: null
 current_version: null
 version_files: []

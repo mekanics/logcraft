@@ -315,7 +315,7 @@ mobile-starlight-toc .dropdown { background: var(--color-surface); border-color:
 .lc-release-meta .sl-heading-wrapper.level-h2 { margin: 0; padding: 0; border: 0; }
 .lc-release-meta h2 { font: var(--weight-semibold) var(--text-xl)/1.1 var(--font-mono); letter-spacing: -0.03em; }
 .lc-release-meta p { margin-top: var(--space-2) !important; font: var(--weight-regular) var(--text-sm)/1.4 var(--font-mono); color: var(--color-text-faint); max-width: none; }
-.lc-release-meta p:nth-of-type(2) {
+.lc-release-meta p:nth-of-type(2):not(:has(a)) {
   display: inline-block; font: var(--weight-medium) var(--text-2xs)/1 var(--font-mono);
   padding: 4px 6px 3px; border-radius: var(--radius-sm); color: var(--color-on-accent); background: var(--color-accent);
 }

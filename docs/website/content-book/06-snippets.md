@@ -10,9 +10,26 @@ it must stay in sync with.
 
 ## 6.1 Install
 
-**Used on**: Home (Linux only), `/docs/install` (all), `/docs/guides/coding-agents` (link).
-**Sync with**: the latest GitHub Release asset names; `docs/releasing.md`
-(What a release contains); `Cargo.toml` `rust-version`.
+**Used on**: Home (crates.io and Linux), `/docs/install` (all), `/docs/guides/coding-agents` (link).
+**Sync with**: `README.md` (Installation); the latest GitHub Release asset
+names; `docs/releasing.md` (What a release contains, Publishing to
+crates.io); `Cargo.toml` `rust-version` and `[package.metadata.binstall]`.
+
+### crates.io
+
+With a Rust toolchain. `cargo install` compiles logcraft and needs Rust 1.98
+or newer; `cargo binstall` downloads the release archive for the platform
+instead:
+
+```sh
+cargo install logcraft --locked
+# or, prebuilt:
+cargo binstall logcraft
+```
+
+`--locked` builds with the dependency versions the release was tested with.
+
+### Release archives
 
 Archive names carry no version. `releases/latest/download/<name>` serves the
 latest release; for a pinned version use
@@ -67,9 +84,9 @@ The hash line prints `True`. Add `%LOCALAPPDATA%\logcraft` to your `PATH`.
 > **Note** — The ARM64 Windows build is compiled but not run in release
 > verification, because no ARM64 Windows runner is available.
 
-### From source
+### From the repository
 
-Needs Rust 1.98 or newer:
+Builds `main`, which can hold unreleased changes. Needs Rust 1.98 or newer:
 
 ```sh
 cargo install --git https://github.com/mekanics/logcraft --locked
@@ -79,7 +96,7 @@ cargo install --git https://github.com/mekanics/logcraft --locked
 
 ```console
 $ logcraft --version
-logcraft 0.2.0
+logcraft {version}
 ```
 
 ### Planned channels
@@ -88,7 +105,6 @@ logcraft 0.2.0
 
 | Channel | Status |
 | --- | --- |
-| crates.io and `cargo binstall` | Planned ([#51](https://github.com/mekanics/logcraft/issues/51)) |
 | GitHub Action | Planned ([#58](https://github.com/mekanics/logcraft/issues/58)) |
 | `npx` | Planned ([#60](https://github.com/mekanics/logcraft/issues/60)) |
 | `uvx` | Planned ([#61](https://github.com/mekanics/logcraft/issues/61)) |
@@ -126,7 +142,7 @@ Deleted 1 entry file(s) from .changelogs/
 Between the second `check` and `bundle`, the session committed the entry and
 merged the branch; those git commands are omitted from this block and shown
 in the Quickstart. Caption when used alone: "Real output from logcraft
-0.2.0."
+{version}."
 
 The resulting `CHANGELOG.md`:
 
@@ -237,7 +253,7 @@ jobs:
     name: Changelog
     runs-on: ubuntu-latest
     env:
-      LOGCRAFT_VERSION: 0.2.0
+      LOGCRAFT_VERSION: {version}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -504,7 +520,7 @@ For more information, try '--help'.
 As `gen` writes it:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/entry.schema.json
 title: Add dark mode to the dashboard
 type: feat
 bump: minor
@@ -539,10 +555,10 @@ entry_required:
   paths: ['src/**', 'package.json']
 ```
 
-What `logcraft init` writes (0.2.0):
+What `logcraft init` writes:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/config.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/config.schema.json
 default_author: null
 current_version: null
 version_files: []

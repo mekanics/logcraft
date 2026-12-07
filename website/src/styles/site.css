@@ -293,7 +293,9 @@ figure.code pre, .term pre {
 figure.code pre:focus-visible, .term pre:focus-visible { outline-offset: -2px; box-shadow: none; }
 figure.code code, .term code { font: inherit; background: none; border: 0; padding: 0; white-space: inherit; }
 figure.code[data-lines] pre { padding-left: 0; counter-reset: ln; }
-figure.code[data-lines] .l { display: block; padding-left: 3.25rem; position: relative; min-height: 1.6em; }
+/* One block per line, so files without line numbers keep their line breaks too. */
+figure.code .l { display: block; min-height: 1.6em; }
+figure.code[data-lines] .l { padding-left: 3.25rem; position: relative; }
 figure.code[data-lines] .l::before {
   counter-increment: ln; content: counter(ln);
   position: absolute; left: 0; width: 2.25rem; text-align: right;

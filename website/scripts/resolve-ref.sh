@@ -10,10 +10,18 @@
 #                      the docs would describe unreleased behaviour.
 #   schedule           the latest vX.Y.Z tag
 #
+# A resolved commit without website/ (a release cut before the site existed,
+# such as v0.2.0 and v0.3.0) is skipped, not failed: the script writes
+# `build=false`, prints a notice, and exits 0, so the weekly run stays green
+# until the first release that contains the site.
+#
 # Inputs (environment): EVENT_NAME, HEAD_SHA, INPUT_REF. Needs full history
-# (fetch-depth: 0). Writes `ref` and `sha` to $GITHUB_OUTPUT when set.
-# Exit 0 on success, 1 when the event names a commit that must not be built,
-# 2 when it could not decide (no tags, unknown event).
+# (fetch-depth: 0). Writes `ref`, `sha`, and `build` (true|false) to
+# $GITHUB_OUTPUT when set.
+# Exit 0 on success or skip, 1 when the event names a commit that must not be
+# built, 2 when it could not decide (no tags, unknown event).
+#
+# Tests: website/scripts/resolve-ref.test.sh (`pnpm test:scripts`).
 set -euo pipefail
 
 release_tag='^v[0-9]+\.[0-9]+\.[0-9]+$'
@@ -68,10 +76,21 @@ $pending"
 esac
 
 sha="$(git rev-parse --verify --quiet "${ref}^{commit}")" || fail "unknown ref: $ref"
+
+output() {
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    { echo "ref=$ref"; echo "sha=$sha"; echo "build=$1"; } >> "$GITHUB_OUTPUT"
+  fi
+}
+
+if ! git cat-file -e "${sha}:website/package.json" 2>/dev/null; then
+  echo "::notice title=Website not built::$ref ($sha) has no website/; nothing to build or deploy."
+  output false
+  exit 0
+fi
+
 if [ "$ref" != "HEAD" ]; then
   git checkout --quiet --detach "$sha"
 fi
 echo "resolve-ref: building $ref ($sha)"
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  { echo "ref=$ref"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
-fi
+output true

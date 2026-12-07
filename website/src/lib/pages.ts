@@ -6,6 +6,14 @@ import { absolutizeLinks, frontMatter, tidy } from './agent-markdown';
 import { fill } from './markdown';
 import { href, version } from './site';
 
+/** `{version}` filled in every string of a page's front matter, so no field can miss it. */
+function fillAll<T>(value: T): T {
+  if (typeof value === 'string') return fill(value) as T;
+  if (Array.isArray(value)) return value.map(fillAll) as T;
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fillAll(v)])) as T;
+  return value;
+}
+
 export interface Link { label: string; href: string }
 interface Section { label: string; title: string; body?: string; link?: Link }
 type Block =
@@ -50,13 +58,13 @@ export interface WhyData {
 export async function home(): Promise<HomeData> {
   const entry = await getEntry('pages', 'home');
   if (!entry) throw new Error('src/content/pages/home.md is missing');
-  return entry.data as unknown as HomeData;
+  return fillAll(entry.data as unknown as HomeData);
 }
 
 export async function why(): Promise<WhyData> {
   const entry = await getEntry('pages', 'why');
   if (!entry) throw new Error('src/content/pages/why.md is missing');
-  return entry.data as unknown as WhyData;
+  return fillAll(entry.data as unknown as WhyData);
 }
 
 const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code.replace(/\n$/, '')}\n\`\`\``;
@@ -105,10 +113,10 @@ export function homeTwin(d: HomeData): string {
     d.proof.body,
     d.proof.links.map((l) => `- ${mdLink(l)}`).join('\n'),
     `## ${d.install.title}`,
-    d.install.archive.body,
-    fence('sh', d.install.archive.code),
     d.install.source.body,
     fence('sh', d.install.source.code),
+    d.install.archive.body,
+    fence('sh', d.install.archive.code),
     mdLink(d.install.link!),
     `## ${d.faq.title}`,
     ...d.faq.items.flatMap((i) => [`### ${i.q}`, i.a, ...(i.link ? [mdLink(i.link)] : [])]),

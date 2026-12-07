@@ -6,7 +6,8 @@ Copy in this chapter is final: paste it as written. Text in `[brackets]` is an
 instruction to the builder, not copy. Terminal blocks are verbatim output from
 logcraft, captured on 2026-12-07 in a throwaway git repository with the branch
 build at `dc663ce`; the released 0.2.0 binary produced identical output for
-these sessions. Scripts that reproduce every capture are listed in
+these sessions. Re-run on 2026-12-07 with the 0.3.0 build: every session on
+this page printed the same output. Scripts that reproduce every capture are listed in
 [Maintenance](09-maintenance.md#94-captured-output).
 
 ---
@@ -23,7 +24,7 @@ these sessions. Scripts that reproduce every capture are listed in
 
 [Eyebrow, small text above the headline]
 
-v0.2.0 · MIT · one binary for Linux, macOS, and Windows
+v{version} · MIT · one binary for Linux, macOS, and Windows
 
 [H1]
 
@@ -43,7 +44,8 @@ CI checks that the entry is there. At release, one command writes the
 - Text link under the buttons: **View the source on GitHub** → `https://github.com/mekanics/logcraft`
 
 [Hero visual: the terminal block below, as real text in a `<pre>`. Caption
-under it, small: "Real output from logcraft 0.2.0." No typing animation.]
+under it, small: "Real output from logcraft {version}." No typing animation.
+`{version}` is the release version, filled in at build time.]
 
 ```console
 $ logcraft check --base main
@@ -258,18 +260,14 @@ for yours.
 | Version file | Field logcraft writes |
 | --- | --- |
 | `package.json` | top-level `version` |
-| `Cargo.toml` | `package.version`, or `workspace.package.version` in a workspace root |
+| `Cargo.toml` | `package.version` and `workspace.package.version`, updated together |
+| `Cargo.lock` | the `[[package]]` entries of your own crates |
 | `pyproject.toml` | `project.version` and `tool.poetry.version` |
 | `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Build.props` | `<Version>` and/or `<VersionPrefix>` |
 
 [Small print under the table] No version file? Set `current_version` in the
 config and logcraft computes the next version without writing a manifest.
 logcraft does not tag, push, or publish; those stay in your release process.
-
-[Builder note: when the release that contains #70 ships, add the row
-"`Cargo.lock` | the `[[package]]` entries of your own crates", and change the
-`Cargo.toml` cell to "`package.version` and `workspace.package.version`,
-updated together". Change nothing else.]
 
 ### Section 7 — Proof
 
@@ -278,12 +276,12 @@ updated together". Change nothing else.]
 ## logcraft releases itself with logcraft
 
 Every change to logcraft ships with an entry in `.changelogs/`, CI runs
-`logcraft check` on every pull request, and `logcraft bundle` wrote the 0.2.0
-section of its `CHANGELOG.md`. Read them in the repository.
+`logcraft check` on every pull request, and `logcraft bundle` wrote each
+release section of its `CHANGELOG.md`. Read them in the repository.
 
 [Two text links side by side]
 
-- **The 0.2.0 changelog** → `/changelog#020---2026-12-07`
+- **The changelog** → `/changelog`
 - **The pending entries on GitHub** → `https://github.com/mekanics/logcraft/tree/main/.changelogs`
 
 ### Section 8 — Install
@@ -292,9 +290,18 @@ section of its `CHANGELOG.md`. Read them in the repository.
 
 ## Install
 
-logcraft is one binary with no runtime. Download the archive for your
-platform from the latest GitHub Release, check it, and put `logcraft` on your
-`PATH`. Linux x86_64:
+With Cargo, install it from crates.io. `cargo install` compiles it and needs
+Rust 1.98 or newer; `cargo binstall` downloads the release archive instead:
+
+```sh
+cargo install logcraft --locked
+# or, prebuilt:
+cargo binstall logcraft
+```
+
+No Rust toolchain? logcraft is one binary with no runtime. Download the
+archive for your platform from the latest GitHub Release, check it, and put
+`logcraft` on your `PATH`. Linux x86_64:
 
 ```sh
 curl -fsSLO https://github.com/mekanics/logcraft/releases/latest/download/logcraft-x86_64-unknown-linux-musl.tar.gz
@@ -304,13 +311,10 @@ tar -xzf logcraft-x86_64-unknown-linux-musl.tar.gz
 sudo mv logcraft-x86_64-unknown-linux-musl/logcraft /usr/local/bin/
 ```
 
-Or build it from source with Rust 1.98 or newer:
+[Builder note: crates.io leads, as in `README.md`. Show the two blocks side by
+side or stacked, crates.io first.]
 
-```sh
-cargo install --git https://github.com/mekanics/logcraft --locked
-```
-
-[Link] **Archives for macOS, Windows, and ARM** → `/docs/install`
+[Link] **Every install option, including macOS, Windows, and ARM** → `/docs/install`
 
 ### Section 9 — FAQ
 
@@ -335,7 +339,7 @@ trailer, which skips the entry requirement for a change that needs no entry.
 ### Which languages does it work with?
 
 Any. Entries and the changelog are language-neutral. logcraft can write the
-version into `package.json`, `Cargo.toml`, `pyproject.toml`, and MSBuild
+version into `package.json`, `Cargo.toml` and `Cargo.lock`, `pyproject.toml`, and MSBuild
 project files. For anything else, set `current_version` in the config and
 update your manifest yourself.
 
@@ -351,7 +355,7 @@ heading. [Link: Add logcraft to an existing project →
 
 Partly. One `.changelogs/` directory produces one version and one changelog
 file. A Cargo workspace that shares one version works: list the root
-`Cargo.toml`. Versioning several
+`Cargo.toml` and `Cargo.lock`. Versioning several
 packages independently from one command is not supported; [#68] tracks it.
 [Link: Monorepos and workspaces → `/docs/concepts/monorepos`]
 
@@ -441,11 +445,12 @@ fits, and where another tool fits better.
 - It does not version several packages independently from one command
   ([#68](https://github.com/mekanics/logcraft/issues/68)).
 - It does not support prerelease versions.
-- It is not on crates.io, Homebrew, npm, or PyPI yet
-  ([#51](https://github.com/mekanics/logcraft/issues/51),
+- It is not on Homebrew, npm, or PyPI yet
+  ([#46](https://github.com/mekanics/logcraft/issues/46),
   [#60](https://github.com/mekanics/logcraft/issues/60),
-  [#61](https://github.com/mekanics/logcraft/issues/61)). Install it from a
-  GitHub Release or build it with Cargo.
+  [#61](https://github.com/mekanics/logcraft/issues/61)). Install it from
+  crates.io with `cargo install` or `cargo binstall`, or from a GitHub
+  Release.
 
 ## Compared with other tools
 
@@ -456,7 +461,7 @@ fits, and where another tool fits better.
 | --- | --- | --- | --- | --- | --- | --- |
 | **Source of changelog lines** | One YAML entry file per change | One Markdown file per change (YAML front matter) | Conventional Commit messages | Git history (Conventional Commits or regex parsers) | One news fragment file per change | One YAML file per change |
 | **Where the bump comes from** | Each entry declares one; the highest wins | Each changeset declares one per package | Commit prefixes (`fix:`, `feat:`, `!`) | Commit prefixes, with `--bump` | You supply the version | Each kind's `auto` setting, with `batch auto` |
-| **Writes the version into manifests** | Yes: `package.json`, `Cargo.toml`, `pyproject.toml`, MSBuild | Yes: `package.json` of each package | Yes, per release type | Prints the next version (`--bumped-version`) | No | Yes, through regex `replacements` |
+| **Writes the version into manifests** | Yes: `package.json`, `Cargo.toml` and `Cargo.lock`, `pyproject.toml`, MSBuild | Yes: `package.json` of each package | Yes, per release type | Prints the next version (`--bumped-version`) | No | Yes, through regex `replacements` |
 | **Fails CI when a change has no entry** | `check --base`, with path rules in config | `status --since` | Not applicable (no entry files) | Not applicable | `check` (compares with `origin/main` by default) | No such command in its CLI reference |
 | **Opt-out for a change** | `Changelog: skip` commit trailer, or `--allow-missing` | `add --empty` | Not applicable | Not applicable | — | Not applicable |
 | **Without a terminal** | Never prompts; exits 2 naming each missing flag | `add` is interactive | Runs as a GitHub Action or CLI | Non-interactive | `create --content`; `build --yes` | `new` never prompts when `CI=true` or `--interactive=false` |

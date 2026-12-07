@@ -63,7 +63,7 @@ Options:
 | Option | Effect |
 | --- | --- |
 | `-h`, `--help` | Print help. `logcraft <command> --help` prints the help of one command. |
-| `-V`, `--version` | Print `logcraft` and the version, for example `logcraft 0.2.0`. |
+| `-V`, `--version` | Print `logcraft` and the version, for example `logcraft {version}`. |
 
 ## Conventions shared by every command
 

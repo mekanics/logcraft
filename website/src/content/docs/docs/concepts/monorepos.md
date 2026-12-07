@@ -29,13 +29,13 @@ logcraft then runs from the root, and contributors never type the path. See [Con
 
 ### One version for a Cargo workspace
 
-A Cargo workspace whose crates share one version can release it from the root: list the root `Cargo.toml`. logcraft reads and writes `package.version`, or `workspace.package.version` when that is the only version in the root manifest. Members that set `version.workspace = true` take the new version from the root; logcraft does not write them. A member `Cargo.toml` whose version is inherited is rejected if you list it in `version_files`.
+A Cargo workspace whose crates share one version can release it from the root: list the root `Cargo.toml` and `Cargo.lock`.
 
-logcraft 0.2.0 does not write `Cargo.lock`. Refresh it with Cargo after `bundle`, for example with `cargo update -p <crate> --offline`, or a build with `--locked` fails.
+```yaml
+version_files: [Cargo.toml, Cargo.lock]
+```
 
-:::note[Next release]
-The next release lists `Cargo.lock` in `version_files` ([#70](https://github.com/mekanics/logcraft/issues/70)), and `bundle` then updates the lock entries of the root crate and every member that inherits the workspace version. A root `Cargo.toml` with both a literal `package.version` and a `workspace.package.version` must keep them equal, and `bundle` writes both. See [Write the version into your manifests](../../guides/version-files/#rust).
-:::
+`bundle` writes `workspace.package.version` in the root `Cargo.toml`, and `package.version` too if the root has a literal one; the two must agree. Members that set `version.workspace = true` take the new version from the root, and `bundle` updates their entries in `Cargo.lock`, so a build with `--locked` passes. logcraft does not write member manifests, and rejects a member `Cargo.toml` whose version is inherited if you list it in `version_files`. A member with its own literal version keeps it. See [Write the version into your manifests](../../guides/version-files/#rust).
 
 ### One logcraft project per package
 

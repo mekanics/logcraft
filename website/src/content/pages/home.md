@@ -20,7 +20,7 @@ hero:
   primary: { label: Install logcraft, href: /docs/install }
   secondary: { label: Try the quickstart, href: /docs/quickstart }
   source: { label: View the source on GitHub, href: "https://github.com/mekanics/logcraft" }
-  caption: Real output from logcraft 0.2.0.
+  caption: Real output from logcraft {version}.
   terminal:
     session: |
       $ logcraft check --base main
@@ -209,7 +209,8 @@ versions:
     | Version file | Field logcraft writes |
     | --- | --- |
     | `package.json` | top-level `version` |
-    | `Cargo.toml` | `package.version`, or `workspace.package.version` in a workspace root |
+    | `Cargo.toml` | `package.version` and `workspace.package.version`, updated together |
+    | `Cargo.lock` | the `[[package]]` entries of your own crates |
     | `pyproject.toml` | `project.version` and `tool.poetry.version` |
     | `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Build.props` | `<Version>` and/or `<VersionPrefix>` |
   note: |
@@ -222,10 +223,10 @@ proof:
   title: logcraft releases itself with logcraft
   body: |
     Every change to logcraft ships with an entry in `.changelogs/`, CI runs
-    `logcraft check` on every pull request, and `logcraft bundle` wrote the 0.2.0
-    section of its `CHANGELOG.md`. Read them in the repository.
+    `logcraft check` on every pull request, and `logcraft bundle` wrote each
+    release section of its `CHANGELOG.md`. Read them in the repository.
   links:
-    - { label: The 0.2.0 changelog, href: "/changelog/#020---2026-12-07" }
+    - { label: The changelog, href: /changelog/ }
     - { label: The pending entries on GitHub, href: "https://github.com/mekanics/logcraft/tree/main/.changelogs" }
 
 install:
@@ -233,9 +234,9 @@ install:
   title: Install
   archive:
     body: |
-      logcraft is one binary with no runtime. Download the archive for your
-      platform from the latest GitHub Release, check it, and put `logcraft` on your
-      `PATH`. Linux x86_64:
+      No Rust toolchain? logcraft is one binary with no runtime. Download the
+      archive for your platform from the latest GitHub Release, check it, and put
+      `logcraft` on your `PATH`. Linux x86_64:
     code: |
       curl -fsSLO https://github.com/mekanics/logcraft/releases/latest/download/logcraft-x86_64-unknown-linux-musl.tar.gz
       curl -fsSLO https://github.com/mekanics/logcraft/releases/latest/download/logcraft-x86_64-unknown-linux-musl.tar.gz.sha256
@@ -243,10 +244,12 @@ install:
       tar -xzf logcraft-x86_64-unknown-linux-musl.tar.gz
       sudo mv logcraft-x86_64-unknown-linux-musl/logcraft /usr/local/bin/
   source:
-    body: "Or build it from source with Rust 1.98 or newer:"
+    body: "With Cargo, install it from crates.io. `cargo install` compiles it and needs Rust 1.98 or newer; `cargo binstall` downloads the release archive instead:"
     code: |
-      cargo install --git https://github.com/mekanics/logcraft --locked
-  link: { label: Archives for macOS, Windows, and ARM, href: /docs/install }
+      cargo install logcraft --locked
+      # or, prebuilt:
+      cargo binstall logcraft
+  link: { label: Every install option, including macOS, Windows, and ARM, href: /docs/install }
 
 faq:
   label: questions
@@ -266,8 +269,8 @@ faq:
     - q: Which languages does it work with?
       a: |
         Any. Entries and the changelog are language-neutral. logcraft can write the
-        version into `package.json`, `Cargo.toml`, `pyproject.toml`, and MSBuild
-        project files. For anything else, set `current_version` in the config and
+        version into `package.json`, `Cargo.toml` and `Cargo.lock`, `pyproject.toml`,
+        and MSBuild project files. For anything else, set `current_version` in the config and
         update your manifest yourself.
     - q: Can I keep my existing `CHANGELOG.md`?
       a: |
@@ -280,7 +283,7 @@ faq:
       a: |
         Partly. One `.changelogs/` directory produces one version and one changelog
         file. A Cargo workspace that shares one version works: list the root
-        `Cargo.toml`. Versioning several
+        `Cargo.toml` and `Cargo.lock`. Versioning several
         packages independently from one command is not supported; [#68](https://github.com/mekanics/logcraft/issues/68) tracks it.
       link: { label: Monorepos and workspaces, href: /docs/concepts/monorepos }
     - q: Does logcraft tag, push, or publish?

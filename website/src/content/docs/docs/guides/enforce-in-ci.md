@@ -53,7 +53,7 @@ jobs:
     name: Changelog
     runs-on: ubuntu-latest
     env:
-      LOGCRAFT_VERSION: 0.2.0
+      LOGCRAFT_VERSION: {version}
     steps:
       - uses: actions/checkout@v7
         with:

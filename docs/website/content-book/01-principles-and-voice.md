@@ -149,6 +149,15 @@ and in titles. In code formatting (`logcraft`) only when it is the command.
 - Never skip a level (H2 to H4). Never put a link or code-only text in an H2 unless the H2 names a command or key.
 - **Headings are stable.** A heading's slug is an anchor that agents, other pages, and search results link to. Renaming a heading needs a redirect entry in the anchor map (see [Maintenance](09-maintenance.md#95-stable-urls-and-anchors)).
 
+### The release version
+
+Never type the current release version by hand. Write `{version}`, in prose,
+inline code, and code blocks alike (`logcraft {version}`,
+`LOGCRAFT_VERSION: {version}`, `…/v{version}/schemas/…`); the build fills in
+the version from `Cargo.toml` at the release tag. Keep a version literal only
+when it is history ("added in 0.2.0") or belongs to an example project (the
+Quickstart's `0.1.0` → `0.2.0`).
+
 ### Code blocks
 
 - Every block has a language: `sh` for commands, `console` for a session
@@ -248,5 +257,5 @@ human skimmers too.
    their content in the HTML. The Markdown twin has every tab as a sub-heading.
 8. **Point to the machine-readable source.** When a page describes a format,
    link the JSON Schema or the `--help` output it comes from.
-9. **Name the version.** Agent-facing pages carry "Applies to logcraft 0.2.0"
+9. **Name the version.** Agent-facing pages carry "Applies to logcraft {version}"
    under the H1, generated from the release tag.

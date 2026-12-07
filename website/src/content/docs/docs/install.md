@@ -1,6 +1,6 @@
 ---
 title: Install logcraft
-description: 'Download the archive for your platform from the latest GitHub Release, check its SHA-256, and put logcraft on your PATH; or build it with cargo install --git.'
+description: 'Install logcraft from crates.io with cargo install logcraft --locked or cargo binstall logcraft, or download the release archive for your platform.'
 type: how-to
 sidebar:
   label: Install
@@ -10,9 +10,27 @@ next:
   label: Quickstart
 ---
 
-Download the archive for your platform from the latest GitHub Release, check its SHA-256, and put `logcraft` on your `PATH`; or build it with `cargo install --git`.
+Install logcraft from crates.io with `cargo install logcraft --locked` or `cargo binstall logcraft`, or download the archive for your platform from the latest GitHub Release and put `logcraft` on your `PATH`.
 
-These are the two ways to install logcraft today. Other channels are planned and listed at the end of this page.
+Other channels are planned and listed at the end of this page.
+
+## Install from crates.io
+
+With a Rust toolchain, install the latest release from crates.io:
+
+```sh
+cargo install logcraft --locked
+```
+
+`cargo install` compiles logcraft and needs Rust 1.98 or newer. `--locked` builds with the dependency versions the release was tested with.
+
+To skip the compile, use [`cargo binstall`](https://github.com/cargo-bins/cargo-binstall). It downloads the release archive for your platform from GitHub Releases:
+
+```sh
+cargo binstall logcraft
+```
+
+Both put `logcraft` in Cargo's bin directory, `~/.cargo/bin` by default. To install a specific version, pass `--version <version>` to `cargo install`, or use `cargo binstall logcraft@<version>`.
 
 ## Download a release archive
 
@@ -79,15 +97,15 @@ The hash line prints `True`. Add `%LOCALAPPDATA%\logcraft` to your `PATH`.
 The ARM64 Windows build (`aarch64-pc-windows-msvc`) is compiled but not run in release verification, because no ARM64 Windows runner is available.
 :::
 
-## Build from source
+## Build from the repository
 
-Building logcraft from source needs Rust 1.98 or newer:
+Building logcraft from its repository needs Rust 1.98 or newer:
 
 ```sh
 cargo install --git https://github.com/mekanics/logcraft --locked
 ```
 
-This builds the latest commit on `main`, which can hold changes that are not released yet. The archives above are the released version.
+This builds the latest commit on `main`, which can hold changes that are not released yet. crates.io and the archives above are the released version.
 
 ## Check the installation
 
@@ -95,7 +113,7 @@ Run `logcraft --version`. It prints the installed version:
 
 ```console
 $ logcraft --version
-logcraft 0.2.0
+logcraft {version}
 ```
 
 ## Install in CI
@@ -108,7 +126,6 @@ These channels are not available yet. Each has an open issue:
 
 | Channel | Status |
 | --- | --- |
-| crates.io and `cargo binstall` | Planned ([#51](https://github.com/mekanics/logcraft/issues/51)) |
 | GitHub Action | Planned ([#58](https://github.com/mekanics/logcraft/issues/58)) |
 | `npx` | Planned ([#60](https://github.com/mekanics/logcraft/issues/60)) |
 | `uvx` | Planned ([#61](https://github.com/mekanics/logcraft/issues/61)) |

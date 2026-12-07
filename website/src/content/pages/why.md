@@ -37,11 +37,12 @@ sections:
       - It does not version several packages independently from one command
         ([#68](https://github.com/mekanics/logcraft/issues/68)).
       - It does not support prerelease versions.
-      - It is not on crates.io, Homebrew, npm, or PyPI yet
-        ([#51](https://github.com/mekanics/logcraft/issues/51),
+      - It is not on Homebrew, npm, or PyPI yet
+        ([#46](https://github.com/mekanics/logcraft/issues/46),
         [#60](https://github.com/mekanics/logcraft/issues/60),
-        [#61](https://github.com/mekanics/logcraft/issues/61)). Install it from a
-        GitHub Release or build it with Cargo.
+        [#61](https://github.com/mekanics/logcraft/issues/61)). Install it from
+        crates.io with `cargo install` or `cargo binstall`, or from a GitHub
+        Release.
   - id: compared
     label: compared
     title: Compared with other tools
@@ -50,7 +51,7 @@ sections:
       | --- | --- | --- | --- | --- | --- | --- |
       | **Source of changelog lines** | One YAML entry file per change | One Markdown file per change (YAML front matter) | Conventional Commit messages | Git history (Conventional Commits or regex parsers) | One news fragment file per change | One YAML file per change |
       | **Where the bump comes from** | Each entry declares one; the highest wins | Each changeset declares one per package | Commit prefixes (`fix:`, `feat:`, `!`) | Commit prefixes, with `--bump` | You supply the version | Each kind's `auto` setting, with `batch auto` |
-      | **Writes the version into manifests** | Yes: `package.json`, `Cargo.toml`, `pyproject.toml`, MSBuild | Yes: `package.json` of each package | Yes, per release type | Prints the next version (`--bumped-version`) | No | Yes, through regex `replacements` |
+      | **Writes the version into manifests** | Yes: `package.json`, `Cargo.toml` and `Cargo.lock`, `pyproject.toml`, MSBuild | Yes: `package.json` of each package | Yes, per release type | Prints the next version (`--bumped-version`) | No | Yes, through regex `replacements` |
       | **Fails CI when a change has no entry** | `check --base`, with path rules in config | `status --since` | Not applicable (no entry files) | Not applicable | `check` (compares with `origin/main` by default) | No such command in its CLI reference |
       | **Opt-out for a change** | `Changelog: skip` commit trailer, or `--allow-missing` | `add --empty` | Not applicable | Not applicable | — | Not applicable |
       | **Without a terminal** | Never prompts; exits 2 naming each missing flag | `add` is interactive | Runs as a GitHub Action or CLI | Non-interactive | `create --content`; `build --yes` | `new` never prompts when `CI=true` or `--interactive=false` |

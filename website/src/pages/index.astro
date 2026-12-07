@@ -169,12 +169,12 @@ const titles = Object.fromEntries(await Promise.all(sections.map(async (s) => [s
         <h2 id="install-h" set:html={titles[d.install.title]} />
         <div class="split">
           <div class="col-5 stack">
-            <div class="sect-prose" set:html={archive} />
-            <CodeFile text={d.install.archive.code} lang="sh" name="Linux x86_64" />
-          </div>
-          <div class="col-5 stack">
             <div class="sect-prose" set:html={source} />
             <CodeFile text={d.install.source.code} lang="sh" />
+          </div>
+          <div class="col-5 stack">
+            <div class="sect-prose" set:html={archive} />
+            <CodeFile text={d.install.archive.code} lang="sh" />
           </div>
         </div>
         <p class="sect-link"><a class="link more" href={linkHref(d.install.link!.href)}>{d.install.link!.label}</a></p>

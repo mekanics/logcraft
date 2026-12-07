@@ -73,8 +73,24 @@ Checked on 2026-12-07.
 | The Linux musl archive installs and runs: extracts to `logcraft-x86_64-unknown-linux-musl/`, checksum passes, prints `logcraft 0.2.0` | Downloaded, `sha256sum -c`, ran it |
 | The Windows zip holds `logcraft.exe` at its top level, with no directory | Listed the zip's contents |
 | The macOS archive extracts to `logcraft-aarch64-apple-darwin/` | Listed the archive's contents. Not run: no macOS machine available. |
-| logcraft is not on crates.io | crates.io API returned 404 for `logcraft` |
+| logcraft is not on crates.io | crates.io API returned 404 for `logcraft`. Superseded by 10.4 |
 | Every captured block in this book | `capture.sh` (9.4) with both the branch build and the released 0.2.0 binary; outputs identical apart from timestamps |
 | 0.2.0 rejects `Cargo.lock` in `version_files`; `main` accepts it | Ran both binaries on the same project |
 | The built-in `fix` heading is "Fixes" | `src/entry.rs`, `display_heading`; captured `list` and `bundle` output |
 | An uncommitted entry does not satisfy `check --base` | Captured (9.4, "uncommitted entry") |
+
+## 10.4 logcraft 0.3.0 facts
+
+Checked on 2026-12-07, after 0.3.0 was released.
+
+| Fact | How it was checked |
+| --- | --- |
+| crates.io has `logcraft` 0.3.0 and 0.2.0 | crates.io API `/api/v1/crates/logcraft`: `max_stable_version` 0.3.0 |
+| `cargo install logcraft --locked` installs 0.3.0 | Ran it into a temporary root; the binary prints `logcraft 0.3.0` |
+| `cargo binstall logcraft` installs the release archive | Ran cargo-binstall 1.29.0 with `--disable-strategies quick-install,compile`; the binary prints `logcraft 0.3.0` |
+| The Linux musl archive from `releases/latest/download/` is 0.3.0 | Downloaded, `sha256sum -c` → OK, ran it |
+| The `v0.3.0` schema URLs resolve | `curl` → HTTP 200 for both schemas |
+| Issues #51 and #70 are closed; #46, #58, #60, #61, #68, #110 are open | `gh issue view` |
+| `Cargo.lock` is a version file: `bundle` prints `Updated Cargo.lock`, and `cargo build --locked` passes afterwards, for a single crate and for a workspace whose members inherit the version | Ran the 0.3.0 build on `cargo new` projects |
+| A listed member that inherits its version, a root whose two versions disagree, and a lock with no `Cargo.toml` beside it fail with the messages on the version-file pages | Ran the 0.3.0 build |
+| Every other captured block is unchanged in 0.3.0 | `capture.sh` (9.4) with the 0.2.0 and 0.3.0 binaries; outputs identical apart from timestamps, the version in modeline URLs, and git commit hashes |

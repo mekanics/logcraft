@@ -21,7 +21,7 @@ afterwards.
 You need:
 
 - logcraft on your `PATH`. Run `logcraft --version`; it prints
-  `logcraft 0.2.0`. If not, see [Install logcraft](../install/).
+  `logcraft {version}`. If not, see [Install logcraft](../install/).
 - git 2.28 or newer, with a name and email configured. If `git config
   user.name` prints nothing, set them for the practice repository after
   step 1 with `git config user.name "<your-name>"` and
@@ -121,7 +121,7 @@ at the file:
 
 ```console
 $ cat .changelogs/*-greet-users-by-name.yml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v{version}/schemas/entry.schema.json
 title: Greet users by name
 type: feat
 bump: minor

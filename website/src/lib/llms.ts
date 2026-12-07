@@ -9,7 +9,7 @@
 // Reference, Why logcraft under Concepts).
 import template from '../llms-template.md?raw';
 import { docPath, docsBySidebarGroup } from './agent-markdown';
-import { version } from './site';
+import { fill, version } from './site';
 
 /** `/docs/install/` -> `docs/install.md`, relative to llms.txt so it resolves with or without the base. */
 const relativeTwin = (pagePath: string) => `${pagePath.replace(/^\/+|\/+$/g, '') || 'index'}.md`;
@@ -36,7 +36,7 @@ export async function llmsTxt(): Promise<string> {
       const lines = docs
         .map((doc) => ({ doc, link: relativeTwin(docPath(doc)) }))
         .filter(({ link }) => !linked.has(link))
-        .map(({ doc, link }) => `- [${doc.data.title}](${link})${doc.data.description ? `: ${doc.data.description}` : ''}`);
+        .map(({ doc, link }) => fill(`- [${doc.data.title}](${link})${doc.data.description ? `: ${doc.data.description}` : ''}`));
       const extra = extras.find((e) => e.heading === group);
       if (extra) lines.push(extra.body);
       return lines.length ? `## ${group}\n\n${lines.join('\n')}` : '';
