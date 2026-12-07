@@ -3,6 +3,7 @@
 **Date**: 2026-11-18
 **Status**: Accepted
 **Deciders**: Project maintainer
+**Amended by**: [ADR-016](./ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md)
 
 ## Context
 
