@@ -86,10 +86,67 @@ mod tests {
         assert_eq!(extract(source).unwrap(), "2.1.0");
     }
 
+    /// L9: two disagreeing literals must not let `package.version` win silently.
     #[test]
-    fn extract_prefers_package_over_workspace_package() {
+    fn extract_rejects_package_and_workspace_package_that_disagree() {
         let source = "[workspace.package]\nversion = \"2.0.0\"\n\n[package]\nversion = \"1.0.0\"\n";
+        assert_eq!(
+            extract(source).unwrap_err(),
+            "package.version is 1.0.0 but workspace.package.version is 2.0.0; set [package] version.workspace = true to release the workspace version, or remove [workspace.package] version if no member inherits it"
+        );
+    }
+
+    /// L9: a disagreeing file is never half-written.
+    #[test]
+    fn splice_rejects_package_and_workspace_package_that_disagree() {
+        let source = "[workspace.package]\nversion = \"2.0.0\"\n\n[package]\nversion = \"1.0.0\"\n";
+        let err = splice(source, "1.1.0").unwrap_err();
+        assert!(err.contains("package.version is 1.0.0"), "got: {err}");
+        assert!(
+            err.contains("workspace.package.version is 2.0.0"),
+            "got: {err}"
+        );
+    }
+
+    /// L8: equal literals release that version.
+    #[test]
+    fn extract_reads_package_and_workspace_package_that_agree() {
+        let source = "[workspace.package]\nversion = \"1.0.0\"\n\n[package]\nversion = \"1.0.0\"\n";
         assert_eq!(extract(source).unwrap(), "1.0.0");
+    }
+
+    /// L8: equal literals are both written, so no member is left behind.
+    #[test]
+    fn splice_writes_package_and_workspace_package_that_agree() {
+        let source = "[workspace]\nmembers = [\"a\"]\n\n[workspace.package]\nversion = \"1.0.0\" # members inherit\n\n[package]\nname = \"root\"\nversion = \"1.0.0\" # the root crate\n";
+        let after = splice(source, "1.1.0").unwrap();
+        assert!(
+            after.contains("version = \"1.1.0\" # members inherit"),
+            "got: {after}"
+        );
+        assert!(
+            after.contains("version = \"1.1.0\" # the root crate"),
+            "got: {after}"
+        );
+        assert!(!after.contains("1.0.0"), "got: {after}");
+        assert_eq!(extract(&after).unwrap(), "1.1.0");
+    }
+
+    /// A root crate that inherits its own version releases the workspace version.
+    #[test]
+    fn extract_reads_workspace_version_for_a_root_that_inherits_it() {
+        let source = "[workspace.package]\nversion = \"2.1.0\"\n\n[package]\nname = \"root\"\nversion.workspace = true\n";
+        assert_eq!(extract(source).unwrap(), "2.1.0");
+    }
+
+    #[test]
+    fn splice_writes_only_workspace_version_for_a_root_that_inherits_it() {
+        let source = "[workspace.package]\nversion = \"2.1.0\"\n\n[package]\nname = \"root\"\nversion.workspace = true\n";
+        let after = splice(source, "2.2.0").unwrap();
+        assert_eq!(
+            after,
+            "[workspace.package]\nversion = \"2.2.0\"\n\n[package]\nname = \"root\"\nversion.workspace = true\n"
+        );
     }
 
     #[test]
@@ -102,13 +159,23 @@ mod tests {
         );
     }
 
+    /// L10: a member manifest must point at the file to list instead.
     #[test]
-    fn extract_rejects_workspace_inherited_version() {
+    fn extract_rejects_a_member_that_inherits_its_version() {
         let source = "[package]\nname = \"foo\"\nversion.workspace = true\n";
-        let err = extract(source).unwrap_err();
+        assert_eq!(
+            extract(source).unwrap_err(),
+            "package.version is inherited from the workspace (version.workspace = true); list the workspace root's Cargo.toml instead"
+        );
+    }
+
+    #[test]
+    fn splice_rejects_a_member_that_inherits_its_version() {
+        let source = "[package]\nname = \"foo\"\nversion = { workspace = true }\n";
+        let err = splice(source, "1.1.0").unwrap_err();
         assert!(
-            err.contains("workspace inheritance"),
-            "error should explain the inherited version, got: {err}"
+            err.contains("list the workspace root's Cargo.toml instead"),
+            "got: {err}"
         );
     }
 
