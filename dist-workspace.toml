@@ -48,6 +48,14 @@ container = { image = "quay.io/pypa/manylinux_2_28_x86_64", host = "x86_64-unkno
 runner = "ubuntu-22.04-arm"
 container = { image = "quay.io/pypa/manylinux_2_28_aarch64", host = "aarch64-unknown-linux-musl" }
 
+# Cross-build aarch64 Windows on a Windows x64 runner with plain cargo; dist runs
+# 'rustup target add aarch64-pc-windows-msvc' and the image's VS install has the arm64
+# build tools. dist's default is the messense/cargo-xwin container, whose rustc is older
+# than our rust-version.
+[dist.github-custom-runners.aarch64-pc-windows-msvc]
+runner = "windows-2022"
+host = "x86_64-pc-windows-msvc"
+
 # Pin every third-party action the generated release.yml uses to a full commit SHA, so a
 # moved or compromised tag cannot run new code with contents: write. dist emits no version
 # comment, so the tag each SHA was resolved from is noted here; Renovate does not update these.
