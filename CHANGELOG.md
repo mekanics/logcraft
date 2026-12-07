@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0] - 2026-12-07
+
+### Features
+- Keep Cargo.lock in sync: list it in version_files and bundle bumps the project's own entries (#70) (Alexandre Joly)
+- Publish logcraft to crates.io with each release: install with cargo install or cargo binstall (#51) (Alexandre Joly)
+
+### Bug Fixes
+- Reject a root Cargo.toml whose package and workspace versions disagree, and point inherited member versions at the workspace root (#70) (Alexandre Joly)
+
 ## [0.2.0] - 2026-12-07
 
 ### Features
