@@ -1,0 +1,91 @@
+---
+// The footer, on every page (content book 2.3 and 8.3, DESIGN.md "Footer").
+// Docs pages render it from the Starlight Footer override, inside the content
+// column; marketing pages render it full width.
+import BrandMark from './BrandMark.astro';
+import Icon from './Icon.astro';
+import { href, links, version } from '../lib/site';
+
+interface Props {
+  /** Site path of the page's Markdown twin, such as `/docs/quickstart.md`. Omitted on pages with no twin (404). */
+  twin?: string;
+}
+const { twin } = Astro.props;
+
+type Link = { label: string; href: string; external?: boolean };
+const columns: { id: string; heading: string; links: Link[] }[] = [
+  {
+    id: 'docs',
+    heading: 'Docs',
+    links: [
+      { label: 'Quickstart', href: href('/docs/quickstart/') },
+      { label: 'Install', href: href('/docs/install/') },
+      { label: 'CLI reference', href: href('/docs/reference/cli/') },
+      { label: 'Configuration', href: href('/docs/reference/config/') },
+      { label: 'Glossary', href: href('/docs/reference/glossary/') },
+    ],
+  },
+  {
+    id: 'guides',
+    heading: 'Guides',
+    links: [
+      { label: 'Coding agents', href: href('/docs/guides/coding-agents/') },
+      { label: 'Require entries in CI', href: href('/docs/guides/enforce-in-ci/') },
+      { label: 'Cut a release', href: href('/docs/guides/cut-a-release/') },
+      { label: 'Add to an existing project', href: href('/docs/guides/add-to-an-existing-project/') },
+      { label: 'Review entries in PRs', href: href('/docs/guides/review-pull-requests/') },
+    ],
+  },
+  {
+    id: 'project',
+    heading: 'Project',
+    links: [
+      { label: 'GitHub', href: links.github, external: true },
+      { label: 'Changelog', href: href('/changelog/') },
+      { label: 'Issues', href: links.issues, external: true },
+      { label: 'Contributing', href: links.contributing, external: true },
+      { label: 'License (MIT)', href: links.license, external: true },
+    ],
+  },
+  {
+    id: 'agents',
+    heading: 'For agents',
+    links: [
+      { label: 'llms.txt', href: href('/llms.txt') },
+      { label: 'llms-full.txt', href: href('/llms-full.txt') },
+      { label: 'Entry schema', href: href('/schemas/entry.schema.json') },
+      { label: 'Config schema', href: href('/schemas/config.schema.json') },
+      ...(twin ? [{ label: 'This page as Markdown', href: href(twin) }] : []),
+    ],
+  },
+];
+---
+<footer class="site-footer">
+  <div class="footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href={href('/')} aria-label="logcraft, home">
+        <BrandMark />
+        <span class="wordmark" aria-hidden="true">logcraft</span>
+      </a>
+    </div>
+    {columns.map((col) => (
+      <nav class="footer-col" aria-labelledby={`footer-${col.id}`}>
+        <h2 id={`footer-${col.id}`}>{col.heading}</h2>
+        <ul>
+          {col.links.map((l) => (
+            <li>
+              <a href={l.href}>
+                {l.label}
+                {l.external && <Icon name="external" class="icon--ext" />}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    ))}
+  </div>
+  <div class="footer-meta">
+    <span>logcraft is MIT-licensed. This site documents logcraft {version}.</span>
+    <a href={links.github}>Source on GitHub</a>
+  </div>
+</footer>

@@ -1,0 +1,40 @@
+---
+// Why logcraft (content book 3.2), in the same gutter-section grammar as
+// Home (DESIGN.md "Why / comparison"). Copy: src/content/pages/why.md.
+import Marketing from '../layouts/Marketing.astro';
+import { why } from '../lib/pages';
+import { md, wrapTables } from '../lib/markdown';
+import { href } from '../lib/site';
+
+const d = await why();
+const lede = await md(d.lede);
+const sections = await Promise.all(
+  d.sections.map(async (s, i) => ({
+    ...s,
+    number: String(i + 1).padStart(2, '0'),
+    html: wrapTables(await md(s.body), s.title),
+  })),
+);
+---
+<Marketing title={d.title} description={d.description} path="/why/" searchable>
+  <div class="wrap">
+    <header class="page-hero">
+      <h1>{d.h1}</h1>
+      <div class="lede" set:html={lede} />
+    </header>
+    {sections.map((s) => (
+      <section class:list={['sect', `sect--${s.id}`]} id={s.id} aria-labelledby={`${s.id}-h`}>
+        <div class="sect-gutter"><span class="sect-no">{s.number}</span>{s.label}</div>
+        <div class="sect-body">
+          <h2 id={`${s.id}-h`}>{s.title}</h2>
+          <div class="sect-prose" set:html={s.html} />
+        </div>
+      </section>
+    ))}
+    <div class="sect sect--cta">
+      <div class="sect-body">
+        <a class="btn btn--primary" href={href(d.cta.href)}>{d.cta.label}</a>
+      </div>
+    </div>
+  </div>
+</Marketing>

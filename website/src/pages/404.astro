@@ -1,0 +1,52 @@
+---
+// 404 (content book 8.1). GitHub Pages serves this file with status 404 for
+// any missing path. A missing `.md` URL gets one extra line and keeps its 404.
+import Marketing from '../layouts/Marketing.astro';
+import Icon from '../components/Icon.astro';
+import { href, links } from '../lib/site';
+
+const reportUrl = `${links.issues}/new?title=Broken%20link%20on%20the%20website`;
+const destinations = [
+  { label: 'Docs home', path: '/docs/' },
+  { label: 'Quickstart', path: '/docs/quickstart/' },
+  { label: 'CLI reference', path: '/docs/reference/cli/' },
+  { label: 'Use logcraft from a coding agent', path: '/docs/guides/coding-agents/' },
+];
+---
+<Marketing title="Page not found — logcraft" description="No page at this address." noindex>
+  <div class="wrap nf">
+    <p class="code-404" aria-hidden="true">404</p>
+    <h1>No page at this address</h1>
+    <p class="nf-md" data-md-hint hidden>
+      Every page's Markdown version is listed in <a class="link" href={href('/llms.txt')}>/llms.txt</a>.
+    </p>
+    <p>
+      The page may have moved, or the link may have a typo. If you followed a link
+      from this site, <a class="link" href={reportUrl}>report the broken link on GitHub</a>.
+    </p>
+    <button type="button" class="nf-search" data-nf-search hidden>
+      <Icon name="search" />
+      <span>Search docs</span>
+      <kbd>/</kbd>
+    </button>
+    <p>Or go to:</p>
+    <ul class="nf-links" role="list">
+      {destinations.map((d) => <li><a class="link" href={href(d.path)}>{d.label}</a></li>)}
+    </ul>
+  </div>
+</Marketing>
+
+<script>
+  // The missing path ends in .md: point at the index of every twin (content book 8.1).
+  if (/\.md$/i.test(location.pathname)) {
+    document.querySelector<HTMLElement>('[data-md-hint]')?.removeAttribute('hidden');
+  }
+  // "Search field, focused on load": the field opens the site search.
+  const open = document.querySelector<HTMLButtonElement>('site-search button[data-open-modal]');
+  const field = document.querySelector<HTMLButtonElement>('[data-nf-search]');
+  if (open && field) {
+    field.hidden = false;
+    field.addEventListener('click', () => open.click());
+    field.focus();
+  }
+</script>

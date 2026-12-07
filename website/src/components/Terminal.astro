@@ -1,0 +1,34 @@
+---
+// A terminal session (DESIGN.md "Terminal block"): always dark, soft-wraps like a real terminal,
+// copy copies only the commands (content book 8.4).
+import Icon from './Icon.astro';
+import { session } from '../lib/highlight';
+
+interface Props {
+  /** The session: `$ ` before each command, output unprefixed. */
+  text: string;
+  cwd?: string;
+  branch?: string;
+  /** Extra context on the right of the bar, such as `stdin: /dev/null`. */
+  context?: string;
+  /** Accessible name of the scrollable transcript. */
+  label: string;
+}
+const { text, cwd, branch, context, label } = Astro.props;
+const { html, commands } = session(text);
+---
+<figure class="term">
+  <figcaption class="term-bar">
+    {cwd && <span class="cwd">{cwd}</span>}
+    {branch && <span class="branch">{branch}</span>}
+    {context && <span class="ctx">{context}</span>}
+    {commands.length > 0 && (
+      <button class="copy" type="button" data-copy-btn data-copy={commands.join('\n')} aria-label="Copy commands without output" hidden>
+        <Icon name="copy" class="i-copy" />
+        <Icon name="check" class="i-check" />
+        <span class="copy-label" aria-hidden="true">Copy commands</span>
+      </button>
+    )}
+  </figcaption>
+  <pre tabindex="0" aria-label={label}><code set:html={html} /></pre>
+</figure>

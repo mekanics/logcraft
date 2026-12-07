@@ -1,0 +1,126 @@
+// The marketing pages' content model (src/content/pages/*.md) and their
+// Markdown twins. The .astro page and the twin render from the same entry,
+// so the twin cannot drift from the page (tech-stack, "Page and content model").
+import { getEntry } from 'astro:content';
+import { absolutizeLinks, frontMatter, tidy } from './agent-markdown';
+import { fill } from './markdown';
+import { href, version } from './site';
+
+export interface Link { label: string; href: string }
+interface Section { label: string; title: string; body?: string; link?: Link }
+type Block =
+  | { terminal: string; branch?: string; cwd?: string; context?: string }
+  | { file: string; lang: 'yaml' | 'sh'; code: string; note?: string; copy?: boolean };
+
+export interface HomeData {
+  title: string;
+  description: string;
+  ogTitle?: string;
+  h1: string;
+  hero: {
+    eyebrow: string[];
+    highlight: string;
+    lede: string;
+    primary: Link;
+    secondary: Link;
+    source: Link;
+    caption: string;
+    terminal: { session: string; cwd?: string; branch?: string };
+  };
+  problem: Section;
+  how: Section & { steps: { title: string; body: string; blocks: Block[] }[] };
+  agents: Section & { error: string; points: { lead: string; text: string }[]; json: string };
+  reviewers: Section;
+  versions: Section & { table: string; note: string };
+  proof: Section & { links: Link[] };
+  install: Section & { archive: { body: string; code: string }; source: { body: string; code: string } };
+  faq: Section & { items: { q: string; a: string; link?: Link }[] };
+  cta: { title: string; body: string; button: Link };
+}
+
+export interface WhyData {
+  title: string;
+  description: string;
+  h1: string;
+  lede: string;
+  sections: (Section & { id: string })[];
+  cta: Link;
+}
+
+export async function home(): Promise<HomeData> {
+  const entry = await getEntry('pages', 'home');
+  if (!entry) throw new Error('src/content/pages/home.md is missing');
+  return entry.data as unknown as HomeData;
+}
+
+export async function why(): Promise<WhyData> {
+  const entry = await getEntry('pages', 'why');
+  if (!entry) throw new Error('src/content/pages/why.md is missing');
+  return entry.data as unknown as WhyData;
+}
+
+const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code.replace(/\n$/, '')}\n\`\`\``;
+const mdLink = (l: Link) => `[${l.label}](${l.href})`;
+
+function blockMarkdown(b: Block): string {
+  if ('terminal' in b) return fence('console', b.terminal);
+  return [fence(b.lang, `# ${b.file}\n${b.code}`), b.note].filter(Boolean).join('\n\n');
+}
+
+function twin(path: string, title: string, body: string): string {
+  return `${frontMatter({ title, url: href(path), applies_to: `logcraft ${version}`, type: 'marketing' })}\n${tidy(
+    absolutizeLinks(fill(body), path),
+  )}\n`;
+}
+
+/** /index.md: the copy and the terminal blocks; buttons become links (content book 7.3, rule 9). */
+export function homeTwin(d: HomeData): string {
+  const h = d.hero;
+  const parts = [
+    `# ${d.h1}`,
+    h.eyebrow.join(' · '),
+    h.lede,
+    [h.primary, h.secondary, h.source].map((l) => `- ${mdLink(l)}`).join('\n'),
+    fence('console', h.terminal.session),
+    h.caption,
+    `## ${d.problem.title}`,
+    d.problem.body,
+    `## ${d.how.title}`,
+    ...d.how.steps.flatMap((s) => [`**${s.title}**`, s.body, ...s.blocks.map(blockMarkdown)]),
+    mdLink(d.how.link!),
+    `## ${d.agents.title}`,
+    d.agents.body,
+    fence('console', d.agents.error),
+    d.agents.points.map((p) => `- **${p.lead}** ${p.text}`).join('\n'),
+    fence('console', d.agents.json),
+    mdLink(d.agents.link!),
+    `## ${d.reviewers.title}`,
+    d.reviewers.body,
+    mdLink(d.reviewers.link!),
+    `## ${d.versions.title}`,
+    d.versions.body,
+    d.versions.table,
+    d.versions.note,
+    `## ${d.proof.title}`,
+    d.proof.body,
+    d.proof.links.map((l) => `- ${mdLink(l)}`).join('\n'),
+    `## ${d.install.title}`,
+    d.install.archive.body,
+    fence('sh', d.install.archive.code),
+    d.install.source.body,
+    fence('sh', d.install.source.code),
+    mdLink(d.install.link!),
+    `## ${d.faq.title}`,
+    ...d.faq.items.flatMap((i) => [`### ${i.q}`, i.a, ...(i.link ? [mdLink(i.link)] : [])]),
+    `## ${d.cta.title}`,
+    d.cta.body,
+    mdLink(d.cta.button),
+  ];
+  return twin('/', d.title, parts.map((p) => (p ?? '').trim()).filter(Boolean).join('\n\n'));
+}
+
+/** /why.md */
+export function whyTwin(d: WhyData): string {
+  const parts = [`# ${d.h1}`, d.lede, ...d.sections.flatMap((s) => [`## ${s.title}`, s.body ?? '']), mdLink(d.cta)];
+  return twin('/why/', d.title, parts.map((p) => (p ?? '').trim()).filter(Boolean).join('\n\n'));
+}
