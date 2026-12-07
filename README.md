@@ -8,9 +8,17 @@ Inspired by [`towncrier`](https://towncrier.readthedocs.io/) and [`changesets`](
 
 ## Installation
 
-logcraft is not on crates.io yet (#51). Two options work today.
+```sh
+cargo install logcraft --locked
+# or, prebuilt:
+cargo binstall logcraft
+```
 
-**Prebuilt archive from GitHub Releases.** While the repository is private, only collaborators can download release assets. Pick the archive for your platform (`logcraft-<target>.tar.gz`, or `.zip` on Windows) and check it:
+`--locked` builds with the dependency versions the release was tested with. `cargo install` needs Rust 1.98 or newer (the MSRV). `cargo binstall` downloads the archive from GitHub Releases instead of compiling.
+
+Two alternatives work too.
+
+**Prebuilt archive from GitHub Releases.** Pick the archive for your platform (`logcraft-<target>.tar.gz`, or `.zip` on Windows) and check it:
 
 ```sh
 gh release download vX.Y.Z --repo mekanics/logcraft --pattern 'logcraft-<target>.tar.gz*'
@@ -27,13 +35,13 @@ Extract the archive and put `logcraft` (or `logcraft.exe`) on your PATH.
 
 The archive holds the `logcraft` binary, `README.md`, `LICENSE`, and `CHANGELOG.md`. See [docs/releasing.md](docs/releasing.md) for the targets.
 
-**Build from source.** This needs Rust 1.98 or newer:
+**Build from the repository.** This needs Rust 1.98 or newer:
 
 ```sh
 cargo install --git https://github.com/mekanics/logcraft --locked
 ```
 
-crates.io and package managers come later.
+Other package managers come later.
 
 ## Quick Start
 

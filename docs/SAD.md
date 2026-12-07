@@ -477,10 +477,16 @@ dist from `dist-workspace.toml`; never edit it by hand.
    runs `logcraft --version` for each target it can execute, which must print
    exactly `logcraft X.Y.Z`.
 6. `announce` creates the GitHub Release. It runs only if verify passed.
+7. `publish-crate` (the `custom-publish-crate` job, defined in
+   `.github/workflows/publish-crate.yml`) runs after `announce`. It publishes
+   the crate to crates.io with trusted publishing, then installs it with
+   `cargo install` and `cargo binstall` on three OSes. A prerelease is never
+   published.
 
 No Release exists until step 6. The procedure is in
 [docs/releasing.md](./releasing.md); the decisions are in
-[ADR-017](./adr/ADR-017-release-pipeline-with-dist.md).
+[ADR-017](./adr/ADR-017-release-pipeline-with-dist.md) and
+[ADR-019](./adr/ADR-019-crates-io-trusted-publishing.md).
 
 ## ADR References
 
@@ -504,3 +510,4 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md) — an entry file that cannot be read fails the command, and `.yaml` is an entry extension
 - [ADR-017](./adr/ADR-017-release-pipeline-with-dist.md) — releases are built, verified, and published by dist
 - [ADR-018](./adr/ADR-018-cargo-lock-and-workspace-versions.md) — `Cargo.lock` is a version file, and a root `Cargo.toml` releases one version
+- [ADR-019](./adr/ADR-019-crates-io-trusted-publishing.md) — the crate is published to crates.io by trusted publishing, after `announce`
