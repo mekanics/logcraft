@@ -4,6 +4,8 @@
 **Status**: Accepted
 **Deciders**: Project maintainer
 **Amends**: [ADR-003](./ADR-003-type-definitions-map-for-entry-types.md)
+**Amended by**: [ADR-016](./ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md) — an entry file that cannot be read stops
+the command instead of rendering a subset
 
 ## Context
 

@@ -91,9 +91,9 @@ logcraft check --base origin/main --allow-missing --format json
 
 `check` is the release-readiness gate for CI, a git hook, or an agent's own loop. It exits 0 when ready, 1 when a rule fails (fix the change), and 2 when it could not check: invalid config or `entry_required.paths` pattern, no `git`, an unknown base, a shallow clone without the merge base (fetch full history, `fetch-depth: 0` in GitHub Actions), or `--allow-missing` without `--base`. It fails closed and never reads stdin.
 
-Every pending entry must parse, have a non-empty `title`, have an `author` when `require_author` is true, have a built-in type or one defined under `type_definitions`, and have a `bump` no lower than its type's default (a `breaking` entry with `bump: patch` fails; a higher bump is fine; a defined custom type with no `bump` accepts any). A `.yaml` file in `.changelogs/` is flagged.
+Every pending entry must parse, have a non-empty `title`, have an `author` when `require_author` is true, have a built-in type or one defined under `type_definitions`, and have a `bump` no lower than its type's default (a `breaking` entry with `bump: patch` fails; a higher bump is fine; a defined custom type with no `bump` accepts any). Entry files may end in `.yml` or `.yaml`. A `.changelogs/config.yaml` is flagged, because logcraft reads only `config.yml`.
 
-With `--base`, a change matching `entry_required.paths` must add a `.changelogs/*.yml` file, otherwise `check` lists the matching paths and prints the `logcraft gen` command to run. Opt out with a `Changelog: skip` trailer on a commit in the range, or pass `--allow-missing` (entries are still validated; it requires `--base`). `--base` needs `git` 2.22 or later.
+With `--base`, a change matching `entry_required.paths` must add a `.changelogs/*.yml` or `*.yaml` file, otherwise `check` lists the matching paths and prints the `logcraft gen` command to run. Opt out with a `Changelog: skip` trailer on a commit in the range, or pass `--allow-missing` (entries are still validated; it requires `--base`). `--base` needs `git` 2.22 or later.
 
 ```yaml
 entry_required:
@@ -102,7 +102,7 @@ entry_required:
 
 Globs are CWD-relative. `*` stays within one directory, `**` crosses directories, `Cargo.toml` matches only the root file, and paths under `.changelogs/` never match. See [ADR-014](docs/adr/ADR-014-logcraft-check.md).
 
-`--format json` prints `{ok, entries, entry_required, remedy}`. `entries` lists only files with problems, each with `problems` of `{code, message}`; `code` is one of `unparseable`, `wrong_extension`, `empty_title`, `missing_author`, `unknown_type`, `bump_below_default`. `entry_required` is `null` without `--base`; otherwise `{base, status, matched_paths, skipped_by}` with `status` one of `not_required`, `satisfied`, `skipped`, `missing`. `remedy` is set only when the status is `missing`. On exit 2 stdout is empty.
+`--format json` prints `{ok, entries, entry_required, remedy}`. `entries` lists only files with problems, each with `problems` of `{code, message}`; `code` is one of `unparseable`, `misnamed_config`, `empty_title`, `missing_author`, `unknown_type`, `bump_below_default`. `entry_required` is `null` without `--base`; otherwise `{base, status, matched_paths, skipped_by}` with `status` one of `not_required`, `satisfied`, `skipped`, `missing`. `remedy` is set only when the status is `missing`. On exit 2 stdout is empty.
 
 ### `logcraft agents`
 
@@ -131,7 +131,7 @@ logcraft agents --command "cargo run --" --base origin/develop
 
 `list`, `status`, `version`, `check`, and `bundle` take `--format text|json`. The values are lowercase. Anything else exits 2 and names `text` and `json`. JSON is one object, or empty stdout when the command fails (the error goes to stderr, exit 1). `check` is the exception: on exit 1 it still prints its report, because a failed rule is its result.
 
-An entry has the same shape in every payload: `file` (`.changelogs/<name>.yml`), `title`, `type`, `bump`, `heading`, `author`, `issue_ref`. `author` and `issue_ref` are always present: a string, or `null` when the entry has none.
+An entry has the same shape in every payload: `file` (`.changelogs/<name>.yml` or `.yaml`), `title`, `type`, `bump`, `heading`, `author`, `issue_ref`. `author` and `issue_ref` are always present: a string, or `null` when the entry has none.
 
 | Command   | Object                                                                 |
 | --------- | ---------------------------------------------------------------------- |
@@ -146,6 +146,7 @@ An entry has the same shape in every payload: `file` (`.changelogs/<name>.yml`),
 - `current_version` and `next_version` are `null` when no version is configured. `status` still exits 0.
 - An unparseable current version is exit 1 and empty stdout, from `status` and from `version`, in both formats. `null` does not mean "unparseable".
 - `version` with nothing pending exits 1 and prints nothing, in both formats.
+- An entry file that cannot be read, or a `.changelogs/config.yaml`, is exit 1 and empty stdout from `bundle`, `version`, `status` and `list`, in both formats; nothing is written. `logcraft check` lists every problem.
 
 Adding a JSON field is compatible. Renaming a field, removing one, or changing its type (including making it nullable) is `breaking` once a release has shipped. Before the first release, the contract may still be corrected. See [ADR-013](docs/adr/ADR-013-agents-are-first-class-users.md).
 

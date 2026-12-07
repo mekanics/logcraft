@@ -3,6 +3,8 @@
 **Date**: 2026-11-18
 **Status**: Accepted
 **Deciders**: Project maintainer
+**Amended by**: [ADR-016](./ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md) — `.yaml` is an entry extension, `wrong_extension`
+becomes `misnamed_config`, and the other commands fail on an unreadable entry
 
 ## Context
 

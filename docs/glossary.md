@@ -99,21 +99,29 @@ injected), the [version file](#s--z) writes, a would-commit line when
 nothing. The guaranteed no-write path.
 
 **Entry** _(code: `Entry`)_ — one changelog-worthy change, stored as a single
-YAML file in the [entry directory](#d--f). Five fields: `title`, `type`,
-`bump`, `author`, `issue_ref`. The unit that makes changelog contribution
-conflict-free. See
-[ADR-001](./adr/ADR-001-file-per-entry-changelog-fragments.md).
+YAML file in the [entry directory](#d--f), named `.yml` or `.yaml`. Five
+fields: `title`, `type`, `bump`, `author`, `issue_ref`. The unit that makes
+changelog contribution conflict-free. `gen` writes `.yml`. An entry file that
+cannot be read fails `bundle`, `version`, `status` and `list`. See
+[ADR-001](./adr/ADR-001-file-per-entry-changelog-fragments.md) and
+[ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md).
 
 **Entry directory** _(code: `CHANGELOGS_DIR`)_ — where entry files live,
-`.changelogs/`. Also holds `config.yml`, which entry loading excludes. Not
-configurable. See [ADR-002](./adr/ADR-002-flat-changelogs-directory.md).
+`.changelogs/`. Holds the entry files (`.yml` or `.yaml`). Also holds
+`config.yml`, which entry loading excludes; a `config.yaml` is flagged:
+logcraft never reads a `config.yaml` as config, so `check` reports it as
+`misnamed_config` and `bundle`, `version`, `status` and `list` fail on it.
+Not configurable. See
+[ADR-002](./adr/ADR-002-flat-changelogs-directory.md) and
+[ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md).
 
 **Entry requirement** _(CLI: `check --base`)_ — the rule that a change touching
 `entry_required.paths` must add an entry. Its status is `not_required`,
 `satisfied` (an entry file was added in the range), `skipped` (by the
 [`Changelog: skip` trailer](#a--c) or `--allow-missing`), or `missing`. Only an
-added `.changelogs/<name>.yml` satisfies it. See
-[ADR-014](./adr/ADR-014-logcraft-check.md).
+added `.changelogs/<name>.yml` or `.yaml` satisfies it. See
+[ADR-014](./adr/ADR-014-logcraft-check.md) and
+[ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md).
 
 **`entry_required`** _(config)_ — `entry_required.paths`, a list of CWD-relative
 globs naming the changes that need an entry. `*` stays within one directory,

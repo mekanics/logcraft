@@ -87,7 +87,7 @@ them.
 
   Filesystem (CWD-relative):
     .changelogs/config.yml   — configuration
-    .changelogs/*.yml        — pending entries
+    .changelogs/*.yml|*.yaml — pending entries
     changelog file           — output, prepend after file heading (default CHANGELOG.md)
     Cargo.toml · package.json · pyproject.toml · *.csproj · Directory.Build.props
                              — exact-set version files (read on open, write on markdown bundle)
@@ -164,18 +164,25 @@ them.
 
 - **Responsibility**: define `Entry`, `EntryType`, and `BumpLevel`; read and
   write entry files; and resolve per-type presentation against the config.
-- **Interfaces**: `scan_entries(&Path)` (strict: every candidate file as
-  `Scanned::Entry`, `Unparseable`, or `WrongExtension`), `load_entries(&Path)`
-  (built on it), `save_entry(&Path, &Entry)`, `generate_filename(&Entry)`,
+- **Interfaces**: `is_entry_file_name(&str)`, `scan_entries(&Path)` (strict:
+  every candidate file as `Scanned::Entry`, `Unparseable`, or
+  `MisnamedConfig`), `load_entries(&Path)` (built on it),
+  `save_entry(&Path, &Entry)`, `generate_filename(&Entry)`,
   `known_types(&Config)`, `is_known_type`, `configured_default_bump`, and the
   three resolvers `resolve_heading`, `resolve_default_bump`, `resolve_order`.
-- **Data ownership**: `.changelogs/*.yml` entry files.
-- **Constraint**: `scan_entries` skips dotfiles and `config.yml` and reports
-  every other `.yml` or `.yaml` file, never warning. `load_entries` skips
-  dotfiles, `config.yml`, and `.yaml` files, and warns past a malformed entry
-  rather than aborting the whole command — one bad file must not block a
-  release. Only `check` is strict. `author` is `Option<String>`: a missing, null, or
-  blank value loads as `None`, and `None` is omitted when the entry is written.
+- **Data ownership**: `.changelogs/*.yml` and `.changelogs/*.yaml` entry files.
+- **Constraint**: `is_entry_file_name` is the one definition of an entry file:
+  not hidden, not `config.yml` or `config.yaml`, and ending in `.yml` or
+  `.yaml`. `scan_entries` and the entry requirement in `check.rs` both use it.
+  `scan_entries` reports every entry file, plus a misnamed `config.yaml`, and
+  never warns. `load_entries` returns the entries or
+  `ChangelogError::UnreadableEntries`, which names every file that cannot be
+  read (an unparseable entry, or `config.yaml`). It never skips an entry file: a
+  skipped entry would leave a release without it and the file pending
+  forever. `bundle`, `version`, `status` and `list` fail on it before any
+  write. See [ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md).
+  `author` is `Option<String>`: a missing, null, or blank value loads as
+  `None`, and `None` is omitted when the entry is written.
 
 ### `check.rs` — the `check` rules
 
@@ -187,8 +194,8 @@ them.
 - **Rule**: `PathPolicy` compiles `entry_required.paths` with `literal_separator(true)`,
   rejects absolute and `..` patterns through `config::cwd_relative`, and never
   matches a path under `.changelogs/`. Only an added `.changelogs/<name>.yml`
-  satisfies the requirement. Parsing and file-name problems come from
-  `scan_entries`, not from `entry_problems`. See
+  or `.changelogs/<name>.yaml` satisfies the requirement. Parsing and file-name
+  problems come from `scan_entries`, not from `entry_problems`. See
   [ADR-014](./adr/ADR-014-logcraft-check.md).
 
 ### `schema.rs` — JSON Schemas and the modeline
@@ -382,7 +389,7 @@ empty, and an infrastructure failure is `CannotCheck` (exit 2) before any print.
 1. `load_config()`, then `PathPolicy::new(entry_required.paths)`. An invalid,
    absolute, or `..` pattern is exit 2 and names the pattern.
 2. `scan_entries(CHANGELOGS_DIR)`. Every file is validated: a parse failure or
-   a `.yaml` file is a problem; a parsed entry goes through `entry_problems`.
+   a `config.yaml` (`misnamed_config`) is a problem; a parsed entry goes through `entry_problems`.
 3. Without `--base`, the requirement is `NotEvaluated` and git never runs.
    With it, `git::range_changes(base)` runs even when `entry_required` is
    absent, then `requirement(policy, changes, allow_missing)`.
@@ -431,9 +438,9 @@ There are no network calls at run time.
 - **Subprocess execution**: `git` is invoked via `std::process::Command` with a
   fixed argument list and no shell interpolation, so branch names cannot inject
   commands.
-- **Untrusted input**: entry YAML is deserialized into a fixed struct; unknown
-  or malformed files are skipped with a warning rather than executed (`check`
-  reports them as problems instead).
+- **Untrusted input**: entry YAML is deserialized into a fixed struct and never
+  executed. A malformed file fails `bundle`, `version`, `status` and `list`
+  with exit 1 and no write; `check` reports it as a problem.
 - **Write surface**: `.changelogs/`, the configured changelog file, and listed
   version files — all relative to the current working directory. `--dry-run`
   and `--format json` guarantee no writes. Absolute `changelog_path` /
@@ -472,3 +479,4 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-013](./adr/ADR-013-agents-are-first-class-users.md) — coding agents are first-class users of the CLI
 - [ADR-014](./adr/ADR-014-logcraft-check.md) — `logcraft check` enforces entry validity and the entry requirement
 - [ADR-015](./adr/ADR-015-json-schemas-are-the-documented-contract.md) — JSON Schemas are the documented contract for entry files and `config.yml`
+- [ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md) — an entry file that cannot be read fails the command, and `.yaml` is an entry extension
