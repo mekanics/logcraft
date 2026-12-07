@@ -90,7 +90,7 @@ them.
     .changelogs/config.yml   — configuration
     .changelogs/*.yml|*.yaml — pending entries
     changelog file           — output, prepend after file heading (default CHANGELOG.md)
-    Cargo.toml · package.json · pyproject.toml · *.csproj · Directory.Build.props
+    Cargo.toml · Cargo.lock · package.json · pyproject.toml · *.csproj · Directory.Build.props
                              — exact-set version files (read on open, write on markdown bundle)
 ```
 
@@ -108,7 +108,7 @@ them.
 | Errors                | `thiserror` 2             | One error enum with `#[from]` conversions; every command returns `Result<(), ChangelogError>`.                                                                             |
 | Pattern matching      | `regex` 1                 | Branch-name issue detection.                                                                                                                                               |
 | Path globs            | `globset` 0.4             | `entry_required.paths` with `literal_separator(true)`: `*` stays in one directory, `**` crosses them. Compiled once into a `GlobSet`; no other crate gives these semantics.                                                                                                                                                 |
-| TOML editing          | `toml_edit` 0.25          | Format-preserving reads and writes of `Cargo.toml` / `pyproject.toml` version fields, addressed by table path rather than pattern.                                         |
+| TOML editing          | `toml_edit` 0.25          | Format-preserving reads and writes of `Cargo.toml` / `Cargo.lock` / `pyproject.toml` version fields, addressed by table path rather than pattern.                                      |
 | XML editing           | `roxmltree` 0.21          | Read-only parse of MSBuild project/props files; `node.range()` drives a byte splice of the version text, same technique as `package.json`. One tiny transitive (`memchr`). |
 | Tests                 | `tempfile`, `serial_test` | Command tests need a real directory and mutate the process CWD, so they must not run concurrently. No-TTY tests run the built binary.                                      |
 | CI                    | GitHub Actions            | `Check` runs `make check` (fmt, clippy `-D warnings`), `make typecheck`, `make test`. `MSRV` runs `cargo check --locked --bins` on `rust-version`; `Package` runs `cargo publish --dry-run --locked`. A Changelog workflow runs `logcraft check --base origin/<base>`. A dist-generated Release workflow runs on a `vX.Y.Z` tag; on a PR only its `plan` job runs. |
@@ -255,9 +255,9 @@ them.
   dispatches to one file per supported manifest — `cargo_toml.rs`,
   `cargo_lock.rs`, `package_json.rs`, `pyproject.rs`, `msbuild.rs` — with
   `toml_field.rs` holding the parse, read, and decor-preserving replace
-  shared by the TOML adapters. Dispatch is filename first, then lowercase extension
-  (`*.csproj` / `*.fsproj` / `*.vbproj`, plus `Directory.Build.props` by
-  name). Each adapter exposes a paired `extract` + `splice`, and `splice`
+  shared by the TOML adapters. Dispatch is filename first, then lowercase
+  extension (`*.csproj` / `*.fsproj` / `*.vbproj`, plus `Directory.Build.props`
+  by name). Each adapter exposes a paired `extract` + `splice`, and `splice`
   re-derives the same field `extract` read so the two cannot disagree.
 - **Rule**: fail closed — unknown path, missing file, unlocatable or
   ambiguous version field, absolute path, `..`, or a duplicate listing is

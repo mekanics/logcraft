@@ -260,8 +260,8 @@ falls back to [current version](#a--c) and is a no-write path. See
 **Version field** — the exact location inside a [version file](#s--z) that
 holds the version: `package.version` and `workspace.package.version` in
 `Cargo.toml` (when both are literals they must agree), the `[[package]]`
-entries of the released crates in `Cargo.lock`, the top-level `version` key in `package.json`,
-`project.version` and `tool.poetry.version` in `pyproject.toml`,
+entries of the released crates in `Cargo.lock`, the top-level `version` key in
+`package.json`, `project.version` and `tool.poetry.version` in `pyproject.toml`,
 `<Version>` and/or `<VersionPrefix>` in an MSBuild project or props file.
 Addressed by position rather than matched by pattern, so a dependency's
 pinned version is never read or written as the project's own. A member's

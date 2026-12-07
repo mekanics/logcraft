@@ -43,21 +43,24 @@ logcraft reads the `Cargo.toml` next to the lock and never writes `Cargo.toml` t
 
 - If it releases `package.version`, the owner is its `[package] name`.
 - If it releases the workspace version, the owners are every member of `workspace.members` whose manifest has `version.workspace = true`, plus the root crate if it inherits too. Globs in `members` are expanded and `workspace.exclude` is honoured.
+- If it releases both, the owners are the root crate and every inheriting member.
 
 Two rules choose the lock lines to change:
 
 - **No `source`.** Only a `[[package]]` entry with an owner's name and no `source` is changed. Path and workspace crates have no `source`. A registry or git crate with the same name and version is never touched.
-- **`"name old-version"` references.** A dependency reference in another entry that reads exactly `"name old-version"` is updated too. Lockfile versions 1 and 2 always write these references. Versions 3 and 4 write them when two packages share a name. A reference with a source suffix, such as `"name 1.0.0 (registry+…)"`, is left alone: it names a foreign crate.
+- **`"name old-version"` references.** A dependency reference in another entry that reads exactly `"name old-version"` is updated too. Version 1 always writes them. Versions 2 to 4 write them only when two packages share a name. A reference with a source suffix, such as `"name 1.0.0 (registry+…)"`, is left alone: it names a foreign crate.
 
 Every other line of the lock stays byte-identical. Lockfile versions 1 to 4 work.
 
-The write fails closed: exit 1 and nothing written, with `Invalid version file: Cargo.lock: …`. The causes are:
+Reading or writing the lock fails closed: exit 1 and nothing written, with `Invalid version file: Cargo.lock: …`. The errors fire when the file is opened, so `version`, `status` and `bundle --dry-run` report them too. Among the causes:
 
 - `Cargo.lock needs the Cargo.toml next to it, which was not found`
 - `no [[package]] entry for <name> without a source; run cargo generate-lockfile`
 - `more than one [[package]] entry for <name> without a source`
 - `workspace member <path> has no Cargo.toml`
-- `nothing in Cargo.lock carries package.version`, or `… workspace.package.version`
+- `{a} is {v1} but {b} is {v2} in Cargo.lock`, when the owners' entries carry different versions
+- `nothing in Cargo.lock carries workspace.package.version`
+- an error in the root manifest, which passes through with a `Cargo.toml: ` prefix, for example `Cargo.toml: package.version is inherited from the workspace (version.workspace = true); list the workspace root's Cargo.toml instead`
 
 ### D2: a root `Cargo.toml` releases exactly one version
 

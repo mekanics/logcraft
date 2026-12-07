@@ -82,8 +82,8 @@ pub(super) fn splice(source: &str, owners: &[String], next: &str) -> Result<Stri
 
 /// Point `dependencies` elements that are exactly `"{owner} {previous}"` at `next`.
 ///
-/// Cargo names a dependency by version in lockfile v1 and v2, and in v3 and v4
-/// when two crates share a name. An element with a source suffix, such as
+/// Cargo names a dependency by version always in lockfile v1, and in v2 to v4
+/// only when two crates share a name. An element with a source suffix, such as
 /// `"foo 1.0.0 (registry+...)"`, is a foreign crate of the same name: a path
 /// crate never gets one, so it is left alone.
 fn bump_references(doc: &mut DocumentMut, owners: &[String], previous: &str, next: &str) {
