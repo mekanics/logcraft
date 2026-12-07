@@ -274,7 +274,6 @@ fn every_problem_of_every_entry_is_reported() {
     assert_eq!(stderr(&output), "Error: check failed: 2 problem(s)\n");
 }
 
-/// T7: a `.yaml` file is flagged instead of silently ignored.
 /// A misnamed `config.yaml` means logcraft ignores the whole config, so it fails `check`.
 #[test]
 fn misnamed_config_yaml_is_flagged() {
@@ -287,6 +286,7 @@ fn misnamed_config_yaml_is_flagged() {
     assert_eq!(codes(&json(&output)), vec!["misnamed_config"]);
 }
 
+/// A valid `.yaml` entry passes `check` like a `.yml` one.
 #[test]
 fn valid_yaml_entry_passes() {
     let sandbox = Sandbox::bare();
