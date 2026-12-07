@@ -1,5 +1,6 @@
 version_files:
   - Cargo.toml
+  - Cargo.lock
 
 entry_required:
   paths: ["src/**", "Cargo.toml"]

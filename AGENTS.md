@@ -41,7 +41,7 @@ Without a terminal, `gen` never prompts: it exits 2 and names every missing flag
 ### Rules
 
 - Never edit `CHANGELOG.md` directly. `cargo run -- bundle` writes it at release time.
-- Never change the version in `Cargo.toml` by hand. `cargo run -- bundle` writes it at release time.
+- Never change the version in `Cargo.toml`, `Cargo.lock` by hand. `cargo run -- bundle` writes it at release time.
 - Commit the new `.changelogs/*.yml` file in the same pull request as the change.
 
 ### Confirm

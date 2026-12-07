@@ -58,7 +58,7 @@ Two CI jobs guard the crate:
 logcraft status
 logcraft version
 
-# Bundle entries into CHANGELOG.md, stamp Cargo.toml, delete the entry files
+# Bundle entries into CHANGELOG.md, stamp Cargo.toml and Cargo.lock, delete the entry files
 logcraft bundle
 ```
 

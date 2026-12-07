@@ -246,23 +246,28 @@ extension point for entry types — see
 
 **Version file** _(config: `version_files`, code: `VersionFiles`)_ — a project
 manifest that carries the [current version](#a--c): `Cargo.toml`,
-`package.json`, `pyproject.toml`, `*.csproj` / `*.fsproj` / `*.vbproj`, or
+`Cargo.lock` (which needs the `Cargo.toml` next to it), `package.json`,
+`pyproject.toml`, `*.csproj` / `*.fsproj` / `*.vbproj`, or
 `Directory.Build.props`. An exact set: every listed path must be a known
 filename or MSBuild extension, CWD-relative, present, and parseable. The first
 file supplies the number used to compute the [next version](#m--r); markdown
 [bundle](#a--c) writes that next version into every listed file. An empty list
 falls back to [current version](#a--c) and is a no-write path. See
-[ADR-008](./adr/ADR-008-bidirectional-version-files.md) and
-[ADR-012](./adr/ADR-012-msbuild-version-files.md).
+[ADR-008](./adr/ADR-008-bidirectional-version-files.md),
+[ADR-012](./adr/ADR-012-msbuild-version-files.md), and
+[ADR-018](./adr/ADR-018-cargo-lock-and-workspace-versions.md).
 
 **Version field** — the exact location inside a [version file](#s--z) that
-holds the version: `package.version` (or `workspace.package.version`) in
-`Cargo.toml`, the top-level `version` key in `package.json`,
-`project.version` and `tool.poetry.version` in `pyproject.toml`,
+holds the version: `package.version` and `workspace.package.version` in
+`Cargo.toml` (when both are literals they must agree), the `[[package]]`
+entries of the released crates in `Cargo.lock`, the top-level `version` key in
+`package.json`, `project.version` and `tool.poetry.version` in `pyproject.toml`,
 `<Version>` and/or `<VersionPrefix>` in an MSBuild project or props file.
 Addressed by position rather than matched by pattern, so a dependency's
-pinned version is never read or written as the project's own. Inherited
-(`version.workspace = true`), `dynamic`, and `VersionSuffix` declarations
-are rejected. See
-[ADR-009](./adr/ADR-009-table-addressed-version-fields.md) and
-[ADR-012](./adr/ADR-012-msbuild-version-files.md).
+pinned version is never read or written as the project's own. A member's
+inherited version (`version.workspace = true`) is rejected in favour of
+listing the workspace root, and a root that inherits releases the workspace
+version. `dynamic` and `VersionSuffix` declarations are rejected. See
+[ADR-009](./adr/ADR-009-table-addressed-version-fields.md),
+[ADR-012](./adr/ADR-012-msbuild-version-files.md), and
+[ADR-018](./adr/ADR-018-cargo-lock-and-workspace-versions.md).

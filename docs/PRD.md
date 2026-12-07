@@ -166,12 +166,14 @@ marked with its issue.
   parsed as `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild; a
   prerelease or a non-version is an error. A non-empty `version_files` list
   is an exact set: every path must be a known filename or MSBuild extension
-  (`Cargo.toml`, `package.json`, `pyproject.toml`, `*.csproj` / `*.fsproj` /
-  `*.vbproj`, `Directory.Build.props`), CWD-relative, present, and parseable.
-  The version field is addressed by its position in the file, so an
-  inherited, `dynamic`, `VersionSuffix`, or self-contradicting version is
-  rejected rather than guessed at. See
+  (`Cargo.toml`, `Cargo.lock`, `package.json`, `pyproject.toml`,
+  `*.csproj` / `*.fsproj` / `*.vbproj`, `Directory.Build.props`),
+  CWD-relative, present, and parseable. `Cargo.lock` needs the `Cargo.toml`
+  next to it. The version field is addressed by its position in the file, so
+  an inherited member, `dynamic`, `VersionSuffix`, or self-contradicting
+  version is rejected rather than guessed at. See
   [ADR-009](./adr/ADR-009-table-addressed-version-fields.md),
+  [ADR-018](./adr/ADR-018-cargo-lock-and-workspace-versions.md),
   [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md), and
   [ADR-012](./adr/ADR-012-msbuild-version-files.md).
 - `--dry-run` prints the section (prefixed with `# Changelog` when that file

@@ -6,6 +6,8 @@
 **Amends**: [ADR-008](./ADR-008-bidirectional-version-files.md)
 **Amended by**: [ADR-012](./ADR-012-msbuild-version-files.md) — MSBuild
 project files as a fourth format, dispatched by filename or extension
+**Amended by**: [ADR-018](./ADR-018-cargo-lock-and-workspace-versions.md) — Cargo.lock and a root
+Cargo.toml's two version fields
 
 ## Context
 
