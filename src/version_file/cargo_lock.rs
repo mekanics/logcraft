@@ -212,7 +212,8 @@ fn inheriting_members(dir: &Path, root: &DocumentMut) -> Result<Vec<String>, Str
 
 /// The workspace members other than the root, as Cargo defines them: the
 /// `workspace.members` globs, then every path dependency of the root or of a
-/// member that lies inside the root. `workspace.exclude` drops both kinds. Each
+/// member that lies inside the root. `workspace.exclude` drops both kinds, except
+/// under a path that `workspace.members` names literally. Each
 /// comes with its parsed manifest, in discovery order, once.
 fn members(dir: &Path, root: &DocumentMut) -> Result<Vec<(String, DocumentMut)>, String> {
     let workspace = root.get("workspace").and_then(Item::as_table_like);
@@ -227,10 +228,12 @@ fn members(dir: &Path, root: &DocumentMut) -> Result<Vec<(String, DocumentMut)>,
     .iter()
     .map(|path| normalize(path))
     .collect();
+    // As Cargo does: a path under a `members` entry taken literally is never
+    // excluded, so only a glob loses to `exclude`.
+    let explicit: Vec<String> = patterns.iter().map(|path| normalize(path)).collect();
     let excluded = |member: &str| {
-        exclude
-            .iter()
-            .any(|ex| !ex.is_empty() && (member == ex || member.starts_with(&format!("{ex}/"))))
+        exclude.iter().any(|ex| under(member, ex))
+            && !explicit.iter().any(|listed| under(member, listed))
     };
 
     // The root is never a member of its own: a pattern or path that names it adds nothing.
@@ -377,6 +380,12 @@ fn normalize(path: &str) -> String {
         .filter(|segment| !segment.is_empty() && *segment != ".")
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// Whether the member path `path` is `dir` or lies below it; both in `normalize`
+/// form, where `""` is the root and so contains every path.
+fn under(path: &str, dir: &str) -> bool {
+    dir.is_empty() || path == dir || path.starts_with(&format!("{dir}/"))
 }
 
 fn is_glob(segment: &str) -> bool {
@@ -878,6 +887,24 @@ mod tests {
             ("vendor/vendored/Cargo.toml", &member("vendored")),
         ]);
         assert_eq!(owners(dir.path()).unwrap(), names(&["root", "inner"]));
+    }
+
+    /// Cargo keeps a member listed by its literal path, and the path dependencies
+    /// under it, even inside an excluded directory; a glob does not override exclude.
+    #[test]
+    fn owners_keep_a_literal_member_inside_an_excluded_path() {
+        let root = "[workspace]\nmembers = [\"crates/keep\", \"crates/*\"]\nexclude = [\"crates\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n";
+        let kept = format!(
+            "{}\n[dependencies]\nnested = {{ path = \"nested\" }}\n",
+            member("keep")
+        );
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/keep/Cargo.toml", &kept),
+            ("crates/keep/nested/Cargo.toml", &member("nested")),
+            ("crates/other/Cargo.toml", &member("other")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["keep", "nested"]));
     }
 
     /// Two crates that depend on each other by path are visited once each.
