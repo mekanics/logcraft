@@ -4,6 +4,7 @@
 **Status**: Accepted
 **Deciders**: Project maintainer
 **Amended by**: [ADR-018](./ADR-018-cargo-lock-and-workspace-versions.md) — `Cargo.lock` is a version file, so `bundle` updates it
+**Amended by**: [ADR-019](./ADR-019-crates-io-trusted-publishing.md) — the crate is published to crates.io after `announce`, and the `cargo binstall` metadata item is done
 
 ## Context
 
