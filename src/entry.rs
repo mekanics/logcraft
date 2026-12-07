@@ -2,6 +2,7 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+use crate::check::Problem;
 use crate::error::ChangelogError;
 
 /// How far the release version moves for a change.
@@ -229,19 +230,29 @@ pub fn is_known_type(entry_type: &EntryType, config: &crate::config::Config) -> 
     known_types(config).contains(&entry_type.to_string())
 }
 
-/// Valid entries only: an unparseable file is skipped with a warning on stderr.
+/// Every pending entry, or `UnreadableEntries` naming every file that is not one.
+///
+/// Commands that act on pending entries fail closed: a file they cannot read is never
+/// left out of a release. Reasons use `check`'s wording, so both describe a file alike.
 pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError> {
     let mut entries = vec![];
+    let mut unreadable = vec![];
     for scanned in scan_entries(dir)? {
-        match scanned.scanned {
-            Scanned::Entry(entry) => entries.push((scanned.path, entry)),
-            Scanned::Unparseable(message) => {
-                eprintln!("Warning: skipping {:?}: {}", scanned.path, message)
+        let problem = match scanned.scanned {
+            Scanned::Entry(entry) => {
+                entries.push((scanned.path, entry));
+                continue;
             }
-            Scanned::MisnamedConfig => {}
-        }
+            Scanned::Unparseable(message) => Problem::Unparseable { message },
+            Scanned::MisnamedConfig => Problem::MisnamedConfig,
+        };
+        unreadable.push((scanned.path, problem.message()));
     }
-    Ok(entries)
+    if unreadable.is_empty() {
+        Ok(entries)
+    } else {
+        Err(ChangelogError::UnreadableEntries(unreadable))
+    }
 }
 
 pub fn save_entry(dir: &Path, entry: &Entry) -> Result<PathBuf, ChangelogError> {
@@ -356,21 +367,34 @@ mod tests {
 
     const VALID: &str = "title: Fix it\ntype: fix\nbump: patch\n";
 
-    /// T25: `bundle`, `list`, and `status` still skip an unparseable entry and load the rest.
+    /// T1: every file that is not an entry fails the load, named in path order with its reason.
     #[test]
-    fn load_entries_skips_unparseable_and_loads_valid() {
+    fn load_entries_fails_naming_every_unreadable_file() {
         let dir = write_files(&[
             ("a-valid.yml", VALID),
             ("b-broken.yml", "title: [unclosed\n"),
-            ("c-missing-bump.yml", "title: x\ntype: fix\n"),
+            ("c-broken.yaml", "title: x\ntype: fix\n"),
+            ("config.yaml", "version_files: []\n"),
         ]);
-        let loaded = load_entries(dir.path()).unwrap();
-        let names: Vec<_> = loaded
+        let unreadable = match load_entries(dir.path()) {
+            Err(ChangelogError::UnreadableEntries(unreadable)) => unreadable,
+            other => panic!("expected UnreadableEntries, got {other:?}"),
+        };
+        let names: Vec<_> = unreadable
             .iter()
             .map(|(path, _)| path.file_name().unwrap().to_str().unwrap().to_string())
             .collect();
-        assert_eq!(names, vec!["a-valid.yml"]);
-        assert_eq!(loaded[0].1.title, "Fix it");
+        assert_eq!(names, vec!["b-broken.yml", "c-broken.yaml", "config.yaml"]);
+        for (path, reason) in &unreadable[..2] {
+            assert!(
+                reason.starts_with("not a valid entry: "),
+                "{path:?}: {reason}"
+            );
+        }
+        assert_eq!(
+            unreadable[2].1,
+            "logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml"
+        );
     }
 
     /// T2: `.yml` and `.yaml` entries both load; hidden files, `config.yml`, and other
