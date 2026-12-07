@@ -54,13 +54,19 @@ jobs:
           expected="logcraft $version"
           failed=0
 
+          # The plan is read into variables, not process substitutions: a jq error (say, a
+          # field renamed by a dist upgrade) then fails the job instead of yielding no rows
+          # and passing with nothing verified.
+          archives=$(jq -r '.releases[0].artifacts[] as $n | .artifacts[$n] | select(.kind == "executable-zip") | [.name, .target_triples[0]] | @tsv' <<<"$PLAN")
+          [ -n "$archives" ] || { echo "::error::the plan lists no executable-zip archives"; exit 1; }
+
           # Every archive in the plan must belong to one of the three verify jobs.
           while IFS=$'\t' read -r name target; do
             case "$target" in
               *-linux-*|*-apple-darwin|*-windows-*) ;;
               *) echo "::error::$name: no verify job covers target $target"; failed=1 ;;
             esac
-          done < <(jq -r '.releases[0].artifacts[] as $n | .artifacts[$n] | select(.kind == "executable-zip") | [.name, .target_triples[0]] | @tsv' <<<"$PLAN")
+          done <<<"$archives"
 
           # The combined checksum file must match every file it lists.
           sha256sum --check --strict sha256.sum
@@ -78,6 +84,7 @@ jobs:
             fi
           }
 
+          rows=$(jq -r '.releases[0].artifacts[] as $n | .artifacts[$n] | select(.kind == "executable-zip") | [.name, .target_triples[0], .checksum, (.assets[] | select(.kind == "executable") | .path)] | @tsv' <<<"$PLAN")
           while IFS=$'\t' read -r name target checksum exe; do
             case "$target" in *-linux-*) ;; *) continue ;; esac
 
@@ -124,7 +131,7 @@ jobs:
                 failed=1
                 ;;
             esac
-          done < <(jq -r '.releases[0].artifacts[] as $n | .artifacts[$n] | select(.kind == "executable-zip") | [.name, .target_triples[0], .checksum, (.assets[] | select(.kind == "executable") | .path)] | @tsv' <<<"$PLAN")
+          done <<<"$rows"
 
           exit "$failed"
 
@@ -162,6 +169,7 @@ jobs:
             fi
           }
 
+          rows=$(jq -r '.releases[0].artifacts[] as $n | .artifacts[$n] | select(.kind == "executable-zip") | [.name, .target_triples[0], .checksum, (.assets[] | select(.kind == "executable") | .path)] | @tsv' <<<"$PLAN")
           while IFS=$'\t' read -r name target checksum exe; do
             case "$target" in *-apple-darwin) ;; *) continue ;; esac
 
@@ -201,7 +209,7 @@ jobs:
                 failed=1
                 ;;
             esac
-          done < <(jq -r '.releases[0].artifacts[] as $n | .artifacts[$n] | select(.kind == "executable-zip") | [.name, .target_triples[0], .checksum, (.assets[] | select(.kind == "executable") | .path)] | @tsv' <<<"$PLAN")
+          done <<<"$rows"
 
           exit "$failed"
 
