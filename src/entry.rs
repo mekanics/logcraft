@@ -2,6 +2,7 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+use crate::check::Problem;
 use crate::error::ChangelogError;
 
 /// How far the release version moves for a change.
@@ -229,19 +230,29 @@ pub fn is_known_type(entry_type: &EntryType, config: &crate::config::Config) -> 
     known_types(config).contains(&entry_type.to_string())
 }
 
-/// Valid entries only: an unparseable file is skipped with a warning on stderr.
+/// Every pending entry, or `UnreadableEntries` naming every file that is not one.
+///
+/// Commands that act on pending entries fail closed: a file they cannot read is never
+/// left out of a release. Reasons use `check`'s wording, so both describe a file alike.
 pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError> {
     let mut entries = vec![];
+    let mut unreadable = vec![];
     for scanned in scan_entries(dir)? {
-        match scanned.scanned {
-            Scanned::Entry(entry) => entries.push((scanned.path, entry)),
-            Scanned::Unparseable(message) => {
-                eprintln!("Warning: skipping {:?}: {}", scanned.path, message)
+        let problem = match scanned.scanned {
+            Scanned::Entry(entry) => {
+                entries.push((scanned.path, entry));
+                continue;
             }
-            Scanned::MisnamedConfig => {}
-        }
+            Scanned::Unparseable(message) => Problem::Unparseable { message },
+            Scanned::MisnamedConfig => Problem::MisnamedConfig,
+        };
+        unreadable.push((scanned.path, problem.message()));
     }
-    Ok(entries)
+    if unreadable.is_empty() {
+        Ok(entries)
+    } else {
+        Err(ChangelogError::UnreadableEntries(unreadable))
+    }
 }
 
 pub fn save_entry(dir: &Path, entry: &Entry) -> Result<PathBuf, ChangelogError> {

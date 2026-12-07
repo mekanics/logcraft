@@ -93,8 +93,27 @@ pub enum ChangelogError {
     CannotCheck(String),
 
     /// Files in `.changelogs/` that are not entries. Commands that read pending entries refuse to run.
-    #[error("unreadable entries: {0:?}")]
+    #[error("{}", unreadable_entries_message(.0))]
     UnreadableEntries(Vec<(PathBuf, String)>),
+}
+
+/// The count, one `  <path>: <reason>` line per file, and the remedy. No trailing newline.
+fn unreadable_entries_message(files: &[(PathBuf, String)]) -> String {
+    let (noun, pronoun) = if files.len() == 1 {
+        ("entry file", "it")
+    } else {
+        ("entry files", "them")
+    };
+    let mut lines = vec![format!("{} {noun} cannot be read:", files.len())];
+    lines.extend(
+        files
+            .iter()
+            .map(|(path, reason)| format!("  {}: {reason}", path.display())),
+    );
+    lines.push(format!(
+        "Fix or delete {pronoun}, then run this again. `logcraft check` lists every problem."
+    ));
+    lines.join("\n")
 }
 
 impl ChangelogError {
