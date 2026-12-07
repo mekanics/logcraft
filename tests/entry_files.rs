@@ -236,6 +236,27 @@ fn read_commands_fail_on_an_unreadable_entry() {
     }
 }
 
+/// T5: `status` reports an unreadable entry before a version-file error, in text and JSON.
+#[test]
+fn status_reports_unreadable_entries_before_a_broken_version_file() {
+    // `Cargo.toml` does not exist in the sandbox, so opening the version files fails.
+    let sandbox =
+        with_one_valid_and_one_broken_entry(&format!("{CONFIG}version_files:\n  - Cargo.toml\n"));
+    for format in [&[][..], &["--format", "json"]] {
+        let args: Vec<&str> = std::iter::once("status")
+            .chain(format.iter().copied())
+            .collect();
+        let output = sandbox.logcraft(&args);
+        assert_fails_naming(&output, BROKEN_PATH, &format!("{args:?}"));
+        let stderr = stderr(&output);
+        assert!(stderr.contains("cannot be read"), "{args:?}: {stderr}");
+        assert!(
+            !stderr.contains("Invalid version file"),
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
 /// T7: a misnamed `.changelogs/config.yaml` stops `bundle` and says how to fix it.
 #[test]
 fn bundle_fails_on_a_misnamed_config_yaml() {
