@@ -175,10 +175,15 @@ fn bundle_bumps_only_the_inheriting_members_lock_entries() {
         "Cargo.toml",
         "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n\n[workspace.package]\nversion = \"1.0.0\"\nedition = \"2021\"\n",
     );
-    for name in ["alpha", "beta"] {
+    // alpha also depends on beta by path: beta is a listed member and a path
+    // dependency, and must be bumped once.
+    for (name, dependencies) in [
+        ("alpha", "\n[dependencies]\nbeta = { path = \"../beta\" }\n"),
+        ("beta", ""),
+    ] {
         sandbox.write(
             &format!("crates/{name}/Cargo.toml"),
-            &format!("[package]\nname = \"{name}\"\nversion.workspace = true\nedition.workspace = true\n"),
+            &format!("[package]\nname = \"{name}\"\nversion.workspace = true\nedition.workspace = true\n{dependencies}"),
         );
         sandbox.write(&format!("crates/{name}/src/lib.rs"), "");
     }
@@ -196,6 +201,33 @@ fn bundle_bumps_only_the_inheriting_members_lock_entries() {
     assert_eq!(locked_version(&lock, "alpha"), "1.1.0");
     assert_eq!(locked_version(&lock, "beta"), "1.1.0");
     assert_eq!(locked_version(&lock, "pinned"), "3.0.0");
+    sandbox.assert_locked();
+}
+
+/// L15: Cargo makes a path dependency inside the workspace root a member even when
+/// `workspace.members` does not list it, so its lock entry moves with the root.
+#[test]
+fn bundle_bumps_a_path_dependency_that_is_an_implicit_member() {
+    let sandbox = Sandbox::new();
+    sandbox.write(
+        "Cargo.toml",
+        "[package]\nname = \"root\"\nversion.workspace = true\nedition = \"2021\"\n\n[workspace]\n\n[workspace.package]\nversion = \"0.1.0\"\n\n[dependencies]\nsub = { path = \"sub\" }\n",
+    );
+    sandbox.write(
+        "sub/Cargo.toml",
+        "[package]\nname = \"sub\"\nversion.workspace = true\nedition = \"2021\"\n",
+    );
+    sandbox.write("src/lib.rs", "");
+    sandbox.write("sub/src/lib.rs", "");
+    sandbox.generate_lockfile();
+
+    let output = sandbox.logcraft(&["bundle"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(sandbox.read("Cargo.toml").contains("version = \"0.2.0\""));
+    let lock = sandbox.read("Cargo.lock");
+    assert_eq!(locked_version(&lock, "root"), "0.2.0");
+    assert_eq!(locked_version(&lock, "sub"), "0.2.0");
     sandbox.assert_locked();
 }
 

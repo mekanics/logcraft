@@ -690,6 +690,145 @@ mod tests {
         assert_eq!(owners(dir.path()).unwrap(), names(&["foo"]));
     }
 
+    /// A root package that inherits the workspace version, with `deps` appended.
+    fn root_with(deps: &str) -> String {
+        format!("[package]\nname = \"root\"\nversion.workspace = true\n\n[workspace]\n\n[workspace.package]\nversion = \"0.4.0\"\n{deps}")
+    }
+
+    /// L15: Cargo makes a path dependency inside the root a member, in every
+    /// dependency table, under `[target]` too, and in full-table form.
+    #[test]
+    fn owners_include_path_dependencies_inside_the_root_in_full_table_form() {
+        let root = root_with(
+            "\n[dev-dependencies.tester]\npath = \"tools/tester\"\n\n[target.'cfg(unix)'.dependencies.unixy]\npath = \"platform/unixy\"\n",
+        );
+        let dir = tree(&[
+            ("Cargo.toml", &root),
+            ("tools/tester/Cargo.toml", &member("tester")),
+            ("platform/unixy/Cargo.toml", &member("unixy")),
+        ]);
+        assert_eq!(
+            owners(dir.path()).unwrap(),
+            names(&["root", "tester", "unixy"])
+        );
+    }
+
+    /// Path dependencies are members wherever they appear: inline, in
+    /// `[build-dependencies]`, and in a member's own manifest.
+    #[test]
+    fn owners_follow_path_dependencies_of_members_recursively() {
+        let root = root_with("\n[build-dependencies]\na = { path = \"crates/a\" }\n");
+        let a = format!(
+            "{}\n[dependencies]\nb = {{ path = \"../b\" }}\nserde = \"1\"\n",
+            member("a")
+        );
+        let dir = tree(&[
+            ("Cargo.toml", &root),
+            ("crates/a/Cargo.toml", &a),
+            ("crates/b/Cargo.toml", &member("b")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "a", "b"]));
+    }
+
+    /// Cargo ignores a path dependency outside the workspace root; one given as an
+    /// absolute path inside it is still a member.
+    #[test]
+    fn owners_ignore_path_dependencies_outside_the_root() {
+        let base = TempDir::new().unwrap();
+        let inside = base.path().join("ws/inside");
+        let root = root_with(&format!(
+            "\n[dependencies]\ninside = {{ path = \"{}\" }}\nouter = {{ path = \"../outer\" }}\n",
+            inside.display()
+        ));
+        for (relative, contents) in [
+            ("ws/Cargo.toml", root.as_str()),
+            ("ws/inside/Cargo.toml", &member("inside")),
+            ("outer/Cargo.toml", &member("outer")),
+        ] {
+            let path = base.path().join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        }
+        assert_eq!(
+            owners(&base.path().join("ws")).unwrap(),
+            names(&["root", "inside"])
+        );
+    }
+
+    /// `workspace.exclude` removes path dependencies under it, as it does globbed members.
+    #[test]
+    fn owners_ignore_path_dependencies_under_an_excluded_path() {
+        let root = "[package]\nname = \"root\"\nversion.workspace = true\n\n[workspace]\nexclude = [\"vendor\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n\n[dependencies]\ninner = { path = \"inner\" }\nvendored = { path = \"vendor/vendored\" }\n";
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("inner/Cargo.toml", &member("inner")),
+            ("vendor/vendored/Cargo.toml", &member("vendored")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "inner"]));
+    }
+
+    /// Two crates that depend on each other by path are visited once each.
+    #[test]
+    fn owners_stop_at_a_path_dependency_cycle() {
+        let root = root_with("\n[dependencies]\na = { path = \"a\" }\n");
+        let a = format!(
+            "{}\n[dependencies]\nb = {{ path = \"../b\" }}\n",
+            member("a")
+        );
+        let b = format!(
+            "{}\n[dependencies]\na = {{ path = \"../a\" }}\nroot = {{ path = \"..\" }}\n",
+            member("b")
+        );
+        let dir = tree(&[
+            ("Cargo.toml", &root),
+            ("a/Cargo.toml", &a),
+            ("b/Cargo.toml", &b),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "a", "b"]));
+    }
+
+    /// A listed member that is also a path dependency is one member, not two.
+    #[test]
+    fn owners_list_an_explicit_member_that_is_also_a_path_dependency_once() {
+        let root = "[package]\nname = \"root\"\nversion.workspace = true\n\n[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n\n[dependencies]\na = { path = \"crates/a\" }\n";
+        let a = format!(
+            "{}\n[dependencies]\nb = {{ path = \"../b\" }}\nc = {{ path = \"../../c\" }}\n",
+            member("a")
+        );
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/a/Cargo.toml", &a),
+            ("crates/b/Cargo.toml", &member("b")),
+            ("c/Cargo.toml", &member("c")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "a", "b", "c"]));
+    }
+
+    /// `dep = { workspace = true }` takes its path from `[workspace.dependencies]`,
+    /// resolved against the root.
+    #[test]
+    fn owners_follow_a_path_inherited_from_workspace_dependencies() {
+        let root = "[workspace]\nmembers = [\"crates/a\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n\n[workspace.dependencies]\nshared = { path = \"libs/shared\" }\nunused = { path = \"libs/unused\" }\n";
+        let a = format!("{}\n[dependencies]\nshared.workspace = true\n", member("a"));
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/a/Cargo.toml", &a),
+            ("libs/shared/Cargo.toml", &member("shared")),
+            ("libs/unused/Cargo.toml", &member("unused")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["a", "shared"]));
+    }
+
+    #[test]
+    fn owners_name_a_path_dependency_without_a_manifest() {
+        let root = root_with("\n[dependencies]\nsub = { path = \"./sub/\" }\n");
+        let dir = tree(&[("Cargo.toml", &root), ("sub/src/lib.rs", "")]);
+        assert_eq!(
+            owners(dir.path()).unwrap_err(),
+            "workspace member sub has no Cargo.toml"
+        );
+    }
+
     #[test]
     fn owners_name_a_members_pattern_that_cannot_be_expanded() {
         let root =
