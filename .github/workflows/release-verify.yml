@@ -1,0 +1,276 @@
+# Verify every release archive before dist's `announce` job creates the GitHub Release.
+#
+# dist calls this as a custom publish job (`publish-jobs = ["./release-verify"]` in
+# dist-workspace.toml). It runs after `host` and before `announce`; when any job here
+# fails, `announce` does not run and no Release is created.
+#
+# At this point the archives exist only as workflow artifacts of the calling run
+# (`artifacts-*`), so each job downloads them from the run, not from a Release.
+# The version and the list of archives come from the `plan` input, never from
+# hard-coded names: adding a target in dist-workspace.toml without teaching this
+# workflow how to run it fails the release.
+#
+# Every executed binary must print exactly `logcraft <version from plan>` for
+# `--version`. Each target prints one line: `ok <target> <output>` or
+# `built, not executed: <target> (<reason>)`.
+
+name: Release verify
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        description: dist's plan manifest (JSON), passed by release.yml
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    env:
+      PLAN: ${{ inputs.plan }}
+    steps:
+      - name: Download the archives from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: artifacts-*
+          path: dist
+          merge-multiple: true
+      - name: Set up qemu for linux/arm64
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - name: Verify checksums and run the Linux binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+
+          [ "$(jq '.releases | length' <<<"$PLAN")" = 1 ] || { echo "::error::expected exactly one release in the plan"; exit 1; }
+          version=$(jq -r '.releases[0].app_version' <<<"$PLAN")
+          expected="logcraft $version"
+          failed=0
+
+          # Every archive in the plan must belong to one of the three verify jobs.
+          while IFS=$'\t' read -r name target; do
+            case "$target" in
+              *-linux-*|*-apple-darwin|*-windows-*) ;;
+              *) echo "::error::$name: no verify job covers target $target"; failed=1 ;;
+            esac
+          done < <(jq -r '.releases[0].artifacts[] as $n | .artifacts[$n] | select(.kind == "executable-zip") | [.name, .target_triples[0]] | @tsv' <<<"$PLAN")
+
+          # The combined checksum file must match every file it lists.
+          sha256sum --check --strict sha256.sum
+
+          # Compares stdout only; stderr (a loader error, docker's pull progress) goes to the log.
+          check() { # <target> <label> <command...>
+            local target=$1 label=$2 out status=0
+            shift 2
+            out=$("$@" --version) || status=$?
+            if [ "$status" = 0 ] && [ "$out" = "$expected" ]; then
+              echo "ok $target $out$label"
+            else
+              echo "::error::$target$label: expected '$expected', got '$out' (exit $status)"
+              failed=1
+            fi
+          }
+
+          while IFS=$'\t' read -r name target checksum exe; do
+            case "$target" in *-linux-*) ;; *) continue ;; esac
+
+            want=$(awk '{print $1}' "$checksum")
+            got=$(sha256sum "$name" | awk '{print $1}')
+            if [ "$want" != "$got" ]; then
+              echo "::error::$name: sha256 is $got, $checksum says $want"
+              failed=1
+              continue
+            fi
+
+            dir="$RUNNER_TEMP/$target"
+            mkdir -p "$dir"
+            tar -xzf "$name" -C "$dir"
+            stem=${name%.tar.gz}
+            if [ -f "$dir/$stem/$exe" ]; then bin_dir="$dir/$stem"; else bin_dir="$dir"; fi
+            if [ ! -f "$bin_dir/$exe" ]; then
+              echo "::error::$name: $exe not found in the archive"
+              failed=1
+              continue
+            fi
+
+            case "$target" in
+              x86_64-unknown-linux-gnu)
+                check "$target" "" "$bin_dir/$exe"
+                # glibc floor: RHEL 8 and Ubuntu 20.04 ship glibc 2.28 and 2.31
+                for image in rockylinux:8 ubuntu:20.04; do
+                  check "$target" " ($image)" docker run --rm -v "$bin_dir:/w:ro" "$image" "/w/$exe"
+                done
+                ;;
+              x86_64-unknown-linux-musl)
+                check "$target" "" "$bin_dir/$exe"
+                ;;
+              aarch64-unknown-linux-gnu)
+                for image in rockylinux:8 ubuntu:20.04; do
+                  check "$target" " ($image, qemu)" docker run --rm --platform linux/arm64 -v "$bin_dir:/w:ro" "$image" "/w/$exe"
+                done
+                ;;
+              aarch64-unknown-linux-musl)
+                check "$target" " (qemu)" docker run --rm --platform linux/arm64 -v "$bin_dir:/w:ro" rockylinux:8 "/w/$exe"
+                ;;
+              *)
+                echo "::error::$target: release-verify.yml has no way to run this target"
+                failed=1
+                ;;
+            esac
+          done < <(jq -r '.releases[0].artifacts[] as $n | .artifacts[$n] | select(.kind == "executable-zip") | [.name, .target_triples[0], .checksum, (.assets[] | select(.kind == "executable") | .path)] | @tsv' <<<"$PLAN")
+
+          exit "$failed"
+
+  macos:
+    runs-on: macos-latest
+    env:
+      PLAN: ${{ inputs.plan }}
+    steps:
+      - name: Download the archives from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: artifacts-*
+          path: dist
+          merge-multiple: true
+      - name: Verify checksums and run the macOS binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+
+          version=$(jq -r '.releases[0].app_version' <<<"$PLAN")
+          expected="logcraft $version"
+          failed=0
+
+          # Compares stdout only; stderr (a loader error, docker's pull progress) goes to the log.
+          check() { # <target> <label> <command...>
+            local target=$1 label=$2 out status=0
+            shift 2
+            out=$("$@" --version) || status=$?
+            if [ "$status" = 0 ] && [ "$out" = "$expected" ]; then
+              echo "ok $target $out$label"
+            else
+              echo "::error::$target$label: expected '$expected', got '$out' (exit $status)"
+              failed=1
+            fi
+          }
+
+          while IFS=$'\t' read -r name target checksum exe; do
+            case "$target" in *-apple-darwin) ;; *) continue ;; esac
+
+            want=$(awk '{print $1}' "$checksum")
+            got=$(shasum -a 256 "$name" | awk '{print $1}')
+            if [ "$want" != "$got" ]; then
+              echo "::error::$name: sha256 is $got, $checksum says $want"
+              failed=1
+              continue
+            fi
+
+            dir="$RUNNER_TEMP/$target"
+            mkdir -p "$dir"
+            tar -xzf "$name" -C "$dir"
+            stem=${name%.tar.gz}
+            if [ -f "$dir/$stem/$exe" ]; then bin_dir="$dir/$stem"; else bin_dir="$dir"; fi
+            if [ ! -f "$bin_dir/$exe" ]; then
+              echo "::error::$name: $exe not found in the archive"
+              failed=1
+              continue
+            fi
+
+            case "$target" in
+              aarch64-apple-darwin)
+                check "$target" "" "$bin_dir/$exe"
+                ;;
+              x86_64-apple-darwin)
+                # /usr/bin/true is universal, so this succeeds only when Rosetta is installed
+                if arch -x86_64 /usr/bin/true 2>/dev/null; then
+                  check "$target" " (Rosetta)" arch -x86_64 "$bin_dir/$exe"
+                else
+                  echo "built, not executed: $target (no Rosetta)"
+                fi
+                ;;
+              *)
+                echo "::error::$target: release-verify.yml has no way to run this target"
+                failed=1
+                ;;
+            esac
+          done < <(jq -r '.releases[0].artifacts[] as $n | .artifacts[$n] | select(.kind == "executable-zip") | [.name, .target_triples[0], .checksum, (.assets[] | select(.kind == "executable") | .path)] | @tsv' <<<"$PLAN")
+
+          exit "$failed"
+
+  windows:
+    runs-on: windows-latest
+    env:
+      PLAN: ${{ inputs.plan }}
+    steps:
+      - name: Download the archives from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: artifacts-*
+          path: dist
+          merge-multiple: true
+      - name: Verify checksums and run the Windows binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location dist
+
+          $plan = $env:PLAN | ConvertFrom-Json
+          $expected = "logcraft $($plan.releases[0].app_version)"
+          $failed = $false
+
+          foreach ($id in $plan.releases[0].artifacts) {
+            $artifact = $plan.artifacts.$id
+            if ($artifact.kind -ne 'executable-zip') { continue }
+            $target = $artifact.target_triples[0]
+            if ($target -notlike '*-windows-*') { continue }
+            $name = $artifact.name
+            $exe = ($artifact.assets | Where-Object kind -eq 'executable').path
+
+            $want = ((Get-Content -Raw $artifact.checksum).Trim() -split '\s+')[0].ToLower()
+            $got = (Get-FileHash -Algorithm SHA256 $name).Hash.ToLower()
+            if ($want -ne $got) {
+              Write-Output "::error::${name}: sha256 is $got, $($artifact.checksum) says $want"
+              $failed = $true
+              continue
+            }
+
+            $dir = Join-Path $env:RUNNER_TEMP $target
+            Expand-Archive -LiteralPath $name -DestinationPath $dir -Force
+            $stem = [IO.Path]::GetFileNameWithoutExtension($name)
+            $bin = Join-Path $dir $exe
+            if (-not (Test-Path $bin)) { $bin = Join-Path (Join-Path $dir $stem) $exe }
+            if (-not (Test-Path $bin)) {
+              Write-Output "::error::${name}: $exe not found in the archive"
+              $failed = $true
+              continue
+            }
+
+            switch ($target) {
+              'x86_64-pc-windows-msvc' {
+                $out = (& $bin --version | Out-String).Trim()
+                if ($LASTEXITCODE -eq 0 -and $out -ceq $expected) {
+                  Write-Output "ok $target $out"
+                } else {
+                  Write-Output "::error::${target}: expected '$expected', got '$out' (exit $LASTEXITCODE)"
+                  $failed = $true
+                }
+              }
+              'aarch64-pc-windows-msvc' {
+                Write-Output "built, not executed: $target (no arm64 runner)"
+              }
+              default {
+                Write-Output "::error::${target}: release-verify.yml has no way to run this target"
+                $failed = $true
+              }
+            }
+          }
+
+          if ($failed) { exit 1 }
