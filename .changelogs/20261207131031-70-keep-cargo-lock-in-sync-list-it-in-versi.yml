@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.2.0/schemas/entry.schema.json
+title: 'Keep Cargo.lock in sync: list it in version_files and bundle bumps the project''s own entries'
+type: feat
+bump: minor
+author: Alexandre Joly
+issue_ref: '#70'
