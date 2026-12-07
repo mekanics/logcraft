@@ -1,0 +1,207 @@
+# Publish the crate to crates.io after dist's `announce` job created the GitHub Release,
+# then install the published crate on Linux, macOS and Windows.
+#
+# dist calls this as a post-announce job (`post-announce-jobs = ["./publish-crate"]` in
+# dist-workspace.toml): it runs only once `announce` has succeeded. A crates.io publish
+# cannot be undone (a version can be yanked, never replaced), so it must come after every
+# check that can still stop a release (release-verify gates `announce`), never alongside
+# them in `publish-jobs`.
+#
+# Authentication is crates.io trusted publishing: the `publish` job trades this run's OIDC
+# token for a short-lived crates.io token. No registry secret is stored. crates.io accepts
+# the token only from workflow `release.yml` running in the `release` environment.
+#
+# Prereleases are never published to crates.io: on one, `read-plan` prints a notice and
+# `publish` and `smoke` are skipped.
+#
+# Recovery: re-running a failed `custom-publish-crate` job is safe. `publish` asks crates.io
+# whether the version exists first; when it does, it prints "already published, skipping"
+# and does nothing else, and `smoke` runs against the published version.
+
+name: Publish crate
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        description: dist's plan manifest (JSON), passed by release.yml
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  read-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      prerelease: ${{ steps.read.outputs.prerelease }}
+    env:
+      PLAN: ${{ inputs.plan }}
+    steps:
+      - name: Read the version and the prerelease flag from the plan
+        id: read
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          [ "$(jq '.releases | length' <<<"$PLAN")" = 1 ] || { echo "::error::expected exactly one release in the plan"; exit 1; }
+          name=$(jq -r '.releases[0].app_name' <<<"$PLAN")
+          [ "$name" = logcraft ] || { echo "::error::expected the release of logcraft in the plan, got '$name'"; exit 1; }
+          version=$(jq -r '.releases[0].app_version' <<<"$PLAN")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || { echo "::error::the plan has no usable app_version: '$version'"; exit 1; }
+          prerelease=$(jq -r '.announcement_is_prerelease' <<<"$PLAN")
+          case "$prerelease" in
+            true|false) ;;
+            *) echo "::error::the plan has no usable announcement_is_prerelease: '$prerelease'"; exit 1 ;;
+          esac
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          if [ "$prerelease" = true ]; then
+            echo "::notice::logcraft $version is a prerelease; prereleases are never published to crates.io, so publish and smoke are skipped"
+          else
+            echo "logcraft $version is a stable release; publishing to crates.io"
+          fi
+
+  publish:
+    needs: read-plan
+    if: needs.read-plan.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # trusted publishing: crates-io-auth-action exchanges the OIDC token
+    env:
+      CRATE: logcraft
+      VERSION: ${{ needs.read-plan.outputs.version }}
+    steps:
+      - name: Check whether crates.io already has this version
+        id: published
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://crates.io/api/v1/crates/$CRATE/$VERSION"
+          # crates.io rejects API requests without a User-Agent that identifies the client.
+          status=$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' \
+            --user-agent 'mekanics/logcraft release workflow (https://github.com/mekanics/logcraft)' "$url")
+          case "$status" in
+            200)
+              echo "::notice::$CRATE $VERSION is on crates.io: already published, skipping"
+              echo "published=true" >> "$GITHUB_OUTPUT"
+              ;;
+            404)
+              echo "$CRATE $VERSION is not on crates.io yet: will publish"
+              echo "published=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::$url answered HTTP $status; expected 200 (published) or 404 (not published)"
+              exit 1
+              ;;
+          esac
+      # github.sha is the tagged commit the release was built from.
+      - name: Check out the tagged commit
+        if: steps.published.outputs.published == 'false'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install Rust toolchain
+        if: steps.published.outputs.published == 'false'
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Get a crates.io token with trusted publishing
+        if: steps.published.outputs.published == 'false'
+        id: auth
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+      - name: Publish to crates.io
+        if: steps.published.outputs.published == 'false'
+        shell: bash
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked
+
+  smoke:
+    needs: [read-plan, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.read-plan.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Wait until the crates.io index lists this version
+        run: |
+          set -euo pipefail
+          # Sparse index path of a crate name of 4+ characters: <1-2>/<3-4>/<name>
+          url="https://index.crates.io/lo/gc/logcraft"
+          deadline=$((SECONDS + 600))
+          delay=5
+          while :; do
+            if body=$(curl --silent --show-error --fail --user-agent 'mekanics/logcraft release workflow (https://github.com/mekanics/logcraft)' "$url") \
+              && grep -qF "\"vers\":\"$VERSION\"" <<<"$body"; then
+              echo "the index lists logcraft $VERSION"
+              break
+            fi
+            if [ $((SECONDS + delay)) -gt "$deadline" ]; then
+              echo "::error::the crates.io index did not list logcraft $VERSION within 10 minutes"
+              exit 1
+            fi
+            echo "the index does not list logcraft $VERSION yet; retrying in ${delay}s"
+            sleep "$delay"
+            delay=$((delay * 2 > 60 ? 60 : delay * 2))
+          done
+      - name: Install with cargo install and check the version
+        run: |
+          set -euo pipefail
+          # A drive-letter path with forward slashes works for both bash and cargo on Windows.
+          tmp=$RUNNER_TEMP
+          if command -v cygpath >/dev/null 2>&1; then tmp=$(cygpath -m "$tmp"); fi
+          root="$tmp/cargo-install"
+
+          cargo install logcraft --version "=$VERSION" --locked --root "$root"
+
+          expected="logcraft $VERSION"
+          status=0
+          out=$("$root/bin/logcraft" --version) || status=$?
+          out=${out%$'\r'}
+          if [ "$status" = 0 ] && [ "$out" = "$expected" ]; then
+            echo "ok cargo install ${{ matrix.os }} $out"
+          else
+            echo "::error::cargo install on ${{ matrix.os }}: expected '$expected', got '$out' (exit $status)"
+            exit 1
+          fi
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@4d49f1d1ac88532b821c23d8f99c7ead3753d536 # v1.29.0
+      - name: Install with cargo binstall and check the version
+        run: |
+          set -euo pipefail
+          tmp=$RUNNER_TEMP
+          if command -v cygpath >/dev/null 2>&1; then tmp=$(cygpath -m "$tmp"); fi
+          dir="$tmp/binstall"
+
+          # Only the GitHub Release archives: no third-party QuickInstall build, and no
+          # fallback to compiling from source, which would hide a broken prebuilt path.
+          cargo binstall "logcraft@$VERSION" --no-confirm --install-path "$dir" \
+            --disable-strategies quick-install,compile
+
+          expected="logcraft $VERSION"
+          status=0
+          out=$("$dir/logcraft" --version) || status=$?
+          out=${out%$'\r'}
+          if [ "$status" = 0 ] && [ "$out" = "$expected" ]; then
+            echo "ok cargo binstall ${{ matrix.os }} $out"
+          else
+            echo "::error::cargo binstall on ${{ matrix.os }}: expected '$expected', got '$out' (exit $status)"
+            exit 1
+          fi
