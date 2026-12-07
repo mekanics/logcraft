@@ -42,6 +42,15 @@ After you change the fields of `Entry` or `Config`, run `make schemas` and commi
 | `chore`    | patch       |
 | `docs`     | patch       |
 
+### Rust version and CI jobs
+
+`rust-version` in `Cargo.toml` is the minimum supported Rust version (MSRV). The policy is latest stable minus 2. Raise it deliberately, with a `chore` changelog entry, when it falls more than two releases behind stable. If a dependency or code change needs a Rust newer than stable minus 2, hold that change until the window moves; the `MSRV` CI job blocks it. See [ADR-017](docs/adr/ADR-017-release-pipeline-with-dist.md).
+
+Two CI jobs guard the crate:
+
+- `MSRV` reads `rust-version` from `Cargo.toml`, installs that toolchain, and runs `cargo check --locked --bins`. A dependency bump that needs newer Rust fails here instead of merging.
+- `Package` runs `cargo publish --dry-run --locked`. It fails if `cargo package --list` contains anything under `.changelogs/`, `docs/`, `tests/`, `.github/`, `schemas/`, or `target/`.
+
 ### At release time
 
 ```sh
@@ -52,3 +61,5 @@ logcraft version
 # Bundle entries into CHANGELOG.md, stamp Cargo.toml, delete the entry files
 logcraft bundle
 ```
+
+Bundling is the first step. Tagging, the Release workflow, and recovery from a failed run are in [docs/releasing.md](docs/releasing.md).

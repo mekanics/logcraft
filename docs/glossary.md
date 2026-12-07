@@ -204,6 +204,14 @@ releases follow unchanged and are never rewritten. See
 **Bump resolution** _(code: `resolve_bump`)_ — deriving one release [bump
 level](#a--c) from a set of entries by taking the maximum.
 
+**Release archive** _(dist artifact)_ — the file a [release](./releasing.md)
+publishes for one target: `logcraft-<target>.tar.gz`, or `.zip` for Windows.
+The name has no version; the version is in the release URL. It holds the
+`logcraft` binary (`logcraft.exe` on Windows), `README.md`, `LICENSE`, and `CHANGELOG.md`.
+Each archive has a `.sha256` file, and `sha256.sum` covers the whole release. Every
+archive is checked before the GitHub Release is created. See
+[ADR-017](./adr/ADR-017-release-pipeline-with-dist.md).
+
 **`require_author`** _(config)_ — when true, `gen` will not write an entry
 without an [author](#a--c). At a terminal it asks until the answer is
 non-blank. Without a terminal it exits 2 and names `--author`. Default false;

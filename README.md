@@ -8,9 +8,32 @@ Inspired by [`towncrier`](https://towncrier.readthedocs.io/) and [`changesets`](
 
 ## Installation
 
+logcraft is not on crates.io yet (#51). Two options work today.
+
+**Prebuilt archive from GitHub Releases.** While the repository is private, only collaborators can download release assets. Pick the archive for your platform (`logcraft-<target>.tar.gz`, or `.zip` on Windows) and check it:
+
 ```sh
-cargo install logcraft
+gh release download vX.Y.Z --repo mekanics/logcraft --pattern 'logcraft-<target>.tar.gz*'
+sha256sum -c logcraft-<target>.tar.gz.sha256
 ```
+
+On Windows, compare the hash of the zip with the `.sha256` file:
+
+```powershell
+Get-FileHash logcraft-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+```
+
+Extract the archive and put `logcraft` (or `logcraft.exe`) on your PATH.
+
+The archive holds the `logcraft` binary, `README.md`, `LICENSE`, and `CHANGELOG.md`. See [docs/releasing.md](docs/releasing.md) for the targets.
+
+**Build from source.** This needs Rust 1.98 or newer:
+
+```sh
+cargo install --git https://github.com/mekanics/logcraft --locked
+```
+
+crates.io and package managers come later.
 
 ## Quick Start
 
@@ -269,4 +292,4 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) — logcraft manages its own changelog,
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE)
