@@ -125,7 +125,7 @@ crates.io versions can be yanked, never deleted. If a published version is bad, 
 
 ## Downloading and checking an archive
 
-While the repository is private, only collaborators can download release assets. Use a fresh, empty directory:
+Use a fresh, empty directory:
 
 ```sh
 mkdir logcraft-check && cd logcraft-check
@@ -160,13 +160,13 @@ Every third-party action in `release.yml` is pinned to a full commit SHA through
 
 ## Cost
 
-One release uses about 16 minutes of runner time, about 4½ minutes wall clock: roughly 8 minutes Linux, 2½ minutes macOS, and 5 minutes Windows. On a private Free repository, macOS minutes bill at 10× and Windows at 2×, so a release costs about 40–45 billed minutes of the 2,000 a month. Pull requests run only the `plan` job, about 15 seconds.
+One release uses about 16 minutes of runner time, about 4½ minutes wall clock: roughly 8 minutes Linux, 2½ minutes macOS, and 5 minutes Windows. The repository is public, so these minutes are not billed. For every stable release, the `smoke` job also runs one `cargo install` (a compile) and one `cargo binstall` on each of ubuntu, macos and windows, which adds to the release's run time. Pull requests run only the `plan` job, about 15 seconds.
 
-## Go-public checklist
+## Open release work
 
 Installers and attestations are off. Still open:
 
 - [ ] Enable installers (shell, PowerShell, Homebrew) by setting `installers` in `dist-workspace.toml`, then run `dist generate`.
 - [ ] Enable attestations (`github-attestations`, #50).
 - [ ] Check whether dist's npm installer suits agent sandboxes (#60). It downloads from GitHub at install time, which fails under `--ignore-scripts` or without github.com access. The per-platform `optionalDependencies` pattern may be needed instead.
-- [ ] Unblock the `$schema` modeline URLs ([ADR-015](adr/ADR-015-json-schemas-are-the-documented-contract.md)) and the distribution channels (#51–#61).
+- [ ] Unblock the `$schema` modeline URLs ([ADR-015](adr/ADR-015-json-schemas-are-the-documented-contract.md)) and the distribution channels (#52–#61).

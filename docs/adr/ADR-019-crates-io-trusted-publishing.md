@@ -9,6 +9,8 @@
 
 [ADR-017](./ADR-017-release-pipeline-with-dist.md) left crates.io publishing and `cargo binstall` metadata for go-public (#51). The repository is now public, and `cargo install logcraft` should work without a Git URL.
 
+The repository went public on 2026-12-07. ADR-017's private-repo constraints no longer apply to installers, attestations, or the distribution channels.
+
 Two facts shape the design:
 
 - A crates.io publish cannot be undone. A version can be yanked, never deleted or replaced. So the publish must come after every check that can still stop a release.
@@ -62,7 +64,7 @@ Registered on crates.io for `logcraft`:
 | Workflow    | `release.yml` |
 | Environment | `release`     |
 
-crates.io matches the top-level workflow (`workflow_ref`), even though the publish runs in the reusable `publish-crate.yml`. The registered filename is therefore `release.yml`, not `publish-crate.yml`. This was the A1 finding.
+crates.io matches the top-level workflow (`workflow_ref`), even though the publish runs in the reusable `publish-crate.yml`. The registered filename is therefore `release.yml`, not `publish-crate.yml`.
 
 ### binstall metadata
 
@@ -76,7 +78,7 @@ ADR-017's go-public list named binstall metadata (#51). That item is done. Insta
 
 ### Positive
 
-- `cargo install logcraft --locked` and `cargo binstall logcraft` work from the first stable release after 0.2.0.
+- `cargo install logcraft --locked` and `cargo binstall logcraft` work from 0.2.0. From the next stable release, publishing is automatic and `[package.metadata.binstall]` pins the archive mapping.
 - No publishing secret is stored. The token lives 30 minutes.
 - A re-run is idempotent: a version that exists is skipped.
 - Every release is installed from crates.io on three OSes before the run is green.
