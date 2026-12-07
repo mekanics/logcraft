@@ -1,5 +1,5 @@
 //! The website's docs pages hold the binary's own output in generated regions, so the
-//! reference cannot drift from the code. ADR-019 D4.
+//! reference cannot drift from the code. ADR-020 D4.
 //!
 //! A region is fenced in a page under `website/src/content/docs/docs/`:
 //!

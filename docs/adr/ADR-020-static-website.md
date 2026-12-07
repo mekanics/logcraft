@@ -1,4 +1,4 @@
-# ADR-019: The website is a static Astro + Starlight site in `website/`, built from the latest release
+# ADR-020: The website is a static Astro + Starlight site in `website/`, built from the latest release
 
 **Date**: 2026-12-07
 **Status**: Accepted

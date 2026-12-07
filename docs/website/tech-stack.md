@@ -1,6 +1,6 @@
 # logcraft website: tech stack
 
-**Status**: Accepted, see [ADR-019](../adr/ADR-019-static-website.md)
+**Status**: Accepted, see [ADR-020](../adr/ADR-020-static-website.md)
 **Written**: 2026-12-07, against `main` at `dc663ce`
 **Owner**: project maintainer
 

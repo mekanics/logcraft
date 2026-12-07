@@ -41,7 +41,7 @@ Generated parts of a hand-written page are fenced:
 The build fails if a fenced block differs from its regenerated content, so a
 hand edit inside a fence cannot survive. The marker syntax above is
 illustrative; the exact form is whatever the drift test in
-[ADR-019](../../adr/ADR-019-static-website.md) reads.
+[ADR-020](../../adr/ADR-020-static-website.md) reads.
 
 ## 9.2 Sync map
 

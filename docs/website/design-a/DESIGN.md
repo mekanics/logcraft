@@ -522,7 +522,7 @@ The full token set is in `tokens.css`: type, space, layout, radius, border, moti
 
 ### Mapping sketch onto a docs framework
 
-The draft [ADR-019](../../adr/ADR-019-static-website.md) and [`tech-stack.md`](../tech-stack.md), written in parallel, choose **Astro + Starlight 0.43** with Expressive Code and Pagefind. This system was designed to fit that choice. The mapping is mechanical; verify the variable names against the pinned version, because Starlight 0.x minors rename things. Marketing pages (plain Astro) import `tokens.css` directly. The VitePress mapping is kept only as a fallback.
+The draft [ADR-020](../../adr/ADR-020-static-website.md) and [`tech-stack.md`](../tech-stack.md), written in parallel, choose **Astro + Starlight 0.43** with Expressive Code and Pagefind. This system was designed to fit that choice. The mapping is mechanical; verify the variable names against the pinned version, because Starlight 0.x minors rename things. Marketing pages (plain Astro) import `tokens.css` directly. The VitePress mapping is kept only as a fallback.
 
 **Starlight (Astro)**: dark is `:root`, light is `:root[data-theme='light']`.
 
@@ -547,7 +547,7 @@ The draft [ADR-019](../../adr/ADR-019-static-website.md) and [`tech-stack.md`](.
 
 ## 15. Open questions (not decided here)
 
-- **Docs framework.** Settled outside this direction by the draft ADR-019 (Astro + Starlight). I recommend the same independently: Pagefind is built in, theming is CSS variables in cascade layers, and Expressive Code has terminal frames. If that ADR changes, avoid VitePress specifically: its brand colour doubles as link text colour, which fights rule 1 in section 3.
+- **Docs framework.** Settled outside this direction by the draft ADR-020 (Astro + Starlight). I recommend the same independently: Pagefind is built in, theming is CSS variables in cascade layers, and Expressive Code has terminal frames. If that ADR changes, avoid VitePress specifically: its brand colour doubles as link text colour, which fights rule 1 in section 3.
 - **Hosting and domain.** Out of scope for a design direction.
 - **Output regeneration.** The hero and docs transcripts should be produced by a build script that runs the released binary in a scratch repo (exactly as this preview was made), so they cannot drift from the real CLI. Implementation: about 3 days human / 1 day AI-assisted for the Starlight theme, home page, and transcript script.
 

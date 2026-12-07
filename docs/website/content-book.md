@@ -85,7 +85,7 @@ accident. Each is revisited if its premise changes.
    (`/docs/quickstart`) everywhere, and `llms.txt` uses relative links, which
    the llms.txt spec resolves against the file's own URL. Pick a domain before
    launch and set the canonical base. The draft
-   [ADR-019](../adr/ADR-019-static-website.md) (written in parallel, untracked
+   [ADR-020](../adr/ADR-020-static-website.md) (written in parallel, untracked
    at the time of writing) puts the site on GitHub Pages, which without a
    custom domain serves it under `/logcraft/`: every root-relative URL in this
    book then gets that prefix from the site's base setting, `llms.txt` is not
@@ -122,7 +122,7 @@ accident. Each is revisited if its premise changes.
    GitHub Actions job as a whole, were not executed (no macOS or Windows
    machine; no test repository on GitHub). The Linux install and the job's
    install step were. Run those three once before launch.
-8. **`llms.txt` order.** ADR-019 generates `llms.txt` in sidebar order. This
+8. **`llms.txt` order.** ADR-020 generates `llms.txt` in sidebar order. This
    book's 7.1 puts a "Start here" group and a "Key facts for agents" list
    first, with a note per link. Both can hold if the generator reads a header
    template and each page's description; reconcile before building.

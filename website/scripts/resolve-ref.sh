@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Picks the commit the website is built from, and checks it out (tech-stack,
-# "CI workflow"; ADR-019 D5). The docs describe the latest release, so
+# "CI workflow"; ADR-020 D5). The docs describe the latest release, so
 # production builds come from a vX.Y.Z tag.
 #
 #   pull_request       the PR head, as actions/checkout left it

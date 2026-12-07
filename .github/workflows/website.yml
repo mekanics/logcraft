@@ -1,6 +1,6 @@
 name: Website
 
-# The site in website/ (ADR-019, docs/website/tech-stack.md).
+# The site in website/ (ADR-020, docs/website/tech-stack.md).
 # PRs that touch it get four checks: astro check, the build, an offline link
 # check, and axe in both themes. Production is built from the latest release
 # tag and deployed to GitHub Pages after the Release workflow succeeds, or by hand.
