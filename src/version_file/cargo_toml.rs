@@ -18,29 +18,81 @@ impl Field {
     }
 }
 
+/// The literal version fields a release writes. When both a crate's own
+/// version and the workspace version are literals they must agree, because
+/// the root releases exactly one version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Released {
+    Package,
+    Workspace,
+    Both,
+}
+
+impl Released {
+    fn fields(self) -> &'static [Field] {
+        match self {
+            Self::Package => &[Field::Package],
+            Self::Workspace => &[Field::WorkspacePackage],
+            Self::Both => &[Field::Package, Field::WorkspacePackage],
+        }
+    }
+}
+
 pub(super) fn extract(source: &str) -> Result<String, String> {
-    locate(&parse(source)?).map(|(_, version)| version)
+    released(&parse(source)?).map(|(_, version)| version)
 }
 
 pub(super) fn splice(source: &str, next: &str) -> Result<String, String> {
     let mut doc = parse(source)?;
-    let (field, _) = locate(&doc)?;
-    let item = field_mut(&mut doc, field).ok_or_else(|| format!("{} vanished", field.name()))?;
-    replace(item, field.name(), next)?;
+    // Validate first: a file whose two declarations disagree must not be half-written.
+    let (released, _) = released(&doc)?;
+    for &field in released.fields() {
+        let item =
+            field_mut(&mut doc, field).ok_or_else(|| format!("{} vanished", field.name()))?;
+        replace(item, field.name(), next)?;
+    }
     Ok(doc.to_string())
 }
 
-/// A crate's own `package.version` wins; a workspace root that carries only
-/// `workspace.package.version` publishes that instead.
-fn locate(doc: &DocumentMut) -> Result<(Field, String), String> {
-    for field in [Field::Package, Field::WorkspacePackage] {
-        if let Some(item) = field_ref(doc, field) {
-            return read(item, field.name())
-                .map_err(|err| format!("{err}; workspace inheritance is not supported"))
-                .map(|version| (field, version));
-        }
+/// Which literal fields carry the released version, and that version.
+///
+/// A crate that inherits `version.workspace = true` releases the workspace
+/// version when this manifest declares one; a member manifest does not, so
+/// the workspace root is the file to list.
+pub(super) fn released(doc: &DocumentMut) -> Result<(Released, String), String> {
+    let package = field_ref(doc, Field::Package);
+    let inherits = package.is_some_and(inherits_workspace);
+    let package = match package {
+        Some(item) if !inherits => Some(read(item, Field::Package.name())?),
+        _ => None,
+    };
+    let workspace = field_ref(doc, Field::WorkspacePackage)
+        .map(|item| read(item, Field::WorkspacePackage.name()))
+        .transpose()?;
+    match (package, workspace) {
+        (Some(package), Some(workspace)) if package == workspace => Ok((Released::Both, package)),
+        (Some(package), Some(workspace)) => Err(format!(
+            "package.version is {package} but workspace.package.version is {workspace}; \
+             set [package] version.workspace = true to release the workspace version, \
+             or remove [workspace.package] version if no member inherits it"
+        )),
+        (Some(package), None) => Ok((Released::Package, package)),
+        (None, Some(workspace)) => Ok((Released::Workspace, workspace)),
+        (None, None) if inherits => Err(
+            "package.version is inherited from the workspace (version.workspace = true); \
+             list the workspace root's Cargo.toml instead"
+                .into(),
+        ),
+        (None, None) => Err("no package.version or workspace.package.version".into()),
     }
-    Err("no package.version or workspace.package.version".into())
+}
+
+/// `version.workspace = true`, in dotted-key or inline-table form.
+fn inherits_workspace(item: &Item) -> bool {
+    item.as_table_like()
+        .and_then(|table| table.get("workspace"))
+        .and_then(Item::as_bool)
+        == Some(true)
 }
 
 fn field_ref(doc: &DocumentMut, field: Field) -> Option<&Item> {
