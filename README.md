@@ -17,7 +17,15 @@ gh release download vX.Y.Z --repo mekanics/logcraft --pattern 'logcraft-<target>
 sha256sum -c logcraft-<target>.tar.gz.sha256
 ```
 
-The archive holds the `logcraft` binary, `README.md`, and `LICENSE`. See [docs/releasing.md](docs/releasing.md) for the targets.
+On Windows, compare the hash of the zip with the `.sha256` file:
+
+```powershell
+Get-FileHash logcraft-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+```
+
+Extract the archive and put `logcraft` (or `logcraft.exe`) on your PATH.
+
+The archive holds the `logcraft` binary, `README.md`, `LICENSE`, and `CHANGELOG.md`. See [docs/releasing.md](docs/releasing.md) for the targets.
 
 **Build from source.** This needs Rust 1.98 or newer:
 

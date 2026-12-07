@@ -53,7 +53,7 @@ The verify-before-publish gate is kept through dist's publish job and `github-re
 
 Two dist features are off while the repository is private:
 
-- Installers (`installers = []`): the shell, PowerShell, Homebrew, npm, and MSI installers download from public URLs.
+- Installers (`installers = []`): the shell, PowerShell, Homebrew, and npm installers download from public URLs. The MSI installer bundles the binary and downloads nothing, but it stays off with the others until go-public.
 - Attestations (`github-attestations = false`): artifact attestations need GitHub Enterprise Cloud on private repositories (#50).
 
 Revisit at go-public:
@@ -70,7 +70,7 @@ Revisit at go-public:
 | `x86_64-unknown-linux-musl`  | ubuntu-22.04                                                  | runs natively                                                                        |
 | `aarch64-unknown-linux-musl` | ubuntu-22.04-arm                                              | runs under qemu                                                                      |
 | `aarch64-apple-darwin`       | macos-15                                                      | runs natively                                                                        |
-| `x86_64-apple-darwin`        | macos-15-intel                                                | runs under Rosetta                                                                   |
+| `x86_64-apple-darwin`        | macos-15-intel                                                | runs under Rosetta, when the runner has it (see below)                              |
 | `x86_64-pc-windows-msvc`     | windows-2022                                                  | runs natively                                                                        |
 | `aarch64-pc-windows-msvc`    | windows-2022 (cross, plain cargo)                             | **built, not executed**: no arm64 Windows runner                                     |
 
@@ -78,13 +78,15 @@ Revisit at go-public:
 
 `rust-version` in `Cargo.toml` is the latest stable release minus two (`# MSRV policy: latest stable - 2`). "Lowest that builds" and "stable only" are rejected.
 
-`rust-version` is raised deliberately: when it falls more than two releases behind stable, or earlier when a dependency or code needs it. The change carries a `chore` changelog entry. The `MSRV` CI job enforces the declared value, so a Renovate bump that needs newer Rust fails CI instead of merging.
+`rust-version` is raised deliberately, with a `chore` changelog entry, when it falls more than two releases behind stable. If a dependency or code change needs a Rust newer than stable minus 2, hold that change until the window moves; the `MSRV` CI job blocks it. The `MSRV` CI job enforces the declared value, so a Renovate bump that needs newer Rust fails CI instead of merging.
 
 ### Release trigger and gate
 
+The x86_64 macOS check runs under Rosetta when the macOS runner has it. If not, `release-verify` prints `built, not executed` and passes.
+
 Pushing a tag `vX.Y.Z` runs `plan`, builds the 8 targets, runs `host`, then the publish job `release-verify.yml`, then `announce`. `announce` creates the GitHub Release and runs only if verify passed. Verify applies to prereleases too (`publish-prereleases = true`) and runs with only `contents: read`. It downloads every archive, checks each `.sha256` file and `sha256.sum`, and runs `logcraft --version`, which must print exactly `logcraft X.Y.Z`.
 
-A release archive holds the `logcraft` binary (`logcraft.exe` on Windows), `README.md`, and `LICENSE`. The Release also carries `source.tar.gz` (with a `.sha256`) and `dist-manifest.json`. The release notes are the `## [X.Y.Z] - YYYY-MM-DD` section of `CHANGELOG.md`, which `logcraft bundle` writes.
+A release archive holds the `logcraft` binary (`logcraft.exe` on Windows), `README.md`, `LICENSE`, and `CHANGELOG.md`. The Release also carries `source.tar.gz` (with a `.sha256`) and `dist-manifest.json`. The release notes are the `## [X.Y.Z] - YYYY-MM-DD` section of `CHANGELOG.md`, which `logcraft bundle` writes.
 
 ### glibc floor
 

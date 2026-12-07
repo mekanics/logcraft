@@ -7,10 +7,10 @@ A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the r
 1. Start from an up-to-date `main`:
 
    ```sh
-   git switch -c release/vX.Y.Z origin/main
+   git fetch origin && git switch -c release/vX.Y.Z origin/main
    ```
 
-2. Bundle the entries. This writes `CHANGELOG.md`, sets the version in `Cargo.toml`, deletes the bundled entries, and prints the version:
+2. Run `cargo run -- version` first to see the version `bundle` will release. Then bundle the entries. This writes `CHANGELOG.md`, sets the version in `Cargo.toml`, and deletes the bundled entries:
 
    ```sh
    cargo run -- bundle
@@ -35,7 +35,7 @@ A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the r
 6. Watch the Release workflow:
 
    ```sh
-   gh run list --workflow release.yml --limit 1
+   gh run list --workflow release.yml --event push --limit 1
    gh run watch <id>
    ```
 
@@ -57,7 +57,7 @@ The tag must be `v` plus the version in `Cargo.toml`. A tag that does not match 
 - One `.sha256` per archive, and `sha256.sum` for the whole release.
 - `source.tar.gz` (with a `.sha256`) and `dist-manifest.json`.
 
-Each archive holds the `logcraft` binary (`logcraft.exe` on Windows), `README.md`, and `LICENSE`.
+Each archive holds the `logcraft` binary (`logcraft.exe` on Windows), `README.md`, `LICENSE`, and `CHANGELOG.md`.
 
 The release title is `X.Y.Z - YYYY-MM-DD`. The body starts with `## Release Notes`, followed by the `###` groups of the `## [X.Y.Z] - YYYY-MM-DD` section of `CHANGELOG.md`.
 
@@ -68,9 +68,11 @@ The release title is `X.Y.Z - YYYY-MM-DD`. The body starts with `## Release Note
 | `x86_64-unknown-linux-musl`  | ubuntu-22.04                                               | runs natively                                                                     |
 | `aarch64-unknown-linux-musl` | ubuntu-22.04-arm                                           | runs under qemu                                                                   |
 | `aarch64-apple-darwin`       | macos-15                                                   | runs natively                                                                     |
-| `x86_64-apple-darwin`        | macos-15-intel                                             | runs under Rosetta                                                                |
+| `x86_64-apple-darwin`        | macos-15-intel                                             | runs under Rosetta, when the runner has it (see below)                           |
 | `x86_64-pc-windows-msvc`     | windows-2022                                               | runs natively                                                                     |
 | `aarch64-pc-windows-msvc`    | windows-2022 (cross, plain cargo)                          | built, not executed: no arm64 Windows runner                                      |
+
+The x86_64 macOS check runs under Rosetta when the macOS runner has it. If not, `release-verify` prints `built, not executed` and passes.
 
 The two gnu builds link against glibc 2.28 or older, so they run on RHEL 8 and Rocky 8, and on Ubuntu 20.04 or newer. The musl builds are fully static.
 
@@ -80,16 +82,17 @@ Verify runs for prereleases too. It checks each `.sha256` file and `sha256.sum`,
 
 If the run fails before `announce`, no Release exists.
 
-1. Delete the tag. Delete one ref per push, because GitHub rejects a multi-ref delete when any ref is missing:
+1. Delete the tag, remote and local:
 
    ```sh
    git push --delete origin vX.Y.Z
+   git tag -d vX.Y.Z
    ```
 
 2. Fix the cause on `main` through a pull request.
 3. Tag again.
 
-If a Release was created, `gh release delete <tag> --cleanup-tag` deletes the Release and the tag. It also deletes the local tag. A published release is still immutable in practice: users may have fetched it, so prefer a new patch version.
+If a Release was created, do not delete a Release that anyone may have downloaded. Fix the problem in a new patch version instead. Deleting is acceptable only for a Release nobody has used yet, for example one published by mistake minutes ago. Then `gh release delete vX.Y.Z --cleanup-tag` deletes the Release and the remote tag; run `git tag -d vX.Y.Z` for the local one.
 
 ## Downloading and checking an archive
 

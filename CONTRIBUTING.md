@@ -44,7 +44,7 @@ After you change the fields of `Entry` or `Config`, run `make schemas` and commi
 
 ### Rust version and CI jobs
 
-`rust-version` in `Cargo.toml` is the minimum supported Rust version (MSRV). The policy is latest stable minus 2. Raise it deliberately: when it falls more than two releases behind stable, or earlier when a dependency or code needs it. Add a `chore` changelog entry with the change. See [ADR-017](docs/adr/ADR-017-release-pipeline-with-dist.md).
+`rust-version` in `Cargo.toml` is the minimum supported Rust version (MSRV). The policy is latest stable minus 2. Raise it deliberately, with a `chore` changelog entry, when it falls more than two releases behind stable. If a dependency or code change needs a Rust newer than stable minus 2, hold that change until the window moves; the `MSRV` CI job blocks it. See [ADR-017](docs/adr/ADR-017-release-pipeline-with-dist.md).
 
 Two CI jobs guard the crate:
 
