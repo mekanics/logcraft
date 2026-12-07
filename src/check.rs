@@ -15,6 +15,7 @@ pub enum Problem {
         message: String,
     },
     WrongExtension,
+    MisnamedConfig,
     EmptyTitle,
     MissingAuthor,
     UnknownType {
@@ -33,6 +34,7 @@ impl Problem {
         match self {
             Problem::Unparseable { .. } => "unparseable",
             Problem::WrongExtension => "wrong_extension",
+            Problem::MisnamedConfig => "",
             Problem::EmptyTitle => "empty_title",
             Problem::MissingAuthor => "missing_author",
             Problem::UnknownType { .. } => "unknown_type",
@@ -46,6 +48,7 @@ impl Problem {
             Problem::WrongExtension => {
                 "uses the .yaml extension; logcraft only reads .yml, so rename the file".into()
             }
+            Problem::MisnamedConfig => String::new(),
             Problem::EmptyTitle => "title is empty".into(),
             Problem::MissingAuthor => {
                 "author is missing and require_author is true in .changelogs/config.yml".into()
@@ -398,7 +401,7 @@ mod tests {
                 },
                 "unparseable",
             ),
-            (Problem::WrongExtension, "wrong_extension"),
+            (Problem::MisnamedConfig, "misnamed_config"),
             (Problem::EmptyTitle, "empty_title"),
             (Problem::MissingAuthor, "missing_author"),
         ];
@@ -515,7 +518,7 @@ mod tests {
             changed(".changelogs/20260101-x.yml", ChangeStatus::Deleted),
             changed(".changelogs/config.yml", ChangeStatus::Added),
             changed(".changelogs/.gitkeep", ChangeStatus::Added),
-            changed(".changelogs/x.yaml", ChangeStatus::Added),
+            changed(".changelogs/config.yaml", ChangeStatus::Added),
             changed(".changelogs/sub/x.yml", ChangeStatus::Added),
             changed("docs/x.yml", ChangeStatus::Added),
         ] {
@@ -528,6 +531,22 @@ mod tests {
                 "{not_an_entry:?} must not satisfy the rule"
             );
         }
+    }
+
+    /// T10: a `.yaml` entry counts the same as a `.yml` one.
+    #[test]
+    fn an_added_yaml_entry_satisfies_the_requirement() {
+        let changes = range(
+            vec![
+                changed("src/a.rs", ChangeStatus::Modified),
+                changed(".changelogs/20260101-x.yaml", ChangeStatus::Added),
+            ],
+            false,
+        );
+        assert_eq!(
+            requirement(&policy(&["src/**"]), &changes, false),
+            Requirement::Satisfied
+        );
     }
 
     #[test]
