@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use thiserror::Error;
 
 /// A `gen` flag the invocation left unset. Declaration order is the CLI order.
@@ -89,6 +91,10 @@ pub enum ChangelogError {
     /// `check` could not decide, so it must not pass.
     #[error("cannot check: {0}")]
     CannotCheck(String),
+
+    /// Files in `.changelogs/` that are not entries. Commands that read pending entries refuse to run.
+    #[error("unreadable entries: {0:?}")]
+    UnreadableEntries(Vec<(PathBuf, String)>),
 }
 
 impl ChangelogError {

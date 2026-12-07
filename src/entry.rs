@@ -356,21 +356,34 @@ mod tests {
 
     const VALID: &str = "title: Fix it\ntype: fix\nbump: patch\n";
 
-    /// T25: `bundle`, `list`, and `status` still skip an unparseable entry and load the rest.
+    /// T1: every file that is not an entry fails the load, named in path order with its reason.
     #[test]
-    fn load_entries_skips_unparseable_and_loads_valid() {
+    fn load_entries_fails_naming_every_unreadable_file() {
         let dir = write_files(&[
             ("a-valid.yml", VALID),
             ("b-broken.yml", "title: [unclosed\n"),
-            ("c-missing-bump.yml", "title: x\ntype: fix\n"),
+            ("c-broken.yaml", "title: x\ntype: fix\n"),
+            ("config.yaml", "version_files: []\n"),
         ]);
-        let loaded = load_entries(dir.path()).unwrap();
-        let names: Vec<_> = loaded
+        let unreadable = match load_entries(dir.path()) {
+            Err(ChangelogError::UnreadableEntries(unreadable)) => unreadable,
+            other => panic!("expected UnreadableEntries, got {other:?}"),
+        };
+        let names: Vec<_> = unreadable
             .iter()
             .map(|(path, _)| path.file_name().unwrap().to_str().unwrap().to_string())
             .collect();
-        assert_eq!(names, vec!["a-valid.yml"]);
-        assert_eq!(loaded[0].1.title, "Fix it");
+        assert_eq!(names, vec!["b-broken.yml", "c-broken.yaml", "config.yaml"]);
+        for (path, reason) in &unreadable[..2] {
+            assert!(
+                reason.starts_with("not a valid entry: "),
+                "{path:?}: {reason}"
+            );
+        }
+        assert_eq!(
+            unreadable[2].1,
+            "logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml"
+        );
     }
 
     /// T2: `.yml` and `.yaml` entries both load; hidden files, `config.yml`, and other
