@@ -2,7 +2,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use globset::Glob;
-use toml_edit::{DocumentMut, Item, Table};
+use toml_edit::{DocumentMut, Item, Table, Value};
 
 use super::cargo_toml::{self, Released};
 use super::toml_field::{parse, read, replace};
@@ -57,11 +57,13 @@ pub(super) fn extract(source: &str, owners: &[String]) -> Result<String, String>
     shared_version(&parse(source)?, owners)
 }
 
-/// Rewrite only the owners' entries; every other byte of the lock is unchanged.
+/// Rewrite only the owners' entries and the references to them; every other byte
+/// of the lock is unchanged.
 pub(super) fn splice(source: &str, owners: &[String], next: &str) -> Result<String, String> {
     let mut doc = parse(source)?;
     // Validate first: a lock whose owners disagree must not be half-written.
-    shared_version(&doc, owners)?;
+    let previous = shared_version(&doc, owners)?;
+    bump_references(&mut doc, owners, &previous, next);
     for owner in owners {
         let index = locate(&doc, owner)?;
         let entry = doc
@@ -76,6 +78,43 @@ pub(super) fn splice(source: &str, owners: &[String], next: &str) -> Result<Stri
         replace(item, &field, next)?;
     }
     Ok(doc.to_string())
+}
+
+/// Point `dependencies` elements that are exactly `"{owner} {previous}"` at `next`.
+///
+/// Cargo names a dependency by version in lockfile v1 and v2, and in v3 and v4
+/// when two crates share a name. An element with a source suffix, such as
+/// `"foo 1.0.0 (registry+...)"`, is a foreign crate of the same name: a path
+/// crate never gets one, so it is left alone.
+fn bump_references(doc: &mut DocumentMut, owners: &[String], previous: &str, next: &str) {
+    let stale: Vec<String> = owners
+        .iter()
+        .map(|owner| format!("{owner} {previous}"))
+        .collect();
+    let Some(packages) = doc
+        .get_mut("package")
+        .and_then(Item::as_array_of_tables_mut)
+    else {
+        return;
+    };
+    for entry in packages.iter_mut() {
+        let Some(dependencies) = entry.get_mut("dependencies").and_then(Item::as_array_mut) else {
+            continue;
+        };
+        for value in dependencies.iter_mut() {
+            let Some(owner) = value.as_str().and_then(|reference| {
+                stale
+                    .iter()
+                    .position(|candidate| candidate == reference)
+                    .map(|index| &owners[index])
+            }) else {
+                continue;
+            };
+            let decor = value.decor().clone();
+            *value = Value::from(format!("{owner} {next}"));
+            *value.decor_mut() = decor;
+        }
+    }
 }
 
 fn nothing_carries(released: Released) -> String {
