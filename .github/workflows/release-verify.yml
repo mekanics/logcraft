@@ -105,7 +105,7 @@ jobs:
                 check "$target" "" "$bin_dir/$exe"
                 # glibc floor: RHEL 8 and Ubuntu 20.04 ship glibc 2.28 and 2.31
                 for image in rockylinux:8 ubuntu:20.04; do
-                  check "$target" " ($image)" docker run --rm -v "$bin_dir:/w:ro" "$image" "/w/$exe"
+                  check "$target" " ($image)" docker run --rm --platform linux/amd64 -v "$bin_dir:/w:ro" "$image" "/w/$exe"
                 done
                 ;;
               x86_64-unknown-linux-musl)
