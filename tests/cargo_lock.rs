@@ -325,3 +325,37 @@ fn bundle_bumps_a_member_reference_that_cargo_disambiguates_by_version() {
     assert!(lock.contains(" \"b 0.9.0\",\n"), "{lock}");
     sandbox.assert_locked();
 }
+
+/// When the release takes a member to the version of a git crate with the same
+/// name, `"b 0.2.0"` would name both, so the git crate's reference gains its source
+/// as Cargo would write it.
+#[test]
+fn bundle_names_a_same_named_crate_by_source_when_a_member_takes_its_version() {
+    let sandbox = Sandbox::new();
+    let git = sandbox.git_crate("b", "0.2.0");
+    write_two_member_workspace(
+        &sandbox,
+        &format!(
+            "b-git = {{ package = \"b\", git = \"file://{}\" }}\n",
+            git.display()
+        ),
+    );
+    let output = sandbox.cargo(&["generate-lockfile"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        sandbox.read("Cargo.lock").contains(" \"b 0.2.0\",\n"),
+        "the fixture must make cargo name the git crate without a source: {}",
+        sandbox.read("Cargo.lock")
+    );
+
+    let output = sandbox.logcraft(&["bundle"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let lock = sandbox.read("Cargo.lock");
+    assert_eq!(locked_version(&lock, "b"), "0.2.0");
+    assert!(
+        lock.contains(&format!(" \"b 0.2.0 (git+file://{})\",\n", git.display())),
+        "{lock}"
+    );
+    sandbox.assert_locked();
+}

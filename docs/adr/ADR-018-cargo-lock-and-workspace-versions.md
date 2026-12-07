@@ -48,7 +48,7 @@ logcraft reads the `Cargo.toml` next to the lock and never writes `Cargo.toml` t
 Two rules choose the lock lines to change:
 
 - **No `source`.** Only a `[[package]]` entry with an owner's name and no `source` is changed. Path and workspace crates have no `source`. A registry or git crate with the same name and version is never touched.
-- **`"name old-version"` references.** A dependency reference in another entry that reads exactly `"name old-version"` is updated too. Version 1 always writes them. Versions 2 to 4 write them only when two packages share a name. A reference with a source suffix, such as `"name 1.0.0 (registry+…)"`, is left alone: it names a foreign crate.
+- **`"name old-version"` references.** A dependency reference in another entry that reads exactly `"name old-version"` is updated too. Version 1 always writes them. Versions 2 to 4 write them only when two packages share a name. A reference with a source suffix, such as `"name 1.0.0 (registry+…)"`, is left alone: it names a foreign crate. When the new version equals that of the one foreign crate with the name, its bare `"name new-version"` references would become ambiguous, so they gain its source without the `#` fragment, which is the form Cargo writes.
 
 Every other line of the lock stays byte-identical. Lockfile versions 1 to 4 work.
 

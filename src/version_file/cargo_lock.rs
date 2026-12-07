@@ -87,11 +87,28 @@ pub(super) fn splice(source: &str, owners: &[String], next: &str) -> Result<Stri
 /// only when two crates share a name. An element with a source suffix, such as
 /// `"foo 1.0.0 (registry+...)"`, is a foreign crate of the same name: a path
 /// crate never gets one, so it is left alone.
+///
+/// A bare `"{owner} {next}"` before the bump names a foreign crate already at
+/// `next`. After it, that text would name the owner too, so it gains the foreign
+/// crate's source, as Cargo writes it: without the `#` fragment.
 fn bump_references(doc: &mut DocumentMut, owners: &[String], previous: &str, next: &str) {
-    let stale: Vec<String> = owners
+    let mut renames: Vec<(String, String)> = owners
         .iter()
-        .map(|owner| format!("{owner} {previous}"))
+        .map(|owner| (format!("{owner} {previous}"), format!("{owner} {next}")))
         .collect();
+    if previous != next {
+        renames.extend(
+            foreign_at(doc, owners, next)
+                .into_iter()
+                .map(|(owner, source)| {
+                    let source = source.split('#').next().unwrap_or_default();
+                    (
+                        format!("{owner} {next}"),
+                        format!("{owner} {next} ({source})"),
+                    )
+                }),
+        );
+    }
     let Some(packages) = doc
         .get_mut("package")
         .and_then(Item::as_array_of_tables_mut)
@@ -103,19 +120,43 @@ fn bump_references(doc: &mut DocumentMut, owners: &[String], previous: &str, nex
             continue;
         };
         for value in dependencies.iter_mut() {
-            let Some(owner) = value.as_str().and_then(|reference| {
-                stale
+            let Some(renamed) = value.as_str().and_then(|reference| {
+                renames
                     .iter()
-                    .position(|candidate| candidate == reference)
-                    .map(|index| &owners[index])
+                    .find(|(from, _)| from == reference)
+                    .map(|(_, to)| to.clone())
             }) else {
                 continue;
             };
             let decor = value.decor().clone();
-            *value = Value::from(format!("{owner} {next}"));
+            *value = Value::from(renamed);
             *value.decor_mut() = decor;
         }
     }
+}
+
+/// `(owner, source)` for each owner with exactly one entry at `version` that has
+/// a source. With two, Cargo already names both by source.
+fn foreign_at(doc: &DocumentMut, owners: &[String], version: &str) -> Vec<(String, String)> {
+    let Some(packages) = doc.get("package").and_then(Item::as_array_of_tables) else {
+        return Vec::new();
+    };
+    owners
+        .iter()
+        .filter_map(|owner| {
+            let mut sources = packages.iter().filter_map(|entry| {
+                (entry.get("name").and_then(Item::as_str) == Some(owner)
+                    && entry.get("version").and_then(Item::as_str) == Some(version))
+                .then(|| entry.get("source").and_then(Item::as_str))
+                .flatten()
+            });
+            let source = sources.next()?;
+            sources
+                .next()
+                .is_none()
+                .then(|| (owner.clone(), source.to_owned()))
+        })
+        .collect()
 }
 
 fn nothing_carries(released: Released) -> String {
