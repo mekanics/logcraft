@@ -41,9 +41,9 @@ The same loader skipped `.yaml` files silently, and `check` reported them as `wr
 
 ### Unreadable entry files fail the command
 
-[ADR-001](./ADR-001-file-per-entry-changelog-fragments.md) held that one bad file must not block a release. That no longer holds. A skipped entry is left out of the release and stays pending forever, and a dropped `breaking` entry hides the major bump. A release that blocks on a bad file is the lesser harm.
+[ADR-001](./ADR-001-file-per-entry-changelog-fragments.md) held that one bad file must not block a release. That no longer holds. A skipped entry is left out of every release until someone notices, and a dropped `breaking` entry hides the major bump. A blocked release is loud, names the file, and is fixed in one edit, so it is the lesser harm.
 
-`bundle`, `version`, `status` and `list` exit 1 when any entry file cannot be read. The commands fail when an entry file cannot be read (an unparseable `.yml` or `.yaml` file), or when `.changelogs/config.yaml` exists.
+`bundle`, `version`, `status` and `list` exit 1 when an entry file cannot be read (an unparseable `.yml` or `.yaml` file) or when `.changelogs/config.yaml` exists.
 
 - Stdout is empty, in both formats.
 - Nothing is written: no changelog file, no version file, no deleted entry, no git commit.

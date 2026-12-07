@@ -181,7 +181,8 @@ them.
   skipped entry would leave a release without it and the file pending
   forever. `bundle`, `version`, `status` and `list` fail on it before any
   write. See [ADR-016](./adr/ADR-016-entry-files-fail-closed-and-yaml-is-an-entry-extension.md).
-  `author` is `Option<String>`: a missing, null, or blank value loads as `None`, and `None` is omitted when the entry is written.
+  `author` is `Option<String>`: a missing, null, or blank value loads as
+  `None`, and `None` is omitted when the entry is written.
 
 ### `check.rs` — the `check` rules
 
