@@ -1,8 +1,9 @@
+use std::collections::{HashSet, VecDeque};
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use globset::Glob;
-use toml_edit::{DocumentMut, Item, Table, Value};
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 use super::cargo_toml::{self, Released};
 use super::toml_field::{parse, read, replace};
@@ -200,8 +201,22 @@ fn inherits_version(doc: &DocumentMut) -> bool {
 
 /// Names of the workspace members whose manifest inherits the workspace version.
 fn inheriting_members(dir: &Path, root: &DocumentMut) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    for (member, doc) in members(dir, root)? {
+        if inherits_version(&doc) {
+            names.push(package_name(&doc).map_err(|reason| in_member(&member, &reason))?);
+        }
+    }
+    Ok(names)
+}
+
+/// The workspace members other than the root, as Cargo defines them: the
+/// `workspace.members` globs, then every path dependency of the root or of a
+/// member that lies inside the root. `workspace.exclude` drops both kinds. Each
+/// comes with its parsed manifest, in discovery order, once.
+fn members(dir: &Path, root: &DocumentMut) -> Result<Vec<(String, DocumentMut)>, String> {
     let workspace = root.get("workspace").and_then(Item::as_table_like);
-    let members = paths(
+    let patterns = paths(
         workspace.and_then(|w| w.get("members")),
         "workspace.members",
     )?;
@@ -212,38 +227,136 @@ fn inheriting_members(dir: &Path, root: &DocumentMut) -> Result<Vec<String>, Str
     .iter()
     .map(|path| normalize(path))
     .collect();
+    let excluded = |member: &str| {
+        exclude
+            .iter()
+            .any(|ex| !ex.is_empty() && (member == ex || member.starts_with(&format!("{ex}/"))))
+    };
 
-    let mut names = Vec::new();
-    for pattern in &members {
+    // The root is never a member of its own: a pattern or path that names it adds nothing.
+    let mut visited = HashSet::from([String::new()]);
+    let mut found = Vec::new();
+    for pattern in &patterns {
         for member in expand(dir, pattern)? {
-            if exclude.iter().any(|ex| {
-                !ex.is_empty() && (member == *ex || member.starts_with(&format!("{ex}/")))
-            }) {
-                continue;
+            if !excluded(&member) && visited.insert(member.clone()) {
+                let doc = manifest(dir, &member)?;
+                found.push((member, doc));
             }
-            let shown = if member.is_empty() {
-                "."
-            } else {
-                member.as_str()
-            };
-            let manifest = match std::fs::read_to_string(dir.join(&member).join("Cargo.toml")) {
-                Ok(source) => source,
-                Err(err) if err.kind() == ErrorKind::NotFound => {
-                    return Err(format!("workspace member {shown} has no Cargo.toml"));
-                }
-                Err(err) => return Err(format!("workspace member {shown}: {err}")),
-            };
-            let doc =
-                parse(&manifest).map_err(|reason| format!("workspace member {shown}: {reason}"))?;
-            if inherits_version(&doc) {
-                names.push(
-                    package_name(&doc)
-                        .map_err(|reason| format!("workspace member {shown}: {reason}"))?,
+        }
+    }
+
+    let base =
+        lexical(&std::path::absolute(dir).map_err(|err| format!("{}: {err}", dir.display()))?);
+    let mut pending = VecDeque::from(path_dependencies(root, "", root));
+    for (member, doc) in &found {
+        pending.extend(path_dependencies(doc, member, root));
+    }
+    while let Some(path) = pending.pop_front() {
+        let Some(member) = inside(&base, &path) else {
+            continue;
+        };
+        if excluded(&member) || !visited.insert(member.clone()) {
+            continue;
+        }
+        let doc = manifest(dir, &member)?;
+        pending.extend(path_dependencies(&doc, &member, root));
+        found.push((member, doc));
+    }
+    Ok(found)
+}
+
+fn in_member(member: &str, reason: &str) -> String {
+    format!("workspace member {member}: {reason}")
+}
+
+/// The parsed manifest of the member at `member`, relative to `dir`.
+fn manifest(dir: &Path, member: &str) -> Result<DocumentMut, String> {
+    let source = match std::fs::read_to_string(dir.join(member).join("Cargo.toml")) {
+        Ok(source) => source,
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            return Err(format!("workspace member {member} has no Cargo.toml"));
+        }
+        Err(err) => return Err(in_member(member, &err.to_string())),
+    };
+    parse(&source).map_err(|reason| in_member(member, &reason))
+}
+
+const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+
+/// The `path` of every dependency in `doc`, the manifest at `member`, including
+/// those under `[target.<cfg>]`, joined to the directory it is relative to: the
+/// member for its own `path`, the root for one inherited with `workspace = true`.
+fn path_dependencies(doc: &DocumentMut, member: &str, root: &DocumentMut) -> Vec<PathBuf> {
+    let mut tables: Vec<&dyn TableLike> = DEPENDENCY_TABLES
+        .iter()
+        .filter_map(|key| doc.get(key).and_then(Item::as_table_like))
+        .collect();
+    if let Some(targets) = doc.get("target").and_then(Item::as_table_like) {
+        for (_, target) in targets.iter() {
+            if let Some(target) = target.as_table_like() {
+                tables.extend(
+                    DEPENDENCY_TABLES
+                        .iter()
+                        .filter_map(|key| target.get(key).and_then(Item::as_table_like)),
                 );
             }
         }
     }
-    Ok(names)
+    let inherited = root
+        .get("workspace")
+        .and_then(Item::as_table_like)
+        .and_then(|workspace| workspace.get("dependencies"))
+        .and_then(Item::as_table_like);
+
+    let mut found = Vec::new();
+    for table in tables {
+        for (name, dependency) in table.iter() {
+            let Some(dependency) = dependency.as_table_like() else {
+                continue;
+            };
+            if let Some(path) = dependency.get("path").and_then(Item::as_str) {
+                found.push(Path::new(member).join(path));
+            } else if dependency.get("workspace").and_then(Item::as_bool) == Some(true) {
+                if let Some(path) = inherited
+                    .and_then(|deps| deps.get(name))
+                    .and_then(Item::as_table_like)
+                    .and_then(|dep| dep.get("path"))
+                    .and_then(Item::as_str)
+                {
+                    found.push(PathBuf::from(path));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// `path`, relative to the absolute workspace root `base` unless absolute itself,
+/// as a member path in the form `normalize` gives; `None` when it lies outside
+/// the root. Purely lexical, so a missing directory still reaches `manifest`.
+fn inside(base: &Path, path: &Path) -> Option<String> {
+    let full = lexical(&base.join(path));
+    let relative = full.strip_prefix(base).ok()?;
+    let segments: Vec<String> = relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    Some(segments.join("/"))
+}
+
+/// `path` with `.` dropped and `..` applied to the segment before it.
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn paths(item: Option<&Item>, field: &str) -> Result<Vec<String>, String> {
@@ -688,6 +801,145 @@ mod tests {
         );
         let dir = tree(&[("Cargo.toml", &literal("foo", "1.0.0"))]);
         assert_eq!(owners(dir.path()).unwrap(), names(&["foo"]));
+    }
+
+    /// A root package that inherits the workspace version, with `deps` appended.
+    fn root_with(deps: &str) -> String {
+        format!("[package]\nname = \"root\"\nversion.workspace = true\n\n[workspace]\n\n[workspace.package]\nversion = \"0.4.0\"\n{deps}")
+    }
+
+    /// L15: Cargo makes a path dependency inside the root a member, in every
+    /// dependency table, under `[target]` too, and in full-table form.
+    #[test]
+    fn owners_include_path_dependencies_inside_the_root_in_full_table_form() {
+        let root = root_with(
+            "\n[dev-dependencies.tester]\npath = \"tools/tester\"\n\n[target.'cfg(unix)'.dependencies.unixy]\npath = \"platform/unixy\"\n",
+        );
+        let dir = tree(&[
+            ("Cargo.toml", &root),
+            ("tools/tester/Cargo.toml", &member("tester")),
+            ("platform/unixy/Cargo.toml", &member("unixy")),
+        ]);
+        assert_eq!(
+            owners(dir.path()).unwrap(),
+            names(&["root", "tester", "unixy"])
+        );
+    }
+
+    /// Path dependencies are members wherever they appear: inline, in
+    /// `[build-dependencies]`, and in a member's own manifest.
+    #[test]
+    fn owners_follow_path_dependencies_of_members_recursively() {
+        let root = root_with("\n[build-dependencies]\na = { path = \"crates/a\" }\n");
+        let a = format!(
+            "{}\n[dependencies]\nb = {{ path = \"../b\" }}\nserde = \"1\"\n",
+            member("a")
+        );
+        let dir = tree(&[
+            ("Cargo.toml", &root),
+            ("crates/a/Cargo.toml", &a),
+            ("crates/b/Cargo.toml", &member("b")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "a", "b"]));
+    }
+
+    /// Cargo ignores a path dependency outside the workspace root; one given as an
+    /// absolute path inside it is still a member.
+    #[test]
+    fn owners_ignore_path_dependencies_outside_the_root() {
+        let base = TempDir::new().unwrap();
+        let inside = base.path().join("ws/inside");
+        let root = root_with(&format!(
+            "\n[dependencies]\ninside = {{ path = \"{}\" }}\nouter = {{ path = \"../outer\" }}\n",
+            inside.display()
+        ));
+        for (relative, contents) in [
+            ("ws/Cargo.toml", root.as_str()),
+            ("ws/inside/Cargo.toml", &member("inside")),
+            ("outer/Cargo.toml", &member("outer")),
+        ] {
+            let path = base.path().join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        }
+        assert_eq!(
+            owners(&base.path().join("ws")).unwrap(),
+            names(&["root", "inside"])
+        );
+    }
+
+    /// `workspace.exclude` removes path dependencies under it, as it does globbed members.
+    #[test]
+    fn owners_ignore_path_dependencies_under_an_excluded_path() {
+        let root = "[package]\nname = \"root\"\nversion.workspace = true\n\n[workspace]\nexclude = [\"vendor\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n\n[dependencies]\ninner = { path = \"inner\" }\nvendored = { path = \"vendor/vendored\" }\n";
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("inner/Cargo.toml", &member("inner")),
+            ("vendor/vendored/Cargo.toml", &member("vendored")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "inner"]));
+    }
+
+    /// Two crates that depend on each other by path are visited once each.
+    #[test]
+    fn owners_stop_at_a_path_dependency_cycle() {
+        let root = root_with("\n[dependencies]\na = { path = \"a\" }\n");
+        let a = format!(
+            "{}\n[dependencies]\nb = {{ path = \"../b\" }}\n",
+            member("a")
+        );
+        let b = format!(
+            "{}\n[dependencies]\na = {{ path = \"../a\" }}\nroot = {{ path = \"..\" }}\n",
+            member("b")
+        );
+        let dir = tree(&[
+            ("Cargo.toml", &root),
+            ("a/Cargo.toml", &a),
+            ("b/Cargo.toml", &b),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "a", "b"]));
+    }
+
+    /// A listed member that is also a path dependency is one member, not two.
+    #[test]
+    fn owners_list_an_explicit_member_that_is_also_a_path_dependency_once() {
+        let root = "[package]\nname = \"root\"\nversion.workspace = true\n\n[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n\n[dependencies]\na = { path = \"crates/a\" }\n";
+        let a = format!(
+            "{}\n[dependencies]\nb = {{ path = \"../b\" }}\nc = {{ path = \"../../c\" }}\n",
+            member("a")
+        );
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/a/Cargo.toml", &a),
+            ("crates/b/Cargo.toml", &member("b")),
+            ("c/Cargo.toml", &member("c")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["root", "a", "b", "c"]));
+    }
+
+    /// `dep = { workspace = true }` takes its path from `[workspace.dependencies]`,
+    /// resolved against the root.
+    #[test]
+    fn owners_follow_a_path_inherited_from_workspace_dependencies() {
+        let root = "[workspace]\nmembers = [\"crates/a\"]\n\n[workspace.package]\nversion = \"0.4.0\"\n\n[workspace.dependencies]\nshared = { path = \"libs/shared\" }\nunused = { path = \"libs/unused\" }\n";
+        let a = format!("{}\n[dependencies]\nshared.workspace = true\n", member("a"));
+        let dir = tree(&[
+            ("Cargo.toml", root),
+            ("crates/a/Cargo.toml", &a),
+            ("libs/shared/Cargo.toml", &member("shared")),
+            ("libs/unused/Cargo.toml", &member("unused")),
+        ]);
+        assert_eq!(owners(dir.path()).unwrap(), names(&["a", "shared"]));
+    }
+
+    #[test]
+    fn owners_name_a_path_dependency_without_a_manifest() {
+        let root = root_with("\n[dependencies]\nsub = { path = \"./sub/\" }\n");
+        let dir = tree(&[("Cargo.toml", &root), ("sub/src/lib.rs", "")]);
+        assert_eq!(
+            owners(dir.path()).unwrap_err(),
+            "workspace member sub has no Cargo.toml"
+        );
     }
 
     #[test]

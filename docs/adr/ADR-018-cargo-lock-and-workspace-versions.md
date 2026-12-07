@@ -42,7 +42,7 @@ version_files:
 logcraft reads the `Cargo.toml` next to the lock and never writes `Cargo.toml` through the lock. That manifest decides which crates carry the released version, the _owners_:
 
 - If it releases `package.version`, the owner is its `[package] name`.
-- If it releases the workspace version, the owners are every member of `workspace.members` whose manifest has `version.workspace = true`, plus the root crate if it inherits too. Globs in `members` are expanded and `workspace.exclude` is honoured.
+- If it releases the workspace version, the owners are every workspace member whose manifest has `version.workspace = true`, plus the root crate if it inherits too. Members are as Cargo defines them: `workspace.members` (globs expanded, `exclude` honoured) plus path dependencies inside the workspace root.
 - If it releases both, the owners are the root crate and every inheriting member.
 
 Two rules choose the lock lines to change:
@@ -92,6 +92,7 @@ Members are kept in step only when they inherit the version. Versioning workspac
 ## Implementation Notes
 
 - `src/version_file/cargo_toml.rs` decides which field or fields a manifest releases. `src/version_file/cargo_lock.rs` finds the owners and rewrites the lock. `Cargo.lock` is dispatched by filename.
+- Path members are found by a breadth-first walk from the root and the listed members through the `path` of every entry in `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and the same tables under `[target.<cfg>]`; a `workspace = true` entry takes its path from `[workspace.dependencies]`. Paths are normalized lexically, not canonicalized, so a missing one fails as `workspace member <path> has no Cargo.toml`; a path outside the root or under `exclude` is skipped, and a visited set stops cycles.
 - The lock is edited as TOML with the same decor-preserving replace as the manifests. References are rewritten in place inside each `dependencies` array.
 - This repository adopts it in the same change: `.changelogs/config.yml` lists `Cargo.lock`, and step 3 of [docs/releasing.md](../releasing.md) is removed.
 - Out of scope: independent versions per workspace package (#68), and rewriting a lock that cargo has not yet generated.
