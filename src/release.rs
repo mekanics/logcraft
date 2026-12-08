@@ -88,4 +88,41 @@ mod tests {
         assert_eq!(release.bump, Some(BumpLevel::Minor));
         assert_eq!(release.next.unwrap().to_string(), "1.0.0");
     }
+
+    /// Restores the previous CWD on drop, so a failing test does not strand the next one
+    /// in a deleted directory.
+    struct RestoreDir(std::path::PathBuf);
+
+    impl Drop for RestoreDir {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.0);
+        }
+    }
+
+    /// #136 G1: the first listed version file wins over a stale config current_version (ADR-004).
+    #[test]
+    #[serial_test::serial]
+    fn next_release_prefers_the_version_file_over_config_current_version() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let _restore = RestoreDir(std::env::current_dir().unwrap());
+        std::env::set_current_dir(dir.path()).unwrap();
+        std::fs::write("package.json", r#"{"name":"x","version":"2.0.0"}"#).unwrap();
+
+        let config = Config {
+            current_version: Some("1.0.0".into()),
+            version_files: vec!["package.json".into()],
+            ..Config::default()
+        };
+        let files = VersionFiles::open(&config.version_files).unwrap();
+        let entries = [Entry {
+            title: "Add a feature".into(),
+            entry_type: crate::entry::EntryType::Feat,
+            bump: BumpLevel::Minor,
+            author: None,
+            issue_ref: None,
+        }];
+        let release = next_release(&config, &files, &entries).unwrap();
+        assert_eq!(release.current.unwrap().to_string(), "2.0.0");
+        assert_eq!(release.next.unwrap().to_string(), "2.1.0");
+    }
 }
