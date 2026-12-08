@@ -27,6 +27,7 @@ Arguments:
   [VERSION]  Target version (auto-calculated if omitted)
 
 Options:
+      --pre <ID>         Bundle a prerelease with this identifier (e.g. rc); its entries move to .changelogs/prerelease/
       --dry-run          Print output only, make no file changes
       --keep             Keep entry files after bundling (don't delete them)
       --format <FORMAT>  Output format (text or json) [default: text] [possible values: text, json]
@@ -42,6 +43,7 @@ Options:
 | Name | Value | Default | Description |
 | --- | --- | --- | --- |
 | `[VERSION]` | — | — | Target version (auto-calculated if omitted) |
+| `--pre` | `<ID>` | — | Bundle a prerelease with this identifier (e.g. rc); its entries move to .changelogs/prerelease/ |
 | `--dry-run` | — | — | Print output only, make no file changes |
 | `--keep` | — | — | Keep entry files after bundling (don't delete them) |
 | `--format` | `text` or `json` | `text` | Output format (text or json) |
