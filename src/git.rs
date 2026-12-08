@@ -105,23 +105,19 @@ pub fn ensure_ready_to_commit(touch: &[PathBuf]) -> Result<(), ChangelogError> {
         ));
     }
 
-    let porcelain = git_ok(&["status", "--porcelain"])?;
-    let touch_set: HashSet<PathBuf> = touch.iter().cloned().collect();
-    let mut dirty = Vec::new();
-    for line in porcelain.lines() {
-        if line.len() < 4 {
-            continue;
-        }
-        let path_part = &line[3..];
-        let path = if let Some((_, dst)) = path_part.split_once(" -> ") {
-            PathBuf::from(dst)
-        } else {
-            PathBuf::from(path_part)
-        };
-        if !touch_set.contains(&path) {
-            dirty.push(path);
-        }
+    // `-z`, not the trimmed text form: the leading status column may be a space.
+    let status = git_output(&["status", "--porcelain", "-z"])?;
+    if !status.status.success() {
+        return Err(ChangelogError::Git(format!(
+            "git status --porcelain -z failed: {}",
+            String::from_utf8_lossy(&status.stderr).trim()
+        )));
     }
+    let touch_set: HashSet<PathBuf> = touch.iter().cloned().collect();
+    let dirty: Vec<PathBuf> = parse_porcelain_z(&status.stdout)
+        .into_iter()
+        .filter(|path| !touch_set.contains(path))
+        .collect();
     if !dirty.is_empty() {
         let list = dirty
             .iter()
@@ -258,6 +254,28 @@ fn parse_name_status(raw: &[u8]) -> Vec<ChangedPath> {
     paths
 }
 
+/// The path of each `git status --porcelain -z` record: `XY PATH`, NUL-terminated. A rename
+/// or copy is followed by its origin as a separate field, which is skipped.
+fn parse_porcelain_z(raw: &[u8]) -> Vec<PathBuf> {
+    let mut fields = raw
+        .split(|byte| *byte == 0)
+        .filter(|field| !field.is_empty());
+    let mut paths = vec![];
+    while let Some(record) = fields.next() {
+        let Some(path) = record.get(3..) else {
+            continue;
+        };
+        paths.push(PathBuf::from(String::from_utf8_lossy(path).into_owned()));
+        if record[..2]
+            .iter()
+            .any(|status| matches!(status, b'R' | b'C'))
+        {
+            fields.next();
+        }
+    }
+    paths
+}
+
 /// `log` output is the `Changelog` trailer values of each commit, NUL-terminated.
 fn has_skip_trailer(log: &str) -> bool {
     log.split('\0')
@@ -268,6 +286,19 @@ fn has_skip_trailer(log: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_porcelain_z_keeps_the_status_column_and_skips_rename_origins() {
+        let raw = b" M .CHANGELOG.md\0R  new name.yml\0old.yml\0?? notes.txt\0";
+        assert_eq!(
+            parse_porcelain_z(raw),
+            vec![
+                PathBuf::from(".CHANGELOG.md"),
+                PathBuf::from("new name.yml"),
+                PathBuf::from("notes.txt"),
+            ]
+        );
+    }
 
     #[test]
     fn test_parse_name_status_keeps_spaces_and_non_ascii() {
