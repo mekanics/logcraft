@@ -32,6 +32,19 @@ enum Format {
     MsBuild,
 }
 
+/// Every listed file's new content, built in memory and not yet written.
+#[derive(Debug)]
+pub struct Rendered {
+    images: Vec<(PathBuf, String)>,
+}
+
+impl Rendered {
+    /// Write the images in listed order.
+    pub fn apply(self) -> Result<(), ChangelogError> {
+        Ok(())
+    }
+}
+
 /// Exact set of version files: fail-closed snapshot, surgical write.
 #[derive(Debug)]
 pub struct VersionFiles {
@@ -120,6 +133,11 @@ impl VersionFiles {
                 .files
                 .iter()
                 .all(|f| f.format.permits_build_component())
+    }
+
+    /// Every image built in memory, no I/O.
+    pub fn render(&self, _next: &Version) -> Result<Rendered, ChangelogError> {
+        Ok(Rendered { images: Vec::new() })
     }
 
     /// Write `next` into every listed file. No-op on an empty set.
@@ -595,6 +613,90 @@ mod tests {
             let csproj = std::fs::read_to_string("App.csproj").unwrap();
             assert!(cargo.contains("1.1.0"), "got: {cargo}");
             assert!(csproj.contains("<Version>1.1.0</Version>"), "got: {csproj}");
+        });
+    }
+
+    const PACKAGE: &str = r#"{"name":"foo","version":"1.0.0"}"#;
+    const PYPROJECT: &str = "[project]\nname = \"foo\"\nversion = \"1.0.0\"\n";
+    const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>"#;
+
+    fn version(s: &str) -> Version {
+        Version::parse(s, false).unwrap()
+    }
+
+    fn assert_prerelease_refused(listed: &str, contents: &str) {
+        with_dir(|_| {
+            std::fs::write("package.json", PACKAGE).unwrap();
+            std::fs::write(listed, contents).unwrap();
+            let files = VersionFiles::open(&["package.json".into(), listed.into()]).unwrap();
+            let err = files.render(&version("1.1.0-rc.1")).unwrap_err();
+            match &err {
+                ChangelogError::PrereleaseFormat { path } => assert_eq!(path, listed),
+                other => panic!("expected PrereleaseFormat, got: {other:?}"),
+            }
+            assert_eq!(
+                err.to_string(),
+                format!("{listed}: prerelease versions are not supported in this format yet")
+            );
+            assert_eq!(std::fs::read_to_string("package.json").unwrap(), PACKAGE);
+            assert_eq!(std::fs::read_to_string(listed).unwrap(), contents);
+        });
+    }
+
+    /// #137 T137-7: a prerelease bound for pyproject is refused before any file is written.
+    #[test]
+    #[serial]
+    fn render_refuses_a_prerelease_for_pyproject_and_writes_nothing() {
+        assert_prerelease_refused("pyproject.toml", PYPROJECT);
+    }
+
+    /// #137 T137-7: a prerelease bound for an MSBuild file is refused and names it.
+    #[test]
+    #[serial]
+    fn render_refuses_a_prerelease_for_msbuild_and_writes_nothing() {
+        assert_prerelease_refused("App.csproj", CSPROJ);
+    }
+
+    /// #137 T137-7: a prerelease renders for package.json, and apply writes it.
+    #[test]
+    #[serial]
+    fn render_then_apply_writes_a_prerelease_into_package_json() {
+        with_dir(|_| {
+            std::fs::write("package.json", PACKAGE).unwrap();
+            let files = VersionFiles::open(&["package.json".into()]).unwrap();
+            let rendered = files.render(&version("1.1.0-rc.1")).unwrap();
+            assert_eq!(std::fs::read_to_string("package.json").unwrap(), PACKAGE);
+            rendered.apply().unwrap();
+            let after = std::fs::read_to_string("package.json").unwrap();
+            assert!(after.contains("\"version\":\"1.1.0-rc.1\""), "got: {after}");
+        });
+    }
+
+    /// #137 T137-7: a stable version still renders for pyproject.
+    #[test]
+    #[serial]
+    fn render_accepts_a_stable_version_for_pyproject() {
+        with_dir(|_| {
+            std::fs::write("pyproject.toml", PYPROJECT).unwrap();
+            let files = VersionFiles::open(&["pyproject.toml".into()]).unwrap();
+            files.render(&version("1.1.0")).unwrap().apply().unwrap();
+            let after = std::fs::read_to_string("pyproject.toml").unwrap();
+            assert!(after.contains("version = \"1.1.0\""), "got: {after}");
+        });
+    }
+
+    /// #137 T137-7: the empty set renders, and apply writes nothing.
+    #[test]
+    #[serial]
+    fn render_on_an_empty_set_applies_nothing() {
+        with_dir(|dir| {
+            let files = VersionFiles::open(&[]).unwrap();
+            files
+                .render(&version("1.1.0-rc.1"))
+                .unwrap()
+                .apply()
+                .unwrap();
+            assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
         });
     }
 }

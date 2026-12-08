@@ -81,6 +81,10 @@ pub enum ChangelogError {
     #[error("Invalid version file: {0}")]
     InvalidVersionFile(String),
 
+    /// A prerelease bound for a format that spells prereleases differently (#138 removes this).
+    #[error("{path}: prerelease versions are not supported in this format yet")]
+    PrereleaseFormat { path: String },
+
     #[error("{0}")]
     MissingFlags(MissingFlags),
 
