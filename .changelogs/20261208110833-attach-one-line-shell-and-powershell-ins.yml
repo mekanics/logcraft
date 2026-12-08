@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.3.0/schemas/entry.schema.json
+title: Attach one-line shell and PowerShell installers to each release
+type: chore
+bump: patch
+author: Alexandre Joly
+issue_ref: null

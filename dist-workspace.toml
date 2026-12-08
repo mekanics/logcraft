@@ -14,8 +14,9 @@ targets = [
   "x86_64-apple-darwin", "aarch64-apple-darwin",
   "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc",
 ]
-# Installers download from public URLs, and the repo is private; enable them at go-public
-installers = []
+# One-line installers (curl | sh, irm | iex) attached to each release. They download the
+# archive for the machine from that release on GitHub Releases.
+installers = ["shell", "powershell"]
 # Archive formats
 unix-archive = ".tar.gz"
 windows-archive = ".zip"
