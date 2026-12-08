@@ -154,6 +154,14 @@ docs and output.
 
 ## G — L
 
+**Graduate** _(code: `Version::bump`)_ — what an automatic bump does to a
+[prerelease](#m--r) current version: it removes the prerelease and keeps the
+base version when every component below the [bump level](#a--c) is zero. The
+[build component](#a--c) counts as below patch. Otherwise the bump applies as
+for a stable version. `1.0.0-rc.1` + any bump → `1.0.0`; `1.2.0-rc.1` + major
+→ `2.0.0`; `1.2.3-rc.1` + minor → `1.3.0`. See
+[ADR-021](./adr/ADR-021-prerelease-versions.md).
+
 **Grouping** _(code: `group_entries`)_ — collecting pending entries by [entry
 type](#d--f) into CHANGELOG sections, then sorting those sections by resolved
 [order](#m--r).
@@ -177,9 +185,11 @@ The bump is absent when nothing is pending, and the next version is present
 only when both the current version and the bump are. Computable at any time,
 not just at release, which is what makes it usable in CI. Three numeric parts
 (`X.Y.Z`) unless every listed [version file](#s--z) is MSBuild, in which case
-a [build component](#a--c) is preserved. Explicit `bundle <VERSION>` is
-validated the same way — a prerelease or a non-version is an error. See
-[ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md).
+a [build component](#a--c) is preserved. A [prerelease](#m--r) current
+version [graduates](#g--l). Explicit `bundle <VERSION>` is validated the same
+way — a non-version is an error, and so is a prerelease until #137. See
+[ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md) and
+[ADR-021](./adr/ADR-021-prerelease-versions.md).
 
 **Order** _(config: `type_definitions.<type>.order`)_ — the position of a type's
 section within a release; lower sorts first. Defaults to the built-in order, or
@@ -200,6 +210,14 @@ its [sections](#s--z)) goes immediately after the [file heading](#d--f) (and
 any preamble before the first `##`) of the [changelog file](#a--c); prior
 releases follow unchanged and are never rewritten. See
 [ADR-007](./adr/ADR-007-changelog-file-heading.md).
+
+**Prerelease** _(code: `Version.pre`)_ — a version with a `-<identifiers>`
+suffix, such as `1.0.0-rc.1`. It sorts below the stable version of the same
+base. logcraft reads a prerelease current version and [graduates](#g--l) it on
+an automatic bump. Until #138, pyproject needs the `1.0.0-rc.1` form and
+MSBuild `<VersionSuffix>` is refused. Bundling a prerelease is not supported
+yet (#137). See
+[ADR-021](./adr/ADR-021-prerelease-versions.md).
 
 **Bump resolution** _(code: `resolve_bump`)_ — deriving one release [bump
 level](#a--c) from a set of entries by taking the maximum.

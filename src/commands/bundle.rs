@@ -10,7 +10,7 @@ use crate::format::{
     EntryView, FILE_HEADING,
 };
 use crate::git;
-use crate::semver::resolve_bump;
+use crate::release::next_release;
 use crate::version_file::VersionFiles;
 
 pub struct BundleArgs {
@@ -35,21 +35,25 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     let files = VersionFiles::open(&config.version_files)?;
 
     // Determine version
-    let version = if let Some(v) = args.version {
-        files.parse_version(&v)?.to_string()
+    let version = if let Some(s) = args.version {
+        let v = files.parse_version(&s)?;
+        if v.is_prerelease() {
+            return Err(ChangelogError::InvalidVersion(format!(
+                "{s}: bundling a prerelease is not supported yet"
+            )));
+        }
+        v.to_string()
     } else {
-        let bump = resolve_bump(&entry_list);
-        let current_version = files
-            .current()
-            .map(str::to_string)
-            .or_else(|| config.current_version.clone())
+        // `entry_list` is non-empty here, so `next` is `None` only when there is
+        // no current version.
+        next_release(&config, &files, &entry_list)?
+            .next
             .ok_or_else(|| {
                 ChangelogError::InvalidVersion(
                     "No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml.".into(),
                 )
-            })?;
-        let ver = files.parse_version(&current_version)?;
-        ver.bump(&bump).to_string()
+            })?
+            .to_string()
     };
 
     let date = Local::now().format("%Y-%m-%d").to_string();
@@ -396,6 +400,36 @@ author: test
         );
     }
 
+    /// #136 G2: an automatic bundle with no version source fails with bundle's own hint and writes nothing.
+    #[test]
+    #[serial]
+    fn test_bundle_without_version_source_names_bundle_hint_and_writes_nothing() {
+        let dir = setup_bundle_dir_without_version();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: false,
+                format: OutputFormat::Text,
+            },
+        )
+        .expect_err("bundling without any version source must fail");
+
+        assert_eq!(
+            err.to_string(),
+            "Invalid version string: No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml."
+        );
+        assert!(
+            !dir.path().join("CHANGELOG.md").exists(),
+            "CHANGELOG.md must not be written"
+        );
+        assert!(
+            dir.path().join(".changelogs").join("entry-a.yml").exists(),
+            "entry-a.yml must be kept"
+        );
+    }
+
     fn setup_bundle_dir_with_changelog_path(path: &str) -> TempDir {
         let (dir, _) = setup_bundle_dir();
         let config = Config {
@@ -683,6 +717,67 @@ author: test
         )
         .unwrap();
         dir
+    }
+
+    const RC_PACKAGE_JSON: &str = r#"{"name":"x","version":"1.0.0-rc.1"}"#;
+
+    /// A package.json at `1.0.0-rc.1` and one pending feat entry.
+    fn setup_bundle_dir_with_rc_package_json() -> TempDir {
+        let dir = TempDir::new().unwrap();
+        let changelogs = dir.path().join(".changelogs");
+        std::fs::create_dir_all(&changelogs).unwrap();
+        let config = Config {
+            current_version: None,
+            version_files: vec!["package.json".into()],
+            ..Config::default()
+        };
+        std::fs::write(
+            changelogs.join("config.yml"),
+            serde_yaml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("package.json"), RC_PACKAGE_JSON).unwrap();
+        std::fs::write(
+            changelogs.join("entry-a.yml"),
+            make_entry_yaml("Add feature A"),
+        )
+        .unwrap();
+        dir
+    }
+
+    /// #136 T136-13: an explicit prerelease is refused before anything is written.
+    #[test]
+    #[serial]
+    fn test_bundle_refuses_an_explicit_prerelease_and_writes_nothing() {
+        let dir = setup_bundle_dir_with_rc_package_json();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.0.0-rc.2".into()),
+                dry_run: false,
+                keep: false,
+                format: OutputFormat::Text,
+            },
+        )
+        .expect_err("an explicit prerelease must be refused");
+        let message = err.to_string();
+        assert!(
+            message.contains("1.0.0-rc.2: bundling a prerelease is not supported yet"),
+            "got: {message}"
+        );
+        assert!(
+            !dir.path().join("CHANGELOG.md").exists(),
+            "changelog must not be written"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("package.json")).unwrap(),
+            RC_PACKAGE_JSON,
+            "package.json must be untouched"
+        );
+        assert!(
+            dir.path().join(".changelogs/entry-a.yml").exists(),
+            "the entry file must not be deleted"
+        );
     }
 
     #[test]
@@ -1148,6 +1243,54 @@ author: test
         assert!(
             cargo.contains("1.0.0"),
             "json format must not bump Cargo.toml, got: {cargo}"
+        );
+    }
+
+    /// #136 T136-10: plain `bundle` graduates a prerelease current version read from `package.json`.
+    #[test]
+    #[serial]
+    fn test_bundle_graduates_a_prerelease_package_json() {
+        let dir = TempDir::new().unwrap();
+        let changelogs = dir.path().join(".changelogs");
+        std::fs::create_dir_all(&changelogs).unwrap();
+        let config = Config {
+            version_files: vec!["package.json".into()],
+            ..Config::default()
+        };
+        std::fs::write(
+            changelogs.join("config.yml"),
+            serde_yaml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            changelogs.join("entry-a.yml"),
+            make_entry_yaml("Add feature A"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            "{\n  \"name\": \"x\",\n  \"version\": \"1.0.0-rc.1\"\n}\n",
+        )
+        .unwrap();
+
+        run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: false,
+                format: OutputFormat::Text,
+            },
+        )
+        .expect("bundling from a prerelease current version must succeed");
+
+        let changelog = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap();
+        assert!(changelog.contains("## [1.0.0]"), "got: {changelog}");
+        let package = std::fs::read_to_string(dir.path().join("package.json")).unwrap();
+        assert!(package.contains("\"version\": \"1.0.0\""), "got: {package}");
+        assert!(
+            !changelogs.join("entry-a.yml").exists(),
+            "entry must be deleted"
         );
     }
 }

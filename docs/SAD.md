@@ -224,13 +224,19 @@ them.
 - **Rule**: `resolve_bump` is `max()` over the entries' bump levels, which is
   correct because `BumpLevel` derives `Ord` with `Patch < Minor < Major`.
   `Version` is `major.minor.patch` plus an optional `build` component
-  permitted only for MSBuild. A bump resets `build` to `0` when present.
-  See [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md).
+  permitted only for MSBuild, plus optional prerelease identifiers
+  (`pre: Vec<PreId>`, empty for a stable version). Build metadata (`+…`) is
+  rejected. `Version` orders by semver §11, with a stable version above its
+  own prereleases. A bump resets `build` to `0` when present and always
+  returns a stable version; from a prerelease it graduates to the base when
+  every component below the bump level is zero.
+  See [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md) and
+  [ADR-021](./adr/ADR-021-prerelease-versions.md).
 
 ### `release.rs` — the next release
 
 - **Responsibility**: combine the current version and bump resolution into one
-  `NextRelease` for `status` and `version`.
+  `NextRelease` for `status`, `version`, and an automatic `bundle`.
 - **Interfaces**: `NextRelease { current, bump, next }`,
   `next_release(&Config, &VersionFiles, &[Entry]) -> Result<NextRelease, ChangelogError>`.
 - **Data ownership**: none. It does not print and it does not open files;
@@ -355,10 +361,14 @@ them.
    No entries is an error (`NoEntries`), not a silent no-op.
 2. `VersionFiles::open(config.version_files)` — fail closed before any write.
    Version: `files.parse_version` of the positional argument if given;
-   otherwise `resolve_bump(entries)` applied to `files.parse_version` of
-   `files.current()`, falling back to `config.current_version`. An invalid
-   explicit version is an error and writes nothing.
-   Neither available is an error.
+   otherwise `release::next_release(config, files, entries).next`, the same
+   computation `status` and `version` use. Neither available is an error. An
+   invalid explicit version is an error and writes nothing. An explicit
+   prerelease (`1.0.0-rc.2`) is also an error and writes nothing until #137. A
+   prerelease current version is read, and the bump graduates it
+   (`1.0.0-rc.1` → `1.0.0`). Until #138, pyproject needs the `1.0.0-rc.1`
+   form and MSBuild `<VersionSuffix>` is refused. See
+   [ADR-021](./adr/ADR-021-prerelease-versions.md).
 3. Render. Markdown groups entries by type, sorts groups by `resolve_order`,
    and titles sections with `resolve_heading`. JSON builds `EntryView`s in
    filename order.
@@ -512,3 +522,4 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-018](./adr/ADR-018-cargo-lock-and-workspace-versions.md) — `Cargo.lock` is a version file, and a root `Cargo.toml` releases one version
 - [ADR-019](./adr/ADR-019-crates-io-trusted-publishing.md) — the crate is published to crates.io by trusted publishing, after `announce`
 - [ADR-020](./adr/ADR-020-static-website.md) — the website is a static Astro + Starlight site in `website/`, built from the latest release
+- [ADR-021](./adr/ADR-021-prerelease-versions.md) — prerelease versions are read, graduated, and computed with `--pre`

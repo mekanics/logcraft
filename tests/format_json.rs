@@ -417,3 +417,53 @@ fn list_text_truncates_a_multibyte_title_without_panicking() {
         stdout(&output)
     );
 }
+
+const FEAT_ENTRY: &str = "title: Add a feature\ntype: feat\nbump: minor\n";
+
+/// `status --format json` in a project whose only version file is `name` holding `contents`.
+fn status_json_with_version_file(name: &str, contents: &str) -> Value {
+    let dir = TempDir::new().unwrap();
+    write_config(dir.path(), &format!("version_files:\n  - {name}\n"));
+    fs::write(dir.path().join(name), contents).unwrap();
+    write_entry(dir.path(), "20260101000001-feat.yml", FEAT_ENTRY);
+
+    let output = run(dir.path(), &["status", "--format", "json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    parse_json(&output)
+}
+
+/// #136 T136-9: status JSON reports the prerelease as current and its graduation as next.
+#[test]
+fn status_json_reports_a_prerelease_current_and_its_graduation() {
+    let value = status_json_with_version_file(
+        "package.json",
+        "{\"name\":\"x\",\"version\":\"1.0.0-rc.1\"}\n",
+    );
+    assert_eq!(value["current_version"], "1.0.0-rc.1");
+    assert_eq!(value["next_version"], "1.0.0");
+    assert_eq!(value["bump"], "minor");
+}
+
+/// #136 T136-11: a minor bump past a patch-level prerelease moves to the next minor.
+#[test]
+fn status_json_minor_bump_past_a_patch_prerelease_is_the_next_minor() {
+    let value = status_json_with_version_file(
+        "package.json",
+        "{\"name\":\"x\",\"version\":\"1.2.3-rc.1\"}\n",
+    );
+    assert_eq!(value["current_version"], "1.2.3-rc.1");
+    assert_eq!(value["next_version"], "1.3.0");
+    assert_eq!(value["bump"], "minor");
+}
+
+/// #136 T136-14: an MSBuild `<Version>` prerelease is read and graduated.
+#[test]
+fn status_json_reads_a_prerelease_msbuild_version() {
+    let value = status_json_with_version_file(
+        "App.csproj",
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Version>1.0.0-rc.1</Version></PropertyGroup></Project>\n",
+    );
+    assert_eq!(value["current_version"], "1.0.0-rc.1");
+    assert_eq!(value["next_version"], "1.0.0");
+}
