@@ -29,6 +29,17 @@ $ logcraft version
 
 The next version is the current version bumped by the highest bump level among the pending entries. One `breaking` entry makes it a major release.
 
+A prerelease current version graduates to its final version. With `package.json` at `1.0.0-rc.1` and one `feat` entry, the next version is `1.0.0`, not `1.1.0`:
+
+```console
+$ logcraft status
+Unreleased entries: 1
+  feat: 1
+Next version: 1.0.0 (minor bump)
+```
+
+The rule for every bump is in [Prerelease current versions](../../reference/version-files/#prerelease-current-versions).
+
 ## Preview the release
 
 `logcraft bundle --dry-run` prints the section it would write, the version files it would update, and the entry files it would delete. It writes nothing:
@@ -114,9 +125,13 @@ logcraft bundle 1.0.0
 The version must be `X.Y.Z`. One leading `v` is accepted (`v1.0.0`). A fourth part, `X.Y.Z.B`, is accepted only when every file in `version_files` is an MSBuild file. A prerelease or build-metadata suffix is an error, exits 1, and writes nothing:
 
 ```console
-$ logcraft bundle v1.0.0-rc.1
-Error: Invalid version string: v1.0.0-rc.1: prerelease and build-metadata suffixes are not supported
+$ logcraft bundle 1.0.0-rc.2
+Error: Invalid version string: 1.0.0-rc.2: bundling a prerelease is not supported yet
+$ logcraft bundle 1.0.0+sha.1
+Error: Invalid version string: 1.0.0+sha.1: build metadata (+…) is not supported
 ```
+
+Bundling a prerelease is planned in [#137](https://github.com/mekanics/logcraft/issues/137).
 
 A project with no version configured needs the explicit version. Without one, `bundle` exits 1:
 

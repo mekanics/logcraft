@@ -365,11 +365,12 @@ faq:
       link: { label: Monorepos and workspaces, href: /docs/concepts/monorepos }
     - q: Does it support prereleases like `1.0.0-rc.1`?
       a: |
-        Not yet. `1.0.0-rc.1` is valid semver, but logcraft reads and writes only
-        `X.Y.Z` (plus a fourth build number for MSBuild projects). With a prerelease
-        in a version file, `status`, `version`, and `bundle` stop with an error;
-        `bundle 1.0.0` still releases the final version. Prerelease support is
-        planned in [#135](https://github.com/mekanics/logcraft/issues/135).
+        Partly. logcraft reads a prerelease current version, such as `1.0.0-rc.1`
+        in a version file or in `current_version`, and releases its final version
+        from it: with any pending bump, `version` and `bundle` give `1.0.0`. It
+        cannot release a prerelease yet: `bundle 1.0.0-rc.2` is an error and writes
+        nothing. Releasing prereleases is planned in
+        [#137](https://github.com/mekanics/logcraft/issues/137).
     - q: What happens to the entry files after a release?
       a: |
         `bundle` deletes them. `CHANGELOG.md` and git history are the record. Pass
