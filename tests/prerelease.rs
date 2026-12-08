@@ -318,6 +318,7 @@ fn status_json_counts_carried_entries_apart_from_pending() {
     let value = parse_json(&output);
     assert_eq!(value["pending"], 0);
     assert_eq!(value["carried"], 3);
+    assert_eq!(value["bump"], "minor");
     assert_eq!(value["current_version"], "0.10.0-rc.2");
     assert_eq!(value["next_version"], "0.10.0");
 }
@@ -333,7 +334,11 @@ fn status_text_shows_carried_entries_instead_of_none() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let text = stdout(&output);
     assert!(text.contains("Carried from prereleases: 3"), "{text}");
-    assert!(text.contains("0.10.0"), "{text}");
+    assert!(
+        text.lines()
+            .any(|line| line == "Next version: 0.10.0 (minor bump)"),
+        "{text}"
+    );
     assert!(!text.contains("(none)"), "{text}");
 }
 
