@@ -360,7 +360,9 @@ them.
    explicit version is an error and writes nothing. An explicit prerelease
    (`1.0.0-rc.2`) is also an error and writes nothing until #137. A prerelease
    current version is read, and the bump graduates it (`1.0.0-rc.1` →
-   `1.0.0`). See [ADR-021](./adr/ADR-021-prerelease-versions.md).
+   `1.0.0`). Until #138, pyproject needs the `1.0.0-rc.1` form and MSBuild
+   `<VersionSuffix>` is refused. See
+   [ADR-021](./adr/ADR-021-prerelease-versions.md).
    Neither available is an error.
 3. Render. Markdown groups entries by type, sorts groups by `resolve_order`,
    and titles sections with `resolve_heading`. JSON builds `EntryView`s in

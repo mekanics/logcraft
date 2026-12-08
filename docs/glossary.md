@@ -214,7 +214,9 @@ releases follow unchanged and are never rewritten. See
 **Prerelease** _(code: `Version.pre`)_ — a version with a `-<identifiers>`
 suffix, such as `1.0.0-rc.1`. It sorts below the stable version of the same
 base. logcraft reads a prerelease current version and [graduates](#g--l) it on
-an automatic bump. Bundling a prerelease is not supported yet (#137). See
+an automatic bump. Until #138, pyproject needs the `1.0.0-rc.1` form and
+MSBuild `<VersionSuffix>` is refused. Bundling a prerelease is not supported
+yet (#137). See
 [ADR-021](./adr/ADR-021-prerelease-versions.md).
 
 **Bump resolution** _(code: `resolve_bump`)_ — deriving one release [bump

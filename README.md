@@ -238,7 +238,7 @@ All fields are optional with sensible defaults — an empty config works.
 
 `bundle <VERSION>` must be `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild. A non-version is an error and writes nothing. Bundling a prerelease such as `1.0.0-rc.2` is not supported yet (#137): it is an error and writes nothing.
 
-A current version can be a prerelease, such as `1.0.0-rc.1`. An automatic bump graduates it: it releases the base version when the bump fits, so `1.0.0-rc.1` with any bump gives `1.0.0`, and `1.2.3-rc.1` with a minor bump gives `1.3.0`. See [ADR-021](docs/adr/ADR-021-prerelease-versions.md).
+A current version can be a prerelease, such as `1.0.0-rc.1`. An automatic bump graduates it: it releases the base version when the bump fits, so `1.0.0-rc.1` with any bump gives `1.0.0`, and `1.2.3-rc.1` with a minor bump gives `1.3.0`. Until #138, a `pyproject.toml` must use the `1.0.0-rc.1` form (`1.0.0rc1` is an error), and an MSBuild `<VersionSuffix>` is refused. See [ADR-021](docs/adr/ADR-021-prerelease-versions.md).
 
 | Path                               | Version field                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------- |

@@ -166,6 +166,8 @@ marked with its issue.
   parsed as `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild; a
   non-version is an error. A prerelease current version such as `1.0.0-rc.1`
   is read, and the bump graduates it: `1.0.0-rc.1` + any bump → `1.0.0`.
+  Until #138, pyproject needs the `1.0.0-rc.1` form and MSBuild
+  `<VersionSuffix>` is refused.
   Bundling a prerelease is coming in #137; until then an explicit prerelease
   is an error. See [ADR-021](./adr/ADR-021-prerelease-versions.md). A
   non-empty `version_files` list
