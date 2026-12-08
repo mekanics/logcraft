@@ -719,67 +719,6 @@ author: test
         dir
     }
 
-    const RC_PACKAGE_JSON: &str = r#"{"name":"x","version":"1.0.0-rc.1"}"#;
-
-    /// A package.json at `1.0.0-rc.1` and one pending feat entry.
-    fn setup_bundle_dir_with_rc_package_json() -> TempDir {
-        let dir = TempDir::new().unwrap();
-        let changelogs = dir.path().join(".changelogs");
-        std::fs::create_dir_all(&changelogs).unwrap();
-        let config = Config {
-            current_version: None,
-            version_files: vec!["package.json".into()],
-            ..Config::default()
-        };
-        std::fs::write(
-            changelogs.join("config.yml"),
-            serde_yaml::to_string(&config).unwrap(),
-        )
-        .unwrap();
-        std::fs::write(dir.path().join("package.json"), RC_PACKAGE_JSON).unwrap();
-        std::fs::write(
-            changelogs.join("entry-a.yml"),
-            make_entry_yaml("Add feature A"),
-        )
-        .unwrap();
-        dir
-    }
-
-    /// #136 T136-13: an explicit prerelease is refused before anything is written.
-    #[test]
-    #[serial]
-    fn test_bundle_refuses_an_explicit_prerelease_and_writes_nothing() {
-        let dir = setup_bundle_dir_with_rc_package_json();
-        let err = run_bundle_in(
-            dir.path(),
-            BundleArgs {
-                version: Some("1.0.0-rc.2".into()),
-                dry_run: false,
-                keep: false,
-                format: OutputFormat::Text,
-            },
-        )
-        .expect_err("an explicit prerelease must be refused");
-        let message = err.to_string();
-        assert!(
-            message.contains("1.0.0-rc.2: bundling a prerelease is not supported yet"),
-            "got: {message}"
-        );
-        assert!(
-            !dir.path().join("CHANGELOG.md").exists(),
-            "changelog must not be written"
-        );
-        assert_eq!(
-            std::fs::read_to_string(dir.path().join("package.json")).unwrap(),
-            RC_PACKAGE_JSON,
-            "package.json must be untouched"
-        );
-        assert!(
-            dir.path().join(".changelogs/entry-a.yml").exists(),
-            "the entry file must not be deleted"
-        );
-    }
-
     #[test]
     #[serial]
     fn test_bundle_writes_cargo_toml_to_next_version() {
@@ -985,27 +924,39 @@ author: test
         );
     }
 
+    /// #137 T137-17: an explicit prerelease is bundled as given, and its entries move,
+    /// byte-identical, into `.changelogs/prerelease/`.
     #[test]
     #[serial]
-    fn test_bundle_rejects_a_prerelease_and_writes_nothing() {
-        let (dir, _) = setup_bundle_dir();
-        let err = run_bundle_in(
+    fn test_bundle_accepts_an_explicit_prerelease_and_moves_entries() {
+        let (dir, changelogs) = setup_bundle_dir();
+        run_bundle_in(
             dir.path(),
             BundleArgs {
                 version: Some("1.2.0-beta.1".into()),
                 dry_run: false,
-                keep: true,
+                keep: false,
                 format: OutputFormat::Text,
             },
         )
-        .expect_err("a prerelease explicit version must fail");
-        let message = err.to_string();
-        assert!(message.contains("1.2.0-beta.1"), "got: {message}");
-        assert!(
-            message.contains("prerelease"),
-            "error should name the suffix, got: {message}"
-        );
-        assert!(!dir.path().join("CHANGELOG.md").exists());
+        .expect("an explicit prerelease must be bundled");
+        let changelog = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap();
+        assert!(changelog.contains("## [1.2.0-beta.1]"), "got: {changelog}");
+        assert!(changelog.contains("Add feature A"), "got: {changelog}");
+        for (name, title) in [
+            ("entry-a.yml", "Add feature A"),
+            ("entry-b.yml", "Add feature B"),
+        ] {
+            assert!(
+                !changelogs.join(name).exists(),
+                "{name} must leave .changelogs/"
+            );
+            assert_eq!(
+                std::fs::read_to_string(changelogs.join("prerelease").join(name)).unwrap(),
+                make_entry_yaml(title),
+                "{name} must be carried byte-identical"
+            );
+        }
     }
 
     #[test]

@@ -1,0 +1,522 @@
+//! `bundle` ships prereleases, carries their entries in `.changelogs/prerelease/`, and
+//! rolls them up into the final release. Issue #137.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use serde_json::Value;
+use tempfile::TempDir;
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_logcraft"))
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("spawn logcraft")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).expect("stdout is utf-8")
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).expect("stderr is utf-8")
+}
+
+fn assert_exit(output: &Output, code: i32) {
+    assert_eq!(
+        output.status.code(),
+        Some(code),
+        "stdout:\n{}\nstderr:\n{}",
+        stdout(output),
+        stderr(output)
+    );
+}
+
+fn feat(title: &str) -> String {
+    format!("title: {title}\ntype: feat\nbump: minor\n")
+}
+
+fn fix(title: &str) -> String {
+    format!("title: {title}\ntype: fix\nbump: patch\n")
+}
+
+fn write_config(dir: &Path, yaml: &str) {
+    let changelogs = dir.join(".changelogs");
+    fs::create_dir_all(&changelogs).unwrap();
+    fs::write(changelogs.join("config.yml"), yaml).unwrap();
+}
+
+fn write_entry(dir: &Path, name: &str, yaml: &str) {
+    let changelogs = dir.join(".changelogs");
+    fs::create_dir_all(&changelogs).unwrap();
+    fs::write(changelogs.join(name), yaml).unwrap();
+}
+
+/// An entry already shipped in a prerelease, waiting for the final release.
+fn write_carried(dir: &Path, name: &str, yaml: &str) {
+    let prerelease = dir.join(".changelogs").join("prerelease");
+    fs::create_dir_all(&prerelease).unwrap();
+    fs::write(prerelease.join(name), yaml).unwrap();
+}
+
+fn write_package_json(dir: &Path, version: &str) -> String {
+    let contents = format!("{{\n  \"name\": \"x\",\n  \"version\": \"{version}\"\n}}\n");
+    fs::write(dir.join("package.json"), &contents).unwrap();
+    contents
+}
+
+fn read(dir: &Path, rel: &str) -> String {
+    fs::read_to_string(dir.join(rel)).unwrap_or_else(|err| panic!("read {rel}: {err}"))
+}
+
+/// Every file and directory under `dir` (outside `.git`), with file bytes.
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    fn walk(root: &Path, at: &Path, out: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
+        for item in fs::read_dir(at).unwrap() {
+            let path = item.unwrap().path();
+            let rel = path.strip_prefix(root).unwrap().to_path_buf();
+            if rel == Path::new(".git") {
+                continue;
+            }
+            if path.is_dir() {
+                out.insert(rel, None);
+                walk(root, &path, out);
+            } else {
+                out.insert(rel, Some(fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// The body of the `## [version]` section: up to the next release heading.
+fn section<'a>(changelog: &'a str, version: &str) -> &'a str {
+    let heading = format!("## [{version}]");
+    let start = changelog
+        .find(&heading)
+        .unwrap_or_else(|| panic!("no {heading} in:\n{changelog}"));
+    let rest = &changelog[start + heading.len()..];
+    let end = rest.find("\n## [").map_or(rest.len(), |i| i + 1);
+    &rest[..end]
+}
+
+/// The entry titles a section lists, in order.
+fn listed(changelog: &str, version: &str) -> Vec<String> {
+    section(changelog, version)
+        .lines()
+        .filter_map(|line| line.strip_prefix("- "))
+        .map(String::from)
+        .collect()
+}
+
+fn sorted(mut items: Vec<String>) -> Vec<String> {
+    items.sort();
+    items
+}
+
+fn names(items: &[&str]) -> Vec<String> {
+    sorted(items.iter().map(|s| s.to_string()).collect())
+}
+
+/// `.changelogs/prerelease/` file names, sorted.
+fn carried_names(dir: &Path) -> Vec<String> {
+    let prerelease = dir.join(".changelogs/prerelease");
+    sorted(
+        fs::read_dir(prerelease)
+            .unwrap()
+            .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+            .collect(),
+    )
+}
+
+/// #137 T137-1: two prereleases ship their own entries, carry them, and the final release
+/// lists every entry from both and removes `.changelogs/prerelease/`.
+#[test]
+fn bundle_pre_ships_prereleases_and_the_final_release_rolls_them_up() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "0.9.0");
+    let a = feat("Add feature A");
+    let b = feat("Add feature B");
+    write_entry(root, "20260101000001-a.yml", &a);
+    write_entry(root, "20260101000002-b.yml", &b);
+
+    let rc1 = run(root, &["bundle", "--pre", "rc"]);
+    assert_exit(&rc1, 0);
+    let changelog = read(root, "CHANGELOG.md");
+    assert_eq!(
+        sorted(listed(&changelog, "0.10.0-rc.1")),
+        names(&["Add feature A", "Add feature B"])
+    );
+    assert!(
+        read(root, "package.json").contains("\"version\": \"0.10.0-rc.1\""),
+        "got: {}",
+        read(root, "package.json")
+    );
+    assert_eq!(read(root, ".changelogs/prerelease/20260101000001-a.yml"), a);
+    assert_eq!(read(root, ".changelogs/prerelease/20260101000002-b.yml"), b);
+    assert!(!root.join(".changelogs/20260101000001-a.yml").exists());
+    assert!(!root.join(".changelogs/20260101000002-b.yml").exists());
+    assert!(
+        stdout(&rc1).contains("Moved 2 entry file(s) to .changelogs/prerelease/"),
+        "got: {}",
+        stdout(&rc1)
+    );
+
+    write_entry(root, "20260101000003-c.yml", &fix("Fix crash C"));
+    let rc2 = run(root, &["bundle", "--pre", "rc"]);
+    assert_exit(&rc2, 0);
+    let changelog = read(root, "CHANGELOG.md");
+    assert_eq!(listed(&changelog, "0.10.0-rc.2"), names(&["Fix crash C"]));
+    assert_eq!(
+        carried_names(root),
+        names(&[
+            "20260101000001-a.yml",
+            "20260101000002-b.yml",
+            "20260101000003-c.yml"
+        ])
+    );
+
+    let last = run(root, &["bundle"]);
+    assert_exit(&last, 0);
+    let changelog = read(root, "CHANGELOG.md");
+    assert_eq!(
+        sorted(listed(&changelog, "0.10.0")),
+        names(&["Add feature A", "Add feature B", "Fix crash C"])
+    );
+    assert!(
+        section(&changelog, "0.10.0").contains("### Features")
+            && section(&changelog, "0.10.0").contains("### Fixes"),
+        "carried and pending entries are grouped by type together, got:\n{changelog}"
+    );
+    assert!(
+        !root.join(".changelogs/prerelease").exists(),
+        "the empty prerelease directory must be removed"
+    );
+    assert!(changelog.contains("## [0.10.0-rc.1]"), "got:\n{changelog}");
+    assert!(changelog.contains("## [0.10.0-rc.2]"), "got:\n{changelog}");
+    assert!(read(root, "package.json").contains("\"version\": \"0.10.0\""));
+}
+
+/// #137 T137-3: with only carried entries, `bundle --pre` has nothing new to ship, while a
+/// plain `bundle` releases the final version.
+#[test]
+fn bundle_with_only_carried_entries_refuses_pre_and_bundles_the_final_release() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"0.10.0-rc.2\"\n");
+    write_carried(root, "20260101000001-a.yml", &feat("Add feature A"));
+    write_carried(root, "20260101000002-b.yml", &feat("Add feature B"));
+    write_carried(root, "20260101000003-c.yml", &fix("Fix crash C"));
+    let before = snapshot(root);
+
+    let pre = run(root, &["bundle", "--pre", "rc"]);
+    assert_exit(&pre, 1);
+    assert!(
+        stderr(&pre).contains("No unreleased entries"),
+        "got: {}",
+        stderr(&pre)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+
+    let plain = run(root, &["bundle"]);
+    assert_exit(&plain, 0);
+    assert_eq!(
+        sorted(listed(&read(root, "CHANGELOG.md"), "0.10.0")),
+        names(&["Add feature A", "Add feature B", "Fix crash C"])
+    );
+    assert!(!root.join(".changelogs/prerelease").exists());
+}
+
+/// #137 T137-3 (R5): `bundle --pre` with nothing pending is NoEntries before it reads a
+/// malformed carried entry or a missing version file.
+#[test]
+fn bundle_pre_with_no_pending_entries_is_no_entries_before_reading_anything_else() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_carried(root, "bad.yml", "title: [unclosed\n");
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains("No unreleased entries"),
+        "got: {}",
+        stderr(&output)
+    );
+}
+
+/// #137 T137-4: carried entries on a stable `package.json` are refused without changing
+/// anything; an explicit version is the escape hatch and rolls up carried + pending.
+#[test]
+fn bundle_refuses_carried_entries_on_a_stable_version_unless_the_version_is_explicit() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "1.0.0");
+    write_carried(root, "20260101000001-a.yml", &feat("Add feature A"));
+    write_entry(root, "20260101000002-c.yml", &fix("Fix crash C"));
+    let before = snapshot(root);
+
+    let refused = run(root, &["bundle"]);
+    assert_exit(&refused, 1);
+    assert!(
+        stderr(&refused).contains(".changelogs/prerelease/"),
+        "got: {}",
+        stderr(&refused)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+
+    let explicit = run(root, &["bundle", "1.1.0"]);
+    assert_exit(&explicit, 0);
+    assert_eq!(
+        sorted(listed(&read(root, "CHANGELOG.md"), "1.1.0")),
+        names(&["Add feature A", "Fix crash C"])
+    );
+    assert!(read(root, "package.json").contains("\"version\": \"1.1.0\""));
+    assert!(!root.join(".changelogs/prerelease").exists());
+    assert!(!root.join(".changelogs/20260101000002-c.yml").exists());
+}
+
+/// #137 T137-6: with no version files, `bundle --pre` reminds the user to record the
+/// prerelease in `current_version`, so the next bundle does not fold it into a patch.
+#[test]
+fn bundle_pre_without_version_files_prints_the_current_version_reminder() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"0.9.0\"\nversion_files: []\n");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert_exit(&output, 0);
+    let text = stdout(&output);
+    assert_eq!(
+        text.lines().last(),
+        Some("Set current_version: \"0.10.0-rc.1\" in .changelogs/config.yml"),
+        "the reminder is the last line, got:\n{text}"
+    );
+}
+
+/// #137 T137-7: a prerelease that pyproject.toml cannot spell is refused before
+/// `CHANGELOG.md` or an earlier-listed `package.json` is written, and before any move.
+#[test]
+fn bundle_pre_refused_by_pyproject_writes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json, pyproject.toml]\n");
+    write_package_json(root, "0.9.0");
+    fs::write(
+        root.join("pyproject.toml"),
+        "[project]\nname = \"x\"\nversion = \"0.9.0\"\n",
+    )
+    .unwrap();
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains("pyproject.toml"),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
+/// #137 T137-8: an invalid `--pre` identifier, and `--pre` with an explicit version, are
+/// usage errors.
+#[test]
+fn bundle_pre_usage_errors_exit_2() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"0.9.0\"\n");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+    let before = snapshot(root);
+
+    let bad_id = run(root, &["bundle", "--pre", "1x"]);
+    assert_exit(&bad_id, 2);
+    assert!(
+        stderr(&bad_id).contains("--pre"),
+        "got: {}",
+        stderr(&bad_id)
+    );
+
+    let both = run(root, &["bundle", "1.0.0", "--pre", "rc"]);
+    assert_exit(&both, 2);
+    assert!(stderr(&both).contains("--pre"), "got: {}", stderr(&both));
+
+    assert_eq!(snapshot(root), before);
+}
+
+/// Carried `a`, pending `c`, at current `1.0.0-rc.1`.
+fn carried_and_pending(root: &Path) {
+    write_config(root, "current_version: \"1.0.0-rc.1\"\n");
+    write_carried(root, "20260101000001-a.yml", &feat("Add feature A"));
+    write_entry(root, "20260101000002-c.yml", &fix("Fix crash C"));
+}
+
+/// #137 T137-9: `--dry-run` describes the moves and changes nothing.
+#[test]
+fn bundle_pre_dry_run_lists_moves_and_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    carried_and_pending(root);
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--pre", "rc", "--dry-run"]);
+
+    assert_exit(&output, 0);
+    let text = stdout(&output);
+    assert!(
+        text.contains("[dry-run] Would move 1 entry file(s) to .changelogs/prerelease/"),
+        "got:\n{text}"
+    );
+    assert!(
+        text.contains("\n  .changelogs/20260101000002-c.yml\n"),
+        "got:\n{text}"
+    );
+    assert!(text.contains("## [1.0.0-rc.2]"), "got:\n{text}");
+    assert_eq!(snapshot(root), before, "dry-run changes nothing");
+}
+
+/// #137 T137-9: `--format json` reports which listed entries are carried and changes nothing.
+#[test]
+fn bundle_json_marks_carried_entries_and_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    carried_and_pending(root);
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--format", "json"]);
+
+    assert_exit(&output, 0);
+    let value: Value = serde_json::from_str(stdout(&output).trim_end()).unwrap();
+    assert_eq!(value["version"], "1.0.0");
+    let carried: BTreeMap<String, bool> = value["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["file"].as_str().unwrap().to_string(),
+                e["carried"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        carried,
+        BTreeMap::from([
+            (".changelogs/20260101000002-c.yml".to_string(), false),
+            (
+                ".changelogs/prerelease/20260101000001-a.yml".to_string(),
+                true
+            ),
+        ])
+    );
+
+    let pre = run(root, &["bundle", "--pre", "rc", "--format", "json"]);
+    assert_exit(&pre, 0);
+    assert_eq!(snapshot(root), before, "json changes nothing");
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("spawn git");
+    assert!(
+        output.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// #137 T137-10: with `commit: true`, the release commit records every move as a rename.
+#[test]
+fn bundle_pre_commit_records_moves_as_renames() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\ncommit: true\n");
+    write_package_json(root, "0.9.0");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+    write_entry(root, "20260101000002-b.yml", &feat("Add feature B"));
+    git(root, &["init", "-q"]);
+    git(root, &["config", "user.email", "test@example.com"]);
+    git(root, &["config", "user.name", "Test"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+    git(root, &["config", "core.hooksPath", "/dev/null"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "init"]);
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert_exit(&output, 0);
+    assert_eq!(
+        git(root, &["log", "-1", "--format=%s"]).trim(),
+        "chore: release 0.10.0-rc.1"
+    );
+    let stat = git(root, &["show", "--stat", "--format=", "-M", "HEAD"]);
+    for name in ["20260101000001-a.yml", "20260101000002-b.yml"] {
+        assert!(
+            stat.lines()
+                .any(|line| line.contains("=>") && line.contains(name)),
+            "{name} must be recorded as a rename, got:\n{stat}"
+        );
+    }
+    assert_eq!(git(root, &["status", "--porcelain"]), "", "nothing left");
+}
+
+/// #137 T137-15: a move that would overwrite a file already in `.changelogs/prerelease/`
+/// is refused, naming both paths, before anything is written.
+#[test]
+fn bundle_pre_refuses_to_overwrite_a_carried_entry() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"1.0.0-rc.1\"\n");
+    write_carried(root, "20260101000001-a.yml", &feat("Add feature A"));
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A again"));
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(
+            ".changelogs/prerelease/20260101000001-a.yml already exists; cannot move \
+             .changelogs/20260101000001-a.yml into .changelogs/prerelease/"
+        ),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
+/// #137 T137-16: `--keep` writes the prerelease but moves no entry.
+#[test]
+fn bundle_pre_keep_leaves_entries_pending() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"0.9.0\"\n");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+
+    let output = run(root, &["bundle", "--pre", "rc", "--keep"]);
+
+    assert_exit(&output, 0);
+    assert!(read(root, "CHANGELOG.md").contains("## [0.10.0-rc.1]"));
+    assert!(root.join(".changelogs/20260101000001-a.yml").exists());
+    assert!(!root.join(".changelogs/prerelease").exists());
+}
