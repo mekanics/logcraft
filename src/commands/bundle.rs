@@ -400,6 +400,36 @@ author: test
         );
     }
 
+    /// #136 G2: an automatic bundle with no version source fails with bundle's own hint and writes nothing.
+    #[test]
+    #[serial]
+    fn test_bundle_without_version_source_names_bundle_hint_and_writes_nothing() {
+        let dir = setup_bundle_dir_without_version();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: None,
+                dry_run: false,
+                keep: false,
+                format: OutputFormat::Text,
+            },
+        )
+        .expect_err("bundling without any version source must fail");
+
+        assert_eq!(
+            err.to_string(),
+            "Invalid version string: No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml."
+        );
+        assert!(
+            !dir.path().join("CHANGELOG.md").exists(),
+            "CHANGELOG.md must not be written"
+        );
+        assert!(
+            dir.path().join(".changelogs").join("entry-a.yml").exists(),
+            "entry-a.yml must be kept"
+        );
+    }
+
     fn setup_bundle_dir_with_changelog_path(path: &str) -> TempDir {
         let (dir, _) = setup_bundle_dir();
         let config = Config {
