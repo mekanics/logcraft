@@ -91,7 +91,7 @@ Error: Invalid version file: pyproject.toml: project.version is dynamic; the bui
 
 Use `current_version` for such a project; see [Something else](#something-else).
 
-A prerelease version must use the semver form, `1.0.0-rc.1`. The PEP 440 form, `1.0.0rc1`, is an error until [#138](https://github.com/mekanics/logcraft/issues/138):
+A prerelease current version must use the semver form, `1.0.0-rc.1`. The PEP 440 form, `1.0.0rc1`, is an error until [#138](https://github.com/mekanics/logcraft/issues/138):
 
 ```text
 Error: Invalid version string: 1.0.0rc1

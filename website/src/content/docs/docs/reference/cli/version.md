@@ -46,7 +46,7 @@ Options:
 1. Reads `.changelogs/config.yml`, if it exists, and every pending entry in `.changelogs/`.
 2. Fails with exit 1 if nothing is pending.
 3. Reads the current version from the first file in `version_files`, or from `current_version` when `version_files` is empty, and fails if there is none.
-4. Prints the current version bumped by the highest bump level among the pending entries.
+4. Prints the current version bumped by the highest bump level among the pending entries. A prerelease current version graduates: from `1.0.0-rc.1`, any bump gives `1.0.0` (see [Prerelease current versions](../../version-files/#prerelease-current-versions)).
 
 `logcraft version` writes nothing. It computes the same version `logcraft bundle` would release.
 

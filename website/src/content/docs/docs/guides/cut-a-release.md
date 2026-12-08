@@ -29,7 +29,7 @@ $ logcraft version
 
 The next version is the current version bumped by the highest bump level among the pending entries. One `breaking` entry makes it a major release.
 
-A prerelease current version graduates to its final version. With `package.json` at `1.0.0-rc.1` and one `feat` entry, the next version is `1.0.0`, not `1.1.0`:
+A prerelease current version graduates to its final version when every number below the bump level is zero. With `package.json` at `1.0.0-rc.1` and one `feat` entry, the next version is `1.0.0`, not `1.1.0`:
 
 ```console
 $ logcraft status

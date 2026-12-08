@@ -366,8 +366,8 @@ faq:
     - q: Does it support prereleases like `1.0.0-rc.1`?
       a: |
         Partly. logcraft reads a prerelease current version, such as `1.0.0-rc.1`
-        in a version file or in `current_version`, and releases its final version
-        from it: with any pending bump, `version` and `bundle` give `1.0.0`. It
+        in a version file or in `current_version`, and graduates it: with any
+        pending bump, `version` and `bundle` give `1.0.0`. It
         cannot release a prerelease yet: `bundle 1.0.0-rc.2` is an error and writes
         nothing. Releasing prereleases is planned in
         [#137](https://github.com/mekanics/logcraft/issues/137).
