@@ -41,6 +41,9 @@ pub struct Rendered {
 impl Rendered {
     /// Write the images in listed order.
     pub fn apply(self) -> Result<(), ChangelogError> {
+        for (path, contents) in self.images {
+            std::fs::write(path, contents)?;
+        }
         Ok(())
     }
 }
@@ -135,29 +138,36 @@ impl VersionFiles {
                 .all(|f| f.format.permits_build_component())
     }
 
-    /// Every image built in memory, no I/O.
-    pub fn render(&self, _next: &Version) -> Result<Rendered, ChangelogError> {
-        Ok(Rendered { images: Vec::new() })
-    }
-
-    /// Write `next` into every listed file. No-op on an empty set.
-    pub fn write(&self, next: &str) -> Result<(), ChangelogError> {
-        if self.files.is_empty() {
-            return Ok(());
+    /// Every image built in memory, no I/O. A prerelease with a pyproject or MSBuild file
+    /// listed is refused, naming the first such file, before any image is built (#138 removes this).
+    pub fn render(&self, next: &Version) -> Result<Rendered, ChangelogError> {
+        if next.is_prerelease() {
+            if let Some(file) = self
+                .files
+                .iter()
+                .find(|f| !f.format.spells_semver_prereleases())
+            {
+                return Err(ChangelogError::PrereleaseFormat {
+                    path: file.path.to_string_lossy().into_owned(),
+                });
+            }
         }
 
+        let next = next.to_string();
         let mut images = Vec::with_capacity(self.files.len());
         for file in &self.files {
             let contents = file
                 .format
-                .splice(&file.source, &file.owners, next)
+                .splice(&file.source, &file.owners, &next)
                 .map_err(|reason| invalid(file.path.to_string_lossy().as_ref(), &reason))?;
-            images.push((&file.path, contents));
+            images.push((file.path.clone(), contents));
         }
-        for (path, contents) in images {
-            std::fs::write(path, contents)?;
-        }
-        Ok(())
+        Ok(Rendered { images })
+    }
+
+    /// Write `next` into every listed file. No-op on an empty set.
+    pub fn write(&self, next: &str) -> Result<(), ChangelogError> {
+        self.render(&self.parse_version(next)?)?.apply()
     }
 }
 
@@ -205,6 +215,11 @@ impl Format {
 
     fn permits_build_component(self) -> bool {
         matches!(self, Self::MsBuild)
+    }
+
+    /// False where the format spells prereleases differently from semver (#138).
+    fn spells_semver_prereleases(self) -> bool {
+        !matches!(self, Self::PyProject | Self::MsBuild)
     }
 }
 
