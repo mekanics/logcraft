@@ -35,8 +35,14 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     let files = VersionFiles::open(&config.version_files)?;
 
     // Determine version
-    let version = if let Some(v) = args.version {
-        files.parse_version(&v)?.to_string()
+    let version = if let Some(s) = args.version {
+        let v = files.parse_version(&s)?;
+        if v.is_prerelease() {
+            return Err(ChangelogError::InvalidVersion(format!(
+                "{s}: bundling a prerelease is not supported yet"
+            )));
+        }
+        v.to_string()
     } else {
         let bump = resolve_bump(&entry_list);
         let current_version = files
