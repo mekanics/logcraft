@@ -16,8 +16,11 @@ function jsonLine(line: string): string {
 /** Classify one line of terminal output. */
 function outputLine(line: string, inJson: boolean): string {
   if (inJson) return jsonLine(line);
-  if (/^(Error:|FAILED|These changes need)/.test(line)) return `<span class="err">${esc(line)}</span>`;
-  if (/^(OK:|Entry requirement satisfied\.)/.test(line)) return `<span class="ok">${esc(line)}</span>`;
+  // logcraft's failures, and git's merge conflict with its markers.
+  if (/^(Error:|FAILED|These changes need|CONFLICT|Automatic merge failed|<{7}|={7}|>{7})/.test(line)) return `<span class="err">${esc(line)}</span>`;
+  if (/^(OK:|Entry requirement satisfied\.|Merge made by)/.test(line)) return `<span class="ok">${esc(line)}</span>`;
+  // A bare number is an exit status (`echo $?`).
+  if (/^\d+$/.test(line)) return `<span class="num">${esc(line)}</span>`;
   if (/^# /.test(line)) return `<span class="f">${esc(line)}</span>`;
   if (/^#{2,3} /.test(line)) return `<span class="h">${esc(line)}</span>`;
   if (/^- /.test(line) || line === '') return esc(line);

@@ -7,7 +7,9 @@ instruction to the builder, not copy. Terminal blocks are verbatim output from
 logcraft, captured on 2026-12-07 in a throwaway git repository with the branch
 build at `dc663ce`; the released 0.2.0 binary produced identical output for
 these sessions. Re-run on 2026-12-07 with the 0.3.0 build: every session on
-this page printed the same output. Scripts that reproduce every capture are listed in
+this page printed the same output. The Home "today / with logcraft" pair and
+the `logcraft gen` error with no flags were captured on 2026-12-08 with the
+0.3.0 build. Scripts that reproduce every capture are listed in
 [Maintenance](09-maintenance.md#94-captured-output).
 
 ---
@@ -22,29 +24,62 @@ this page printed the same output. Scripts that reproduce every capture are list
 
 ### Section 1 — Hero
 
-[Eyebrow, small text above the headline]
+[Eyebrow, small text above the headline. No version number: the nav badge
+shows it.]
 
-v{version} · MIT · one binary for Linux, macOS, and Windows
+single binary · no network calls · MIT
 
-[H1]
+[H1. The marker highlight is on "Zero CHANGELOG.md conflicts." The H1 scales
+with the viewport so `CHANGELOG.md` always fits the hero column.]
 
-# One file per change. No changelog conflicts.
+# Five agents. Five pull requests. Zero CHANGELOG.md conflicts.
 
 [Subhead]
 
-logcraft is a command-line tool for repositories where many people and coding
-agents open pull requests at once. Each change adds its own small YAML entry.
-CI checks that the entry is there. At release, one command writes the
-`CHANGELOG.md` section and the next version.
+Each pull request carries its changelog line in its own small file, so
+parallel pull requests from people and coding agents never conflict. CI fails
+a pull request that forgot its line. At release, one command writes
+`CHANGELOG.md` and the next version.
+
+[Install field, labelled "Install logcraft": one tab per way to install. Each
+command tab is a dark one-line terminal with a copy button and a note under
+it. Without JavaScript all three show, stacked and labelled. When dist's shell
+and PowerShell installers ship in a release, a first tab with the one-line
+installer replaces `cargo` as the default.]
+
+| Tab | Content | Note under it |
+| --- | --- | --- |
+| cargo | `cargo install logcraft --locked` | Builds from crates.io. Needs Rust 1.98 or newer. |
+| cargo binstall | `cargo binstall logcraft` | Downloads the prebuilt binary. Needs cargo-binstall. |
+| prebuilt binary | Link: **Download it from the latest GitHub Release** → `https://github.com/mekanics/logcraft/releases/latest` | One file, no runtime. Linux, macOS, and Windows, on x86_64 and ARM. |
+
+[Under the field, small] **All install options** → `/docs/install`
 
 [Buttons]
 
-- Primary: **Install logcraft** → `/docs/install`
+- Primary: **Set it up with your agent**. Copies the setup prompt below. The
+  screen-reader announcement on success is "Copied. Paste it into your coding
+  agent." Hidden without JavaScript.
 - Secondary: **Try the quickstart** → `/docs/quickstart`
-- Text link under the buttons: **View the source on GitHub** → `https://github.com/mekanics/logcraft`
 
-[Hero visual: the terminal block below, as real text in a `<pre>`. Caption
-under it, small: "Real output from logcraft {version}." No typing animation.
+[Under the buttons, a disclosure: **Read the prompt**. It shows the prompt the
+button copies, so a reader sees what they paste. `{site}` is the absolute site
+root, filled in at build time.]
+
+```text
+Set up logcraft in this repository. Read {site}llms.txt first.
+1. If `logcraft --version` fails, install it with `cargo install logcraft --locked`.
+2. Run `logcraft init`. In `.changelogs/config.yml`, set `version_files` to the files that hold this project's version, and `entry_required.paths` to the paths whose changes need a changelog entry.
+3. If `CHANGELOG.md` has a `## [Unreleased]` section, turn each line into an entry with `logcraft gen --title "<line>" --type <feat|fix|breaking|chore|docs>`, then delete that heading. Follow {site}docs/guides/add-to-an-existing-project/.
+4. Add `logcraft check --base` to CI as {site}docs/guides/enforce-in-ci/ shows.
+5. Run `logcraft agents >> AGENTS.md`.
+6. Run `logcraft check --base origin/main`, then open a pull request with these changes.
+```
+
+[Hero visual: the terminal block below, as real text in a `<pre>`, with
+`logcraft-quickstart` (the capture directory) in its bar and no copy button (the session ends in `bundle`, which
+must not be pasted into a real repository as a script). Caption under it,
+small: "Real output from logcraft {version}." No typing animation.
 `{version}` is the release version, filled in at build time.]
 
 ```console
@@ -75,18 +110,56 @@ Deleted 1 entry file(s) from .changelogs/
 
 ## `CHANGELOG.md` is the one file every pull request edits
 
-Two pull requests that each add a line under `## Unreleased` conflict, every
-time. That is not bad luck; it is how a shared file works. With one person,
-it is an occasional rebase. With five coding agents opening pull requests from
-five worktrees, it is every rebase.
+Two pull requests that each add a line under `## [Unreleased]` conflict, every
+time. With one person, it is an occasional rebase. With five coding agents
+opening pull requests from five worktrees, it is every rebase.
 
-The usual fixes move the problem. Generating the changelog from commit
-messages writes it for the wrong audience: a commit log says what the code
-did, a changelog says what changed for the people who use it. Writing it by
-hand at release time means someone reconstructs every change from memory.
+[Two columns, each a small mono heading over a terminal on `main` with no copy
+button. Both are verbatim from one capture (Maintenance 9.4, "today" and "with
+logcraft"): the same two changes, merged once with a shared `CHANGELOG.md` and
+once as logcraft entries. The same pair, cut down, is the social card
+`og.png` (`pnpm og-image`).]
 
-logcraft takes the shared file out of the pull request. Each change carries
-its own note, written by whoever made the change and approved in review.
+**Today: one shared file**
+
+```console
+$ git merge --no-stat fix/124-login-redirect
+Auto-merging CHANGELOG.md
+CONFLICT (content): Merge conflict in CHANGELOG.md
+Automatic merge failed; fix conflicts and then commit the result.
+
+$ cat CHANGELOG.md
+# Changelog
+
+## [Unreleased]
+<<<<<<< HEAD
+- Add dark mode to the dashboard
+=======
+- Fix the login redirect loop after a session expires
+>>>>>>> fix/124-login-redirect
+
+## [1.4.2] - 2026-11-30
+- Fix the CSV export header
+```
+
+**With logcraft: one file per change**
+
+```console
+$ git merge --no-stat fix/124-login-redirect
+Merge made by the 'ort' strategy.
+
+$ ls .changelogs/
+20261208105548-123-add-dark-mode-to-the-dashboard.yml
+20261208105548-124-fix-the-login-redirect-loop-after-a-sess.yml
+config.yml
+```
+
+[Under the columns]
+
+Generating the changelog from commit messages moves the problem: a commit log
+says what the code did, a changelog says what changed for the people who use
+it. logcraft takes the shared file out of the pull request instead. Each change
+carries its own note, written by whoever made the change and approved in review.
 
 ### Section 3 — How it works
 
@@ -177,7 +250,28 @@ $ logcraft bundle --dry-run
 
 [Link under the steps] **Walk through it in the quickstart** → `/docs/quickstart`
 
-### Section 4 — Coding agents
+### Section 4 — Alternatives
+
+[H2]
+
+## When another tool fits better
+
+logcraft is not the right tool for every repository. In one line each:
+
+[Four rows: the situation on the left, the tool on the right. The logcraft
+row is in marker wash. Same facts as "When to choose something else" on Why
+logcraft (3.2).]
+
+| When | Then |
+| --- | --- |
+| You publish many npm packages from one repository, each with its own version. | Use [changesets](https://changesets.dev). |
+| Your commits already follow Conventional Commits, and you want no extra file per change. | Use [release-please](https://github.com/googleapis/release-please) or [git-cliff](https://git-cliff.org). |
+| Your Python project already uses towncrier. | Keep [towncrier](https://towncrier.readthedocs.io). |
+| Many people and coding agents change one repository in parallel, it has one version, and CI should name the missing entry. | Use logcraft. |
+
+[Link] **Compare all six tools** → `/why`
+
+### Section 5 — Coding agents
 
 [H2]
 
@@ -186,11 +280,14 @@ $ logcraft bundle --dry-run
 A coding agent in a worktree has no terminal. A tool that stops to ask a
 question either hangs or fails with an error that names nothing. logcraft
 never prompts without a terminal. It collects every missing flag, names them
-all, and exits 2:
+all, and exits 2.
 
 ```console
-$ logcraft gen --title "Add CSV export"
-Error: missing --type (stdin is not a terminal, so logcraft cannot prompt). Re-run with --type feat|fix|breaking|chore|docs.
+$ logcraft gen
+Error: missing --title, --type (stdin is not a terminal, so logcraft cannot prompt). Re-run with --title "<TITLE>" --type feat|fix|breaking|chore|docs.
+
+$ echo $?
+2
 ```
 
 [Three short points, as a list with bold lead-ins]
@@ -222,7 +319,7 @@ $ logcraft status --format json
 
 [Link] **Read the coding agents guide** → `/docs/guides/coding-agents`
 
-### Section 5 — Reviewers
+### Section 6 — Reviewers
 
 [H2]
 
@@ -243,7 +340,7 @@ forge.
 
 [Link] **How to review entries** → `/docs/guides/review-pull-requests`
 
-### Section 6 — Your versions, written for you
+### Section 7 — Your versions, written for you
 
 [H2]
 
@@ -269,7 +366,7 @@ for yours.
 config and logcraft computes the next version without writing a manifest.
 logcraft does not tag, push, or publish; those stay in your release process.
 
-### Section 7 — Proof
+### Section 8 — Proof
 
 [H2]
 
@@ -282,9 +379,12 @@ release section of its `CHANGELOG.md`. Read them in the repository.
 [Two text links side by side]
 
 - **The changelog** → `/changelog`
-- **The pending entries on GitHub** → `https://github.com/mekanics/logcraft/tree/main/.changelogs`
+- **Every entry ever added, in git history** → `https://github.com/mekanics/logcraft/commits/main/.changelogs`
 
-### Section 8 — Install
+[Not the `.changelogs/` folder itself: right after a release it holds only
+`config.yml`.]
+
+### Section 9 — Install
 
 [H2]
 
@@ -316,32 +416,22 @@ side or stacked, crates.io first.]
 
 [Link] **Every install option, including macOS, Windows, and ARM** → `/docs/install`
 
-### Section 9 — FAQ
+### Section 10 — FAQ
 
 [H2, then each question as an H3. All answers render in the HTML; if styled
-as an accordion, the content is present and only visually collapsed.]
+as an accordion, the content is present and only visually collapsed. Order:
+the evaluator's question first, then the two adoption questions (existing
+changelog, sandbox safety), then scope.]
 
 ## Questions
 
-### Does logcraft write changelog entries for me?
+### What makes logcraft different from changesets, release-please, git-cliff, towncrier, or changie?
 
-No. The author of a change, a person or a coding agent, writes the entry, and
-a person approves it in review. logcraft has no language model and makes no
-network calls. It fills in what it can know for certain: the issue reference
-from the branch name and the author from git.
-
-### Does logcraft read my commit messages?
-
-No. Entries are written on purpose, for the people who read the changelog.
-The one thing logcraft reads from a commit message is the `Changelog: skip`
-trailer, which skips the entry requirement for a change that needs no entry.
-
-### Which languages does it work with?
-
-Any. Entries and the changelog are language-neutral. logcraft can write the
-version into `package.json`, `Cargo.toml` and `Cargo.lock`, `pyproject.toml`, and MSBuild
-project files. For anything else, set `current_version` in the config and
-update your manifest yourself.
+logcraft decides which changes need an entry. The paths are rules in
+`.changelogs/config.yml`, `logcraft check` enforces them in CI, and the
+opt-out is a `Changelog: skip` commit trailer, so it lives in git on any
+forge. It is one binary for any language, never prompts without a terminal,
+and prints JSON that agents can act on. [Link: Why logcraft → `/why`]
 
 ### Can I keep my existing `CHANGELOG.md`?
 
@@ -351,6 +441,22 @@ bundle, move the lines under `## [Unreleased]` into entries and delete that
 heading. [Link: Add logcraft to an existing project →
 `/docs/guides/add-to-an-existing-project`]
 
+### Is it safe to run in a coding agent's sandbox?
+
+Yes. logcraft makes no network calls and has no language model. It reads one
+thing from commit messages, the `Changelog: skip` trailer, and it never tags,
+pushes, or publishes. The author of a change, a person or a coding agent,
+writes the entry, and a person approves it in review. `bundle` writes the
+changelog and your version files; with `commit: true` in the config, it also
+makes one local commit, `chore: release <version>`.
+
+### Which languages does it work with?
+
+Any. Entries and the changelog are language-neutral. logcraft can write the
+version into `package.json`, `Cargo.toml` and `Cargo.lock`, `pyproject.toml`, and MSBuild
+project files. For anything else, set `current_version` in the config and
+update your manifest yourself.
+
 ### Does it work in a monorepo?
 
 Partly. One `.changelogs/` directory produces one version and one changelog
@@ -359,17 +465,13 @@ file. A Cargo workspace that shares one version works: list the root
 packages independently from one command is not supported; [#68] tracks it.
 [Link: Monorepos and workspaces → `/docs/concepts/monorepos`]
 
-### Does logcraft tag, push, or publish?
-
-No. `bundle` writes the changelog and your version files and deletes the
-entries it bundled. With `commit: true` in the config, it also makes one git
-commit, `chore: release <version>`. Tagging, pushing, and publishing stay in
-your release process.
-
 ### Does it support prereleases like `1.0.0-rc.1`?
 
-No. Versions are `X.Y.Z` (plus a fourth build number for MSBuild projects).
-`bundle 1.0.0-rc.1` is an error and writes nothing.
+Not yet. `1.0.0-rc.1` is valid semver, but logcraft reads and writes only
+`X.Y.Z` (plus a fourth build number for MSBuild projects). With a prerelease
+in a version file, `status`, `version`, and `bundle` stop with an error;
+`bundle 1.0.0` still releases the final version. Prerelease support is
+planned in [#135](https://github.com/mekanics/logcraft/issues/135).
 
 ### What happens to the entry files after a release?
 
@@ -380,27 +482,31 @@ No. Versions are `X.Y.Z` (plus a fourth build number for MSBuild projects).
 
 Nothing. logcraft is MIT-licensed.
 
-### How is it different from changesets, release-please, git-cliff, towncrier, or changie?
+### Section 11 — Final call to action
 
-[Link: Why logcraft → `/why`] Short version: logcraft is a single binary for
-any language, and its `check` command enforces which changes need an entry,
-with a git-native opt-out and JSON output that agents can act on. If you
-publish many npm packages from one repository, changesets fits better; if your
-commits already follow Conventional Commits and you want the changelog derived
-from them, release-please or git-cliff fit better.
-
-### Section 10 — Final call to action
-
-[Full-width band, distinct background, one button.]
+[Full-width band, distinct background.]
 
 [H2]
 
 ## Add an entry to your next pull request
 
-Install logcraft, run `logcraft init`, and the next change carries its own
-changelog line.
+Install logcraft, set it up, and give your agents the rules. The next change
+carries its own changelog line.
 
-[Button] **Try the quickstart** → `/docs/quickstart`
+```sh
+cargo install logcraft --locked
+logcraft init
+logcraft agents >> AGENTS.md
+```
+
+[Buttons]
+
+- Primary: **Add logcraft to your project** → `/docs/guides/add-to-an-existing-project`
+- Secondary: **Set it up with your agent**, the same copy button and **Read
+  the prompt** disclosure as the hero.
+
+[Text link under the buttons] **New to logcraft? Try the quickstart in a
+scratch repository** → `/docs/quickstart`
 
 ---
 
@@ -444,7 +550,8 @@ fits, and where another tool fits better.
 - It does not tag, push, publish packages, or create GitHub Releases.
 - It does not version several packages independently from one command
   ([#68](https://github.com/mekanics/logcraft/issues/68)).
-- It does not support prerelease versions.
+- It does not support prerelease versions yet
+  ([#135](https://github.com/mekanics/logcraft/issues/135)).
 - It is not on Homebrew, npm, or PyPI yet
   ([#46](https://github.com/mekanics/logcraft/issues/46),
   [#60](https://github.com/mekanics/logcraft/issues/60),

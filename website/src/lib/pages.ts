@@ -20,6 +20,11 @@ type Block =
   | { terminal: string; branch?: string; cwd?: string; context?: string }
   | { file: string; lang: 'yaml' | 'sh'; code: string; note?: string; copy?: boolean };
 
+export interface InstallTab { id: string; label: string; code?: string; link?: Link; note: string }
+/** The "Set it up with your agent" button: copies `prompt`, which is also shown on request. */
+export interface AgentPrompt { label: string; copied: string; reveal: string; prompt: string }
+interface Session { title: string; session: string }
+
 export interface HomeData {
   title: string;
   description: string;
@@ -29,21 +34,22 @@ export interface HomeData {
     eyebrow: string[];
     highlight: string;
     lede: string;
-    primary: Link;
+    install: { label: string; tabs: InstallTab[]; more: Link };
+    agent: AgentPrompt;
     secondary: Link;
-    source: Link;
     caption: string;
     terminal: { session: string; cwd?: string; branch?: string };
   };
-  problem: Section;
+  problem: Section & { before: Session; after: Session; note: string };
   how: Section & { steps: { title: string; body: string; blocks: Block[] }[] };
+  alternatives: Section & { rows: { when: string; use: string; self?: boolean }[] };
   agents: Section & { error: string; points: { lead: string; text: string }[]; json: string };
   reviewers: Section;
   versions: Section & { table: string; note: string };
   proof: Section & { links: Link[] };
   install: Section & { archive: { body: string; code: string }; source: { body: string; code: string } };
   faq: Section & { items: { q: string; a: string; link?: Link }[] };
-  cta: { title: string; body: string; button: Link };
+  cta: { title: string; body: string; code: string; primary: Link; secondary: Link };
 }
 
 export interface WhyData {
@@ -88,14 +94,28 @@ export function homeTwin(d: HomeData): string {
     `# ${d.h1}`,
     h.eyebrow.join(' · '),
     h.lede,
-    [h.primary, h.secondary, h.source].map((l) => `- ${mdLink(l)}`).join('\n'),
+    `**${h.install.label}:**`,
+    h.install.tabs.map((t) => `- ${t.label}: ${t.code ? `\`${t.code}\`` : mdLink(t.link!)}. ${t.note}`).join('\n'),
+    mdLink(h.install.more),
+    `**${h.agent.label}:** paste this prompt into your coding agent.`,
+    fence('text', h.agent.prompt),
+    `- ${mdLink(h.secondary)}`,
     fence('console', h.terminal.session),
     h.caption,
     `## ${d.problem.title}`,
     d.problem.body,
+    `**${d.problem.before.title}**`,
+    fence('console', d.problem.before.session),
+    `**${d.problem.after.title}**`,
+    fence('console', d.problem.after.session),
+    d.problem.note,
     `## ${d.how.title}`,
     ...d.how.steps.flatMap((s) => [`**${s.title}**`, s.body, ...s.blocks.map(blockMarkdown)]),
     mdLink(d.how.link!),
+    `## ${d.alternatives.title}`,
+    d.alternatives.body,
+    d.alternatives.rows.map((r) => `- ${r.when} ${r.use}`).join('\n'),
+    mdLink(d.alternatives.link!),
     `## ${d.agents.title}`,
     d.agents.body,
     fence('console', d.agents.error),
@@ -122,7 +142,9 @@ export function homeTwin(d: HomeData): string {
     ...d.faq.items.flatMap((i) => [`### ${i.q}`, i.a, ...(i.link ? [mdLink(i.link)] : [])]),
     `## ${d.cta.title}`,
     d.cta.body,
-    mdLink(d.cta.button),
+    fence('sh', d.cta.code),
+    `- ${mdLink(d.cta.primary)}`,
+    `- ${mdLink(d.cta.secondary)}`,
   ];
   return twin('/', d.title, parts.map((p) => (p ?? '').trim()).filter(Boolean).join('\n\n'));
 }

@@ -387,6 +387,7 @@ Each spec gives anatomy, states, and accessibility. All are implemented in `prev
 - `figure.term`: always dark. A title bar shows `cwd`, then `on <branch>` in `--term-key`, then optional context such as `stdin: /dev/null`, then the copy button.
 - **No traffic-light dots.** Lines are a `$ ` prompt (yellow, `aria-hidden`, not selectable) and the command (weight 500), followed by output. Output colours: muted for plain, green for success, red for errors, orange for numbers or exit 2, faint for markdown `#` heads.
 - **Copy copies only the commands** (`data-copy`, newline-joined), labelled `copy commands`. Output is never copied.
+- A session whose commands must not be pasted into a real repository as a script (the hero ends in `bundle`) has no copy button. The conflict before/after has none either.
 - A caption under hero-level terminals states provenance ("Unedited output of logcraft 0.2.0…"). Never show output the binary does not print.
 
 ### Inline code and kbd
@@ -441,19 +442,27 @@ There is **no generic card**, and that is deliberate. Content is grouped by grid
 ## 11. Page layouts
 
 ### Home (`/`), section by section
+The copy is content book 3.1; this table is the layout. Revised on 2026-12-08
+after a conversion review: the pain moved into the hero, the install command
+moved into the hero, and the conflict became a real before/after.
+
 | # | Section | Layout | Content |
 | --- | --- | --- | --- |
-| — | **Hero** | 5/7 split (6/6 at 960 to 1199, stacked below) | Mono eyebrow `logcraft 0.2.0 · MIT · one static binary`. H1 "Changelogs that **never conflict**." with the marker highlight. A lede naming `check` and `bundle`. An install field with the `cargo install --git … --locked` command, wrapping and copyable. Primary "Quick start →" and secondary "Other ways to install". A spec strip (`runtime none · network never · prompts w/o TTY never`). Right: the real `gen → check --base → bundle --dry-run` transcript with a provenance caption. |
-| 01 | **the conflict** | gutter + body, 5/5 | H2 "CHANGELOG.md is the one file every pull request edits." On the left, a real conflict in `CHANGELOG.md` (rebase 2/5). On the right, the `.changelogs/` tree with three entries by three authors (`alex`, `agent`, `bob`). Tags: `conflict` / `merges clean`. |
-| 02 | **the loop** | three spec rows of 4/6 | `$ logcraft gen` beside a line-numbered entry file, with branch-to-issue examples. `$ logcraft check` beside the real failing output and an exit-code table. `$ logcraft bundle` beside the rendered CHANGELOG section with its `writes` footer and the supported manifests. Three different artifacts, not three cards. |
-| 03 | **for agents** | 4/6 | A definition list of the contract (`stdin is not a TTY`, `--format json`, `exit 0 · 1 · 2`, `logcraft agents`, `no network, no LLM`). A terminal with `stdin: /dev/null` showing the real exit-2 error naming `--type`, then the fix, then `version --format json`. |
-| 04 | **for reviewers** | 6/4, reversed | A PR diff of the entry file (+6 −0) with a passing `changelog / logcraft check` row. H2 "The entry is the line you review." The real `bump_below_default` error. |
-| 05 | **compare** | full body | H2 "Standing on towncrier and changesets." A fair four-row table (logcraft, hand-edited, fragment tools, commit-derived) across conflicts, note source, CI gate, and runtime. Our row is in marker wash. Then a link to the full Why page. |
-| 06 | **install** | 5/5 | GitHub Releases archive (`gh release download` plus `sha256sum -c`) and from source (Rust 1.98+). A row of planned channels with issue numbers (#51 crates.io + binstall, #58 Action, #60 npx, #61 uvx). |
-| 07 | **start** | 4/6 | H2 "Empty config. Sensible defaults." The real `logcraft init` output (including its `Next: run logcraft agents` hint), then `logcraft agents >> AGENTS.md`. |
+| — | **Hero** | 5/7 split (6/6 at 960 to 1199, stacked below) | Mono eyebrow `single binary · no network calls · MIT` (no version: the nav badge has it). H1 "Five agents. Five pull requests. **Zero CHANGELOG.md conflicts.**" with the marker highlight, sized with the viewport so `CHANGELOG.md` fits the column. A benefit-first lede. The install field: tabs (`cargo`, `cargo binstall`, `prebuilt binary`), each a one-line dark command with copy, plus a note. Primary "Set it up with your agent" (copies a setup prompt), secondary "Try the quickstart", and a "Read the prompt" disclosure. Right: the real `check → gen → check → bundle` transcript, no copy button, with a provenance caption. |
+| 01 | **the problem** | gutter + body, 5/5 | H2 "`CHANGELOG.md` is the one file every pull request edits." Two sentences of pain. Left, "Today: one shared file": a real merge that conflicts in `CHANGELOG.md`, markers in red. Right, "With logcraft: one file per change": the same two changes merging clean, then `ls .changelogs/`. One paragraph under both. The same pair is the social card `og.png`. |
+| 02 | **how it works** | three spec rows of 4/6 | `gen` beside the entry file, `check` beside the config, `bundle --dry-run` beside nothing else. Three different artifacts, not three cards. |
+| 03 | **alternatives** | full body | H2 "When another tool fits better." Four rows of situation → tool (changesets, release-please or git-cliff, towncrier, logcraft); the logcraft row is in marker wash. Link to the full Why page. |
+| 04 | **coding agents** | 4/6 | Prose and a spec list of the contract. Right: `logcraft gen` with no flags naming both missing flags, then `echo $?` → `2`; then `status --format json`. |
+| 05 | **reviewers** | 4/6 | H2 left, prose right. |
+| 06 | **versions** | 4/6 | Prose left, the manifest table right. |
+| 07 | **proof** | full body | logcraft releases itself; links to the changelog and to the git history of `.changelogs/` (never empty, unlike the folder after a release). |
+| 08 | **install** | 5/5 | crates.io and the release archive, side by side. |
+| 09 | **questions** | 4/6 rows | Eight questions: the evaluator's question first, then existing changelog and sandbox safety. |
+| — | **Call band** | full width | H2, one line, the three setup commands in a copyable file block, primary "Add logcraft to your project", secondary "Set it up with your agent", and a quickstart text link. |
 | — | Footer | — | as specified above |
 
 ### Why / comparison (`/why/`)
+The comparison table keeps its row labels sticky, and on wide screens the logcraft column too; a shadow on the right edge and a "Scroll the table sideways" hint (shown only while it overflows) say there is more.
 The same gutter-section grammar as home. 01 the problem (the PRD's vision paragraph, verbatim in tone). 02 non-goals, as a two-column `dl` (no commit parsing, no LLM, no MCP server, no publishing). They are trust signals, so they are stated plainly. 03 the full comparison table with one row per tool (changesets, towncrier, git-cliff, release-please, hand-edited), with sources linked in a footnote column. 04 when *not* to use logcraft (multi-package versioning, #68).
 
 ### Install (`/install/`)

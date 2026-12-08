@@ -4,6 +4,9 @@
 import Marketing from '../layouts/Marketing.astro';
 import Terminal from '../components/Terminal.astro';
 import CodeFile from '../components/CodeFile.astro';
+import InstallTabs from '../components/InstallTabs.astro';
+import AgentPrompt from '../components/AgentPrompt.astro';
+import AgentPromptText from '../components/AgentPromptText.astro';
 import { home } from '../lib/pages';
 import { fill, md, mdInline, wrapTables } from '../lib/markdown';
 import { href, version } from '../lib/site';
@@ -16,11 +19,14 @@ const h = d.hero;
 const [before, after] = d.h1.split(h.highlight);
 const linkHref = (to: string) => (/^https?:/.test(to) ? to : href(to));
 
-const sections = [d.problem, d.how, d.agents, d.reviewers, d.versions, d.proof, d.install, d.faq];
+const sections = [d.problem, d.how, d.alternatives, d.agents, d.reviewers, d.versions, d.proof, d.install, d.faq];
 const number = (s: object) => String(sections.indexOf(s as (typeof sections)[number]) + 1).padStart(2, '0');
 
 const lede = await mdInline(h.lede);
 const problem = await md(d.problem.body);
+const problemNote = await md(d.problem.note);
+const alternativesBody = await md(d.alternatives.body);
+const alternatives = await Promise.all(d.alternatives.rows.map(async (r) => ({ ...r, whenHtml: await mdInline(r.when), useHtml: await mdInline(r.use) })));
 const steps = await Promise.all(d.how.steps.map(async (s) => ({ ...s, html: await md(s.body), notes: await Promise.all(s.blocks.map((b) => ('note' in b ? mdInline(b.note) : ''))) })));
 const agentsBody = await md(d.agents.body);
 const points = await Promise.all(d.agents.points.map(async (p) => ({ lead: p.lead, html: await mdInline(p.text) })));
@@ -53,14 +59,15 @@ const titles = Object.fromEntries(await Promise.all(sections.map(async (s) => [s
         </p>
         <h1 id="hero-h">{before}<span class="hl">{h.highlight}</span>{after}</h1>
         <p class="lede" set:html={lede} />
+        <InstallTabs label={h.install.label} tabs={h.install.tabs} more={h.install.more} linkHref={linkHref} />
         <div class="hero-actions">
-          <a class="btn btn--primary" href={linkHref(h.primary.href)}>{h.primary.label}</a>
+          <AgentPrompt agent={h.agent} promptId="agent-prompt-hero" />
           <a class="btn btn--secondary" href={linkHref(h.secondary.href)}>{h.secondary.label}</a>
         </div>
-        <p class="hero-source"><a class="link" href={h.source.href}>{h.source.label}</a></p>
+        <AgentPromptText agent={h.agent} id="agent-prompt-hero" />
       </div>
       <div class="hero-term">
-        <Terminal text={h.terminal.session} label="logcraft check, gen, check, and bundle: a captured session" />
+        <Terminal text={h.terminal.session} cwd="logcraft-quickstart" copy={false} label="logcraft check, gen, check, and bundle: a captured session" />
         <p class="figure-note">{h.caption}</p>
       </div>
     </section>
@@ -70,6 +77,17 @@ const titles = Object.fromEntries(await Promise.all(sections.map(async (s) => [s
       <div class="sect-body">
         <h2 id="problem-h" set:html={titles[d.problem.title]} />
         <div class="sect-prose prose-cols" set:html={problem} />
+        <div class="split versus">
+          <div class="col-5 versus-col">
+            <h3>{d.problem.before.title}</h3>
+            <Terminal text={d.problem.before.session} branch="main" copy={false} label="Two branches that each edit CHANGELOG.md, merged: a captured session" />
+          </div>
+          <div class="col-5 versus-col">
+            <h3>{d.problem.after.title}</h3>
+            <Terminal text={d.problem.after.session} branch="main" copy={false} label="The same two changes as logcraft entries, merged: a captured session" />
+          </div>
+        </div>
+        <div class="sect-prose versus-note" set:html={problemNote} />
       </div>
     </section>
 
@@ -103,6 +121,23 @@ const titles = Object.fromEntries(await Promise.all(sections.map(async (s) => [s
       </div>
     </section>
 
+    <section class="sect" id="alternatives" aria-labelledby="alternatives-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.alternatives)}</span>{d.alternatives.label}</div>
+      <div class="sect-body">
+        <h2 id="alternatives-h" set:html={titles[d.alternatives.title]} />
+        <div class="sect-prose" set:html={alternativesBody} />
+        <ul class="fit" role="list">
+          {alternatives.map((r) => (
+            <li class:list={['fit-row', { 'fit-row--self': r.self }]}>
+              <p class="fit-when" set:html={r.whenHtml} />
+              <p class="fit-use" set:html={r.useHtml} />
+            </li>
+          ))}
+        </ul>
+        <p class="sect-link"><a class="link more" href={linkHref(d.alternatives.link!.href)}>{d.alternatives.link!.label}</a></p>
+      </div>
+    </section>
+
     <section class="sect" id="agents" aria-labelledby="agents-h">
       <div class="sect-gutter"><span class="sect-no">{number(d.agents)}</span>{d.agents.label}</div>
       <div class="sect-body">
@@ -117,7 +152,7 @@ const titles = Object.fromEntries(await Promise.all(sections.map(async (s) => [s
             </ul>
           </div>
           <div class="col-6 stack">
-            <Terminal text={d.agents.error} context="stdin: /dev/null" label="logcraft gen without --type and without a terminal" />
+            <Terminal text={d.agents.error} context="stdin: /dev/null" label="logcraft gen without flags and without a terminal, then its exit status" />
             <Terminal text={d.agents.json} label="logcraft status --format json" />
           </div>
         </div>
@@ -204,7 +239,13 @@ const titles = Object.fromEntries(await Promise.all(sections.map(async (s) => [s
     <div class="wrap cta-inner">
       <h2 id="cta-h">{d.cta.title}</h2>
       <div class="sect-prose" set:html={ctaBody} />
-      <a class="btn btn--primary" href={linkHref(d.cta.button.href)}>{d.cta.button.label}</a>
+      <div class="cta-code"><CodeFile text={d.cta.code} lang="sh" /></div>
+      <div class="hero-actions">
+        <a class="btn btn--primary" href={linkHref(d.cta.primary.href)}>{d.cta.primary.label}</a>
+        <AgentPrompt agent={h.agent} promptId="agent-prompt-cta" variant="secondary" />
+      </div>
+      <AgentPromptText agent={h.agent} id="agent-prompt-cta" />
+      <p class="cta-alt"><a class="link more" href={linkHref(d.cta.secondary.href)}>{d.cta.secondary.label}</a></p>
     </div>
   </section>
 </Marketing>

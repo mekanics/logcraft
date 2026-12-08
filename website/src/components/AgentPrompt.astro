@@ -1,0 +1,22 @@
+---
+// "Set it up with your agent": a button that copies a setup prompt for a
+// coding agent. The prompt itself is in an <AgentPromptText> with `promptId`,
+// so it can be read first, and selected by hand when copying fails. Without
+// JavaScript the button stays hidden; the prompt is still there.
+import Icon from './Icon.astro';
+import type { AgentPrompt } from '../lib/pages';
+
+interface Props {
+  agent: AgentPrompt;
+  /** id of the <pre> that holds the same prompt. */
+  promptId: string;
+  /** One primary button per view (DESIGN.md "Buttons"). */
+  variant?: 'primary' | 'secondary';
+}
+const { agent, promptId, variant = 'primary' } = Astro.props;
+---
+<button class:list={['btn', `btn--${variant}`, 'btn--copy']} type="button" data-copy-btn data-copy={agent.prompt.replace(/\n$/, '')} data-copied={agent.copied} data-copy-fallback={promptId} hidden>
+  <Icon name="copy" class="i-copy" />
+  <Icon name="check" class="i-check" />
+  <span class="copy-label">{agent.label}</span>
+</button>

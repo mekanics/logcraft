@@ -12,7 +12,10 @@ const sections = await Promise.all(
   d.sections.map(async (s, i) => ({
     ...s,
     number: String(i + 1).padStart(2, '0'),
-    html: wrapTables(await md(s.body), s.title),
+    html: wrapTables(await md(s.body), s.title).replace(
+      '<div class="table-wrap"',
+      '<p class="table-hint" data-table-hint hidden>Scroll the table sideways to see every tool.</p><div class="table-wrap"',
+    ),
   })),
 );
 ---
@@ -37,4 +40,14 @@ const sections = await Promise.all(
       </div>
     </div>
   </div>
+  <script>
+    // Show the scroll hint only while the table is wider than its box.
+    document.querySelectorAll<HTMLElement>('[data-table-hint]').forEach((hint) => {
+      const wrap = hint.nextElementSibling as HTMLElement | null;
+      if (!wrap) return;
+      const update = () => (hint.hidden = wrap.scrollWidth <= wrap.clientWidth + 1);
+      new ResizeObserver(update).observe(wrap);
+      update();
+    });
+  </script>
 </Marketing>

@@ -13,8 +13,10 @@ interface Props {
   context?: string;
   /** Accessible name of the scrollable transcript. */
   label: string;
+  /** Show the copy button. Off where the commands should not be pasted as a script. */
+  copy?: boolean;
 }
-const { text, cwd, branch, context, label } = Astro.props;
+const { text, cwd, branch, context, label, copy = true } = Astro.props;
 const { html, commands } = session(text);
 ---
 <figure class="term">
@@ -22,7 +24,7 @@ const { html, commands } = session(text);
     {cwd && <span class="cwd">{cwd}</span>}
     {branch && <span class="branch">{branch}</span>}
     {context && <span class="ctx">{context}</span>}
-    {commands.length > 0 && (
+    {copy && commands.length > 0 && (
       <button class="copy" type="button" data-copy-btn data-copy={commands.join('\n')} aria-label="Copy commands without output" hidden>
         <Icon name="copy" class="i-copy" />
         <Icon name="check" class="i-check" />

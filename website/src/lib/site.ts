@@ -6,8 +6,11 @@ import { rewriteHref } from './link-plugin.mjs';
 import { fillVersion, readVersion } from './version.mjs';
 
 export const version = readVersion();
-/** Replace `{version}` with the release version (src/lib/version.mjs). */
-export const fill = (text: string) => fillVersion(text, version);
+/**
+ * Replace `{version}` with the release version (src/lib/version.mjs) and
+ * `{site}` with the absolute site root, such as `https://mekanics.github.io/logcraft/`.
+ */
+export const fill = (text: string) => fillVersion(text, version).replaceAll('{site}', siteUrl);
 export const repoUrl = repo;
 export { base, siteUrl };
 
@@ -22,6 +25,14 @@ export function twinPath(pagePath: string): string {
   const clean = pagePath.replace(/^\/+|\/+$/g, '');
   return `/${clean || 'index'}.md`;
 }
+
+/** The social card (scripts/og-image.mjs), for og:image on every page. */
+export const ogImage = {
+  url: absolute('/og.png'),
+  width: '1200',
+  height: '630',
+  alt: 'A merge that conflicts in CHANGELOG.md next to the same merge with logcraft, which merges clean.',
+};
 
 export const links = {
   github: repo,

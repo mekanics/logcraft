@@ -86,7 +86,10 @@ body.lc-marketing {
 }
 .lede code { color: var(--color-text); background: none; border: 0; padding: 0; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-8); }
-.hero-source { margin-top: var(--space-5) !important; font: var(--weight-regular) var(--text-sm)/1.5 var(--font-mono); }
+/* The H1 holds `CHANGELOG.md`, one 12-character word: it must fit the hero
+   column at every width, so it scales with the viewport below the display size. */
+.hero h1 { font-size: clamp(2.25rem, 4vw, var(--text-display)); overflow-wrap: anywhere; }
+@media (max-width: 59.99rem) { .hero h1 { font-size: clamp(2.25rem, 7.5vw, var(--text-display)); } }
 @media (max-width: 74.99rem) {
   .hero-copy { grid-column: 1 / span 6; }
   .hero-term { grid-column: 7 / span 6; }
@@ -204,7 +207,6 @@ body.lc-marketing {
 .sect--compared .tbl :is(th, td):nth-child(2) { background: var(--color-accent-wash); color: var(--color-text); }
 .sect--compared .tbl thead a { color: var(--color-text-muted); }
 .sect--compared .tbl thead a:hover { color: var(--color-on-accent); }
-.sect--compared .sect-body { grid-column: 3 / -1; }
 .sect--built-around ol { padding-left: 0; list-style: none; counter-reset: built; border-top: var(--border-width) solid var(--color-text); }
 .sect--built-around ol > li { counter-increment: built; position: relative; padding: var(--space-4) 0 var(--space-4) 3rem; border-bottom: var(--border-width) solid var(--color-border); margin: 0; max-width: none; }
 .sect--built-around ol > li::before { content: counter(built, decimal-leading-zero); position: absolute; left: 0; top: var(--space-4); font: var(--weight-semibold) var(--text-sm)/1.65 var(--font-mono); color: var(--color-text-faint); }
@@ -247,3 +249,104 @@ body.lc-marketing {
 .sect--compared .tbl th, .sect--compared .tbl td { min-width: 9rem; }
 .sect-body > .sect-prose strong { color: var(--color-text); }
 .sect--built-around ol > li strong { display: block; margin-bottom: var(--space-1); }
+
+/* ============================================================ hero install */
+/* The install field (DESIGN.md section 11, Hero): tabs of copyable commands. */
+.install-field { margin-top: var(--space-8); max-width: 34rem; }
+.install-label { font: var(--weight-medium) var(--text-xs)/1.4 var(--font-mono); color: var(--color-text-muted); }
+.install-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
+.install-tabs[hidden] { display: none; }
+.install-tabs button {
+  height: 2rem; padding: 0 var(--space-3); cursor: pointer;
+  font: var(--weight-medium) var(--text-xs)/1 var(--font-mono); color: var(--color-text-muted);
+  background: transparent; border: var(--border-width) solid transparent; border-radius: var(--radius-sm);
+}
+.install-tabs button:hover { color: var(--color-text); border-color: var(--color-border-strong); }
+.install-tabs button[aria-selected="true"] { color: var(--color-text); background: var(--color-bg-subtle); border-color: var(--color-border-strong); }
+.install-panel { margin-top: var(--space-2); }
+.install-panel[hidden] { display: none; }
+.install-name { margin-top: var(--space-3) !important; font: var(--weight-medium) var(--text-xs)/1.4 var(--font-mono); color: var(--color-text); }
+.install-name[hidden] { display: none; }
+.install-cmd {
+  display: flex; align-items: center; gap: var(--space-2); margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--term-bg); color: var(--term-text);
+  border: var(--border-width) solid var(--term-border); border-radius: var(--radius-md);
+}
+.install-cmd pre { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--weight-medium) var(--text-code)/1.6 var(--font-mono); }
+@media (max-width: 39.99rem) {
+  .install-cmd .copy-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+.install-cmd code { font: inherit; background: none; border: 0; padding: 0; color: inherit; }
+.install-cmd .p { color: var(--term-prompt); user-select: none; -webkit-user-select: none; }
+.install-cmd .copy { color: var(--term-muted); }
+.install-cmd .copy[data-state="done"] { color: var(--term-ok); }
+.install-link { padding-block: var(--space-2); font: var(--weight-medium) var(--text-sm)/1.5 var(--font-mono); }
+.install-note { margin-top: var(--space-2) !important; font-size: var(--text-sm); color: var(--color-text-muted); }
+.install-more { margin-top: var(--space-2) !important; font: var(--weight-regular) var(--text-xs)/1.5 var(--font-mono); color: var(--color-text-muted); }
+
+/* A button that copies: the copy icon turns into a check for two seconds. */
+.btn[hidden] { display: none; }
+.btn--copy .i-check { display: none; }
+.btn--copy[data-state="done"] .i-copy { display: none; }
+.btn--copy[data-state="done"] .i-check { display: block; }
+
+/* The setup prompt the agent button copies, readable before it is copied. */
+.agent-prompt { margin-top: var(--space-4); max-width: 34rem; }
+.agent-prompt summary { cursor: pointer; width: fit-content; font: var(--weight-regular) var(--text-xs)/1.5 var(--font-mono); color: var(--color-text-muted); }
+.agent-prompt summary:hover { color: var(--color-text); }
+.agent-prompt pre {
+  margin-top: var(--space-2); padding: var(--space-4); max-height: 20rem; overflow: auto;
+  font: var(--weight-regular) var(--text-xs)/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--color-code-bg); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md);
+}
+.agent-prompt code { font: inherit; background: none; border: 0; padding: 0; }
+
+/* ======================================================= 01: before/after */
+.versus { margin-top: var(--space-8); }
+.versus-col h3 { margin-bottom: var(--space-3) !important; font: var(--weight-semibold) var(--text-sm)/1.4 var(--font-mono); }
+.sect-body > .versus-note { margin-top: var(--space-8); font-size: var(--text-base); }
+
+/* ================================================== alternatives: fit rows */
+.fit { margin-top: var(--space-8) !important; border-top: var(--border-width) solid var(--color-text); }
+.fit-row {
+  display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--grid-gap);
+  padding-block: var(--space-4); border-bottom: var(--border-width) solid var(--color-border);
+}
+.fit-when { grid-column: span 6; color: var(--color-text-muted); }
+.fit-use { grid-column: span 4; font: var(--weight-semibold) var(--text-sm)/1.6 var(--font-mono); color: var(--color-text); }
+.fit-use a { color: inherit; text-decoration-line: underline; text-decoration-color: var(--color-link-decoration); text-decoration-thickness: 2px; text-underline-offset: 0.22em; }
+.fit-use a:hover { background: var(--color-accent); color: var(--color-on-accent); text-decoration-color: var(--color-on-accent); }
+.fit-row--self { background: var(--color-accent-wash); padding-inline: var(--space-3); margin-inline: calc(-1 * var(--space-3)); }
+.fit-row--self .fit-when { color: var(--color-text); }
+@media (max-width: 59.99rem) {
+  .fit-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .fit-when, .fit-use { grid-column: 1 / -1; }
+}
+
+/* ======================================================= final call band */
+.cta-code { width: min(100%, 34rem); }
+.cta-inner .hero-actions { margin-top: 0; }
+.cta-inner .agent-prompt { margin-top: 0; }
+.cta-alt { font: var(--weight-medium) var(--text-sm)/1.5 var(--font-mono); }
+
+/* ============================================= Why: the comparison table */
+/* The row labels stay put while the tools scroll; on wide screens logcraft's
+   column stays put too. A shadow on the right edge says there is more. */
+.sect--compared .table-wrap {
+  background:
+    linear-gradient(to left, var(--color-surface) 30%, transparent) right center / 3rem 100% no-repeat local,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.28), transparent) right center / 1rem 100% no-repeat scroll,
+    var(--color-surface);
+}
+.sect--compared .tbl { background: transparent; }
+.sect--compared .tbl :is(th, td):first-child {
+  position: sticky; left: 0; z-index: 1; width: 11rem; min-width: 11rem; max-width: 11rem;
+  background: var(--color-surface); box-shadow: inset -1px 0 0 var(--color-border);
+}
+.sect--compared .tbl thead th:first-child { background: var(--color-bg-subtle); }
+@media (min-width: 60rem) {
+  .sect--compared .tbl :is(th, td):nth-child(2) { position: sticky; left: 11rem; z-index: 1; box-shadow: inset -1px 0 0 var(--color-border); }
+}
+.table-hint { margin-bottom: var(--space-3) !important; font: var(--weight-regular) var(--text-xs)/1.5 var(--font-mono); color: var(--color-text-muted); }
+.table-hint[hidden] { display: none; }

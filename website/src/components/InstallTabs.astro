@@ -1,0 +1,81 @@
+---
+// The hero's install field: one tab per way to install, each a copyable
+// command or a download link. Without JavaScript every option shows, stacked
+// and labelled; the script turns them into an ARIA tab list.
+import Icon from './Icon.astro';
+import type { InstallTab, Link } from '../lib/pages';
+
+interface Props {
+  label: string;
+  tabs: InstallTab[];
+  more: { label: string; href: string };
+  linkHref: (to: string) => string;
+}
+const { label, tabs, more, linkHref } = Astro.props as Props & { more: Link };
+---
+<div class="install-field" data-install>
+  <p class="install-label" id="install-label">{label}</p>
+  <div class="install-tabs" data-install-tabs aria-labelledby="install-label" hidden>
+    {tabs.map((t, i) => (
+      <button type="button" id={`install-tab-${t.id}`} data-install-tab={t.id} aria-controls={`install-panel-${t.id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>
+        {t.label}
+      </button>
+    ))}
+  </div>
+  {tabs.map((t) => (
+    <div class="install-panel" id={`install-panel-${t.id}`} data-install-panel={t.id}>
+      <p class="install-name" data-install-name>{t.label}</p>
+      {t.code ? (
+        <figure class="install-cmd">
+          <pre tabindex="0" aria-label={`Install command: ${t.label}`}><code><span class="p" aria-hidden="true">$ </span>{t.code}</code></pre>
+          <button class="copy" type="button" data-copy-btn data-copy={t.code} aria-label={`Copy ${t.code}`} hidden>
+            <Icon name="copy" class="i-copy" />
+            <Icon name="check" class="i-check" />
+            <span class="copy-label" aria-hidden="true">Copy</span>
+          </button>
+        </figure>
+      ) : (
+        <p class="install-link"><a class="link more" href={linkHref(t.link!.href)}>{t.link!.label}</a></p>
+      )}
+      <p class="install-note">{t.note}</p>
+    </div>
+  ))}
+  <p class="install-more"><a class="link more" href={linkHref(more.href)}>{more.label}</a></p>
+</div>
+<script>
+  // WAI-ARIA tabs with automatic activation: arrows, Home, and End move and select.
+  document.querySelectorAll<HTMLElement>('[data-install]').forEach((root) => {
+    const list = root.querySelector<HTMLElement>('[data-install-tabs]');
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-install-tab]')];
+    const panels = [...root.querySelectorAll<HTMLElement>('[data-install-panel]')];
+    if (!list || tabs.length === 0) return;
+    list.setAttribute('role', 'tablist');
+    list.hidden = false;
+    root.querySelectorAll<HTMLElement>('[data-install-name]').forEach((n) => (n.hidden = true));
+    tabs.forEach((t) => t.setAttribute('role', 'tab'));
+    panels.forEach((p) => {
+      p.setAttribute('role', 'tabpanel');
+      p.setAttribute('aria-labelledby', `install-tab-${p.dataset.installPanel}`);
+    });
+    const select = (index: number, focus: boolean) => {
+      tabs.forEach((t, i) => {
+        const on = i === index;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+        panels[i].hidden = !on;
+      });
+      if (focus) tabs[index].focus();
+    };
+    select(0, false);
+    tabs.forEach((t, i) => t.addEventListener('click', () => select(i, false)));
+    list.addEventListener('keydown', (event) => {
+      const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
+      if (current < 0) return;
+      const last = tabs.length - 1;
+      const next = { ArrowRight: current === last ? 0 : current + 1, ArrowLeft: current === 0 ? last : current - 1, Home: 0, End: last }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      select(next, true);
+    });
+  });
+</script>

@@ -39,11 +39,13 @@
     }
     const message = ok ? 'Copied' : `Press ${isMac ? '⌘C' : 'Ctrl+C'} to copy`;
     if (label) label.textContent = message;
-    if (status) status.textContent = message;
+    // A button may name a longer result for screen readers (data-copied).
+    if (status) status.textContent = ok ? (button.dataset.copied ?? message) : message;
     if (ok) button.dataset.state = 'done';
     else {
       // Select the block so the reader can copy it by hand.
-      const pre = button.closest('figure')?.querySelector('pre');
+      const pre = button.closest('figure')?.querySelector('pre') ?? document.getElementById(button.dataset.copyFallback ?? '');
+      pre?.closest('details')?.setAttribute('open', '');
       if (pre) getSelection()?.selectAllChildren(pre);
     }
     window.clearTimeout(Number(button.dataset.timer));

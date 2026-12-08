@@ -13,6 +13,7 @@
     "build": "node scripts/sync-content.mjs && astro build",
     "preview": "astro preview",
     "a11y": "node scripts/a11y.mjs",
+    "og-image": "node scripts/og-image.mjs",
     "test:scripts": "bash scripts/resolve-ref.test.sh"
   },
   "dependencies": {

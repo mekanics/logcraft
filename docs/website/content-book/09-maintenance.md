@@ -199,7 +199,7 @@ lc status; lc status --format json; lc version
 lc agents
 lc agents --command "cargo run --" --base origin/develop
 
-section "errors (Snippets 6.5, Exit codes, Coding agents guide)"
+section "errors (Snippets 6.5, Exit codes, Coding agents guide, Home coding agents)"
 git switch -qc chore/cleanup
 lc gen; lc gen --title "Add CSV export"; lc gen --type security --title "Rotate session keys"
 lc list --format yaml; lc bundle
@@ -240,8 +240,40 @@ newrepo migrate; "$LOGCRAFT" init >/dev/null; printf 'current_version: "1.1.0"\n
 printf '# Changelog\n\nAll notable changes to this project will be documented in this file.\n\n## [Unreleased]\n\n## [1.1.0] - 2026-10-01\n\n### Added\n- Older entry\n' > CHANGELOG.md
 "$LOGCRAFT" gen --title "Add CSV export" --type feat --author Dana >/dev/null; "$LOGCRAFT" bundle >/dev/null; cat CHANGELOG.md
 
+section "today: a shared CHANGELOG.md (Home problem, og.png)"
+# Two branches that change different code and each add a line to CHANGELOG.md.
+gitc() { echo "\$ git $*"; git "$@" </dev/null; echo "# exit $?"; echo; }
+newrepo today; mkdir src && echo "export {}" > src/index.ts
+printf '# Changelog\n\n## [Unreleased]\n\n## [1.4.2] - 2026-11-30\n- Fix the CSV export header\n' > CHANGELOG.md
+git add . && git commit -qm "Initial commit"
+git switch -qc feat/123-dark-mode; echo "// dark" >> src/index.ts
+sed -i.bak '3a\
+- Add dark mode to the dashboard' CHANGELOG.md && rm CHANGELOG.md.bak; git commit -qam "Add dark mode"
+git switch -q main; git switch -qc fix/124-login-redirect; echo "// fix" > src/login.ts; git add src/login.ts
+sed -i.bak '3a\
+- Fix the login redirect loop after a session expires' CHANGELOG.md && rm CHANGELOG.md.bak; git commit -qam "Fix login redirect"
+git switch -q main; git merge -q --no-ff --no-edit feat/123-dark-mode
+gitc merge --no-stat --no-edit fix/124-login-redirect
+echo "\$ cat CHANGELOG.md"; cat CHANGELOG.md; echo
+
+section "with logcraft: the same two changes as entries (Home problem, og.png)"
+newrepo with-logcraft; mkdir src && echo "export {}" > src/index.ts
+"$LOGCRAFT" init >/dev/null; printf "entry_required:\n  paths: ['src/**']\n" > .changelogs/config.yml
+git add . && git commit -qm "Initial commit"
+git switch -qc feat/123-dark-mode; echo "// dark" >> src/index.ts
+"$LOGCRAFT" gen --title "Add dark mode to the dashboard" --type feat </dev/null >/dev/null; git add . && git commit -qm "Add dark mode"
+git switch -q main; git switch -qc fix/124-login-redirect; echo "// fix" > src/login.ts
+GIT_AUTHOR_NAME="Sam Okafor" "$LOGCRAFT" gen --title "Fix the login redirect loop after a session expires" --type fix </dev/null >/dev/null
+git add . && git commit -qm "Fix login redirect"
+git switch -q main; git merge -q --no-ff --no-edit feat/123-dark-mode
+gitc merge --no-stat --no-edit fix/124-login-redirect
+echo "\$ ls .changelogs/"; ls .changelogs/; echo
+
 rm -rf "$WORK"
 ```
+
+The Home page shows the two merges as `git merge --no-stat fix/124-login-redirect`:
+`--no-edit` only keeps the capture from opening an editor.
 
 ## 9.5 Stable URLs and anchors
 

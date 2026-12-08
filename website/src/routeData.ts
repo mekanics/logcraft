@@ -7,7 +7,7 @@
 // - `{version}` filled in the title and meta tags (src/lib/version.mjs)
 import { defineRouteMiddleware } from '@astrojs/starlight/route-data';
 import { sidebarSlugs } from './sidebar.mjs';
-import { absolute, fill, href, siteUrl, twinPath, version } from './lib/site';
+import { absolute, fill, href, ogImage, siteUrl, twinPath, version } from './lib/site';
 import { softwareApplication } from './lib/structured-data';
 
 const slugs = sidebarSlugs();
@@ -38,6 +38,11 @@ export const onRequest = defineRouteMiddleware((context) => {
   head.push(
     { tag: 'link', attrs: { rel: 'alternate', type: 'text/markdown', href: href(twinPath(pagePath)) } },
     { tag: 'link', attrs: { rel: 'describedby', href: href('/llms.txt'), type: 'text/plain' } },
+    // Starlight already sets twitter:card to summary_large_image; this is the image.
+    { tag: 'meta', attrs: { property: 'og:image', content: ogImage.url } },
+    { tag: 'meta', attrs: { property: 'og:image:width', content: ogImage.width } },
+    { tag: 'meta', attrs: { property: 'og:image:height', content: ogImage.height } },
+    { tag: 'meta', attrs: { property: 'og:image:alt', content: ogImage.alt } },
   );
 
   // Every crumb but the last needs an `item` URL. The group crumb links to the
