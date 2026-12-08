@@ -247,6 +247,8 @@ fn plan(
     let mut remove_prerelease_dir = false;
     let listed: Vec<(PathBuf, Entry, bool)> = if is_prerelease {
         if !args.keep {
+            ensure_dir_or_absent(Path::new(PRERELEASE_DIR))?;
+            let changelog = normalised(Path::new(config.changelog_path()?));
             for (from, _) in &pending {
                 let name = from.file_name().unwrap_or_default();
                 let to = Path::new(PRERELEASE_DIR).join(name);
@@ -257,13 +259,29 @@ fn plan(
                         to: to.display().to_string(),
                     });
                 }
+                // Nor a file this bundle writes before it moves anything.
+                let target = normalised(&to);
+                let clash = format!(
+                    "{}: bundle would move {} onto it",
+                    to.display(),
+                    from.display()
+                );
+                if target == changelog {
+                    return Err(ChangelogError::InvalidChangelogPath(clash));
+                }
+                if files.paths().iter().any(|p| normalised(p) == target) {
+                    return Err(ChangelogError::InvalidVersionFile(clash));
+                }
                 moves.push((from.clone(), to));
             }
         }
         pending.into_iter().map(|(p, e)| (p, e, false)).collect()
     } else {
         if !args.keep {
-            remove_prerelease_dir = !carried.is_empty();
+            // E22: an empty directory is no carried entries, and it is removed too. A symlink
+            // is never removed; `run` keeps a directory that still holds a non-entry file.
+            remove_prerelease_dir =
+                std::fs::symlink_metadata(PRERELEASE_DIR).is_ok_and(|meta| meta.is_dir());
             deletes.extend(carried.iter().map(|(p, _)| p.clone()));
             deletes.extend(pending.iter().map(|(p, _)| p.clone()));
         }
@@ -282,6 +300,30 @@ fn plan(
         remove_prerelease_dir,
         images,
     })
+}
+
+/// Moves create `path` when it is absent, so anything there must be a directory: a file or
+/// a dangling symlink would only fail after the changelog and version files were written.
+fn ensure_dir_or_absent(path: &Path) -> Result<(), ChangelogError> {
+    match std::fs::symlink_metadata(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err.into()),
+        Ok(_) if path.is_dir() => Ok(()),
+        Ok(_) => Err(ChangelogError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotADirectory,
+            format!(
+                "{} is not a directory; move or delete it, then run this again",
+                path.display()
+            ),
+        ))),
+    }
+}
+
+/// `path` without `.` components, so `./a` and `a` compare equal.
+fn normalised(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|c| !matches!(c, std::path::Component::CurDir))
+        .collect()
 }
 
 fn is_empty_dir(path: &Path) -> Result<bool, ChangelogError> {
