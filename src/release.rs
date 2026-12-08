@@ -355,6 +355,13 @@ mod tests {
         )
         .err()
         .expect("carried entries need a prerelease current version");
+        let message = err.to_string();
+        assert!(
+            message.starts_with(
+                ".changelogs/prerelease/ holds 2 entries but current_version 1.0.0 in .changelogs/config.yml is not a prerelease;"
+            ),
+            "got: {message}"
+        );
         match err {
             ChangelogError::CarriedOnStable {
                 count,
@@ -393,6 +400,13 @@ mod tests {
         )
         .err()
         .expect("carried entries need a prerelease current version");
+        let message = err.to_string();
+        assert!(
+            message.starts_with(
+                ".changelogs/prerelease/ holds 1 entry but the current version 1.0.0 in package.json is not a prerelease;"
+            ),
+            "got: {message}"
+        );
         match err {
             ChangelogError::CarriedOnStable {
                 count,

@@ -144,6 +144,44 @@ fn version_with_only_carried_entries_refuses_pre_and_predicts_the_final_release(
     assert_eq!(stdout(&plain), "1.0.0\n");
 }
 
+/// #137 T137-3 (R5): `version --pre` with no pending entries is NoEntries even when the listed
+/// version file is missing, so a broken version source cannot mask the empty set.
+#[test]
+fn version_pre_with_no_pending_entries_is_no_entries_before_reading_a_missing_version_file() {
+    let dir = TempDir::new().unwrap();
+    write_config(dir.path(), "version_files: [package.json]\n");
+    write_carried(dir.path(), "20260101000001-feat.yml", FEAT);
+
+    let output = run(dir.path(), &["version", "--pre", "rc"]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "");
+    assert!(
+        stderr(&output).contains("No unreleased entries"),
+        "got: {}",
+        stderr(&output)
+    );
+}
+
+/// #137 T137-3 (R5): `version --pre` with no pending entries is NoEntries even when a carried
+/// entry file is malformed, so `--pre` never reads `.changelogs/prerelease/` for nothing.
+#[test]
+fn version_pre_with_no_pending_entries_is_no_entries_before_reading_carried_entries() {
+    let dir = TempDir::new().unwrap();
+    write_config(dir.path(), "current_version: \"1.0.0-rc.1\"\n");
+    write_carried(dir.path(), "bad.yml", "title: [unclosed\n");
+
+    let output = run(dir.path(), &["version", "--pre", "rc"]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "");
+    assert!(
+        stderr(&output).contains("No unreleased entries"),
+        "got: {}",
+        stderr(&output)
+    );
+}
+
 /// #137 T137-4: carried entries with `package.json` hand-edited back to a stable version
 /// are refused, not folded into a patch release.
 #[test]
@@ -164,7 +202,9 @@ fn version_refuses_carried_entries_on_a_stable_version_file() {
     assert_eq!(stdout(&output), "");
     let err = stderr(&output);
     assert!(
-        err.contains(".changelogs/prerelease/ holds 1 entries but the current version 1.0.0 is not a prerelease"),
+        err.contains(
+            ".changelogs/prerelease/ holds 1 entry but the current version 1.0.0 in package.json is not a prerelease; bundle the final release explicitly or move the entries back to .changelogs/"
+        ),
         "got: {err}"
     );
 }
@@ -187,7 +227,9 @@ fn version_refuses_carried_entries_on_a_stable_config_version() {
     assert_eq!(stdout(&output), "");
     let err = stderr(&output);
     assert!(
-        err.contains("current_version 1.0.0 in .changelogs/config.yml is not a prerelease"),
+        err.contains(
+            ".changelogs/prerelease/ holds 1 entry but current_version 1.0.0 in .changelogs/config.yml is not a prerelease"
+        ),
         "got: {err}"
     );
     assert!(
