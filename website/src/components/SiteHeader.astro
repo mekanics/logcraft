@@ -1,0 +1,91 @@
+---
+// The top nav, on every page (content book 2.3, DESIGN.md "Top nav").
+// Rendered inside Starlight's fixed <header> on docs pages and inside the
+// marketing layout's <header> on bespoke pages, so it has no landmark of its own.
+import Search from '@astrojs/starlight/components/Search.astro';
+import BrandMark from './BrandMark.astro';
+import Icon from './Icon.astro';
+import ThemeToggle from './ThemeToggle.astro';
+import { href, links, navLinks, sitePath, version } from '../lib/site';
+
+const current = sitePath(Astro.url.pathname);
+const items = navLinks.map((l) => ({ ...l, current: l.match(current) }));
+---
+<div class="nav-inner">
+  <a class="brand" href={href('/')} aria-label="logcraft, home">
+    <BrandMark />
+    <span class="wordmark" aria-hidden="true">logcraft</span>
+  </a>
+  <a class="nav-version" href={href('/changelog/')}
+    >v{version}<span class="sr-only">, logcraft version {version}, view the changelog</span></a
+  >
+  <nav class="nav-links" aria-label="Main">
+    {items.map((l) => (
+      <a href={href(l.path)} aria-current={l.current ? 'page' : undefined}>{l.label}</a>
+    ))}
+  </nav>
+  <div class="nav-tools">
+    <div class="nav-search" data-cli-href={href('/docs/reference/cli/')} data-glossary-href={href('/docs/reference/glossary/')}><Search /></div>
+    <a class="nav-github" href={links.github}>
+      <Icon name="github" />
+      <span class="nav-github-label">GitHub</span>
+    </a>
+    <ThemeToggle />
+    <details class="nav-menu">
+      <summary>
+        <span class="when-closed">Menu</span>
+        <span class="when-open">Close menu</span>
+      </summary>
+      <nav class="nav-menu-panel" aria-label="Main">
+        {items.map((l) => (
+          <a href={href(l.path)} aria-current={l.current ? 'page' : undefined}>{l.label}</a>
+        ))}
+        <a href={links.github}>GitHub <Icon name="external" class="icon--ext" /></a>
+      </nav>
+    </details>
+  </div>
+</div>
+
+<script>
+  // Content book 2.3: `/` focuses search, as Ctrl+K and Cmd+K already do.
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], dialog[open]')) return;
+    const open = document.querySelector<HTMLButtonElement>('site-search button[data-open-modal]');
+    if (!open || open.disabled) return;
+    event.preventDefault();
+    open.click();
+  });
+  // Search empty state (content book 8.2): Pagefind prints the title; add the
+  // body and the two links under it.
+  const searchRoot = document.getElementById('starlight__search');
+  if (searchRoot) {
+    const cli = searchRoot.closest('.nav-search')?.getAttribute('data-cli-href') ?? '';
+    const glossary = searchRoot.closest('.nav-search')?.getAttribute('data-glossary-href') ?? '';
+    new MutationObserver(() => {
+      const message = searchRoot.querySelector('.pagefind-ui__message');
+      const existing = searchRoot.querySelector('.lc-search-empty');
+      const empty = message?.textContent?.startsWith('No results for');
+      if (!empty) return existing?.remove();
+      if (existing) return;
+      const hint = document.createElement('div');
+      hint.className = 'lc-search-empty';
+      hint.innerHTML = `<p>Try a command name such as check or bundle, a config key such as entry_required, or an error message.</p><p><a href="${cli}">Browse the CLI reference</a> · <a href="${glossary}">Read the glossary</a></p>`;
+      message!.after(hint);
+    }).observe(searchRoot, { childList: true, subtree: true, characterData: true });
+  }
+  // Close the menu panel when focus or a click leaves it.
+  document.addEventListener('click', (event) => {
+    document.querySelectorAll<HTMLDetailsElement>('details.nav-menu[open]').forEach((menu) => {
+      if (!menu.contains(event.target as Node)) menu.open = false;
+    });
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    document.querySelectorAll<HTMLDetailsElement>('details.nav-menu[open]').forEach((menu) => {
+      menu.open = false;
+      menu.querySelector('summary')?.focus();
+    });
+  });
+</script>

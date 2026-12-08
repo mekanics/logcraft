@@ -1,0 +1,33 @@
+{
+  "name": "logcraft-website",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-content.mjs",
+    "dev": "node scripts/sync-content.mjs && astro dev",
+    "check": "node scripts/sync-content.mjs && astro check",
+    "build": "node scripts/sync-content.mjs && astro build",
+    "preview": "astro preview",
+    "a11y": "node scripts/a11y.mjs",
+    "og-image": "node scripts/og-image.mjs",
+    "test:scripts": "bash scripts/resolve-ref.test.sh"
+  },
+  "dependencies": {
+    "@astrojs/markdown-satteri": "0.4.10",
+    "@astrojs/starlight": "0.43.2",
+    "@fontsource-variable/schibsted-grotesk": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "astro": "7.4.14"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@axe-core/playwright": "4.14.1",
+    "axe-core": "4.14.1",
+    "playwright": "1.65.2",
+    "typescript": "6.0.3"
+  }
+}

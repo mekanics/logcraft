@@ -1,0 +1,215 @@
+/*
+ * logcraft website — Direction B, "The release ledger"
+ * Design tokens. Source of truth for colour, type, space, radius, borders,
+ * elevation, motion and layout. See DESIGN.md for rationale and the
+ * contrast table every text/background pair below was checked against.
+ *
+ * Theme model
+ *   - Light ("paper") is the :root default.
+ *   - Dark ("lamplight") applies when the OS asks for it, unless the reader
+ *     chose light; or when the reader chose dark explicitly.
+ *   - The reader's choice is stored as <html data-theme="light|dark">.
+ *
+ * Fonts (all SIL Open Font License 1.1, self-hostable)
+ *   Besley         github.com/indestructible-type/Besley   (display)
+ *   Source Serif 4 github.com/adobe-fonts/source-serif      (text, UI)
+ *   IBM Plex Mono  github.com/IBM/plex                      (code, ledger data)
+ */
+
+:root {
+  /* ---------------------------------------------------------------- type */
+  --lc-font-display: "Besley", "Rockwell", "Roboto Slab", Georgia, serif;
+  --lc-font-text: "Source Serif 4", "Source Serif Pro", "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --lc-font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Scale: 1.25 (major third) for text sizes, 1.333 above 2xl for display.
+     Fluid sizes clamp between a 360px and a 1280px viewport. */
+  --lc-text-2xs: 0.75rem;    /* 12px  mono column heads, caps labels   */
+  --lc-text-xs: 0.8125rem;   /* 13px  mono metadata, file names        */
+  --lc-text-sm: 0.9375rem;   /* 15px  UI: sidebar, TOC, table cells    */
+  --lc-text-base: 1.0625rem; /* 17px  docs prose, code at 0.88em       */
+  --lc-text-md: 1.1875rem;   /* 19px  marketing prose, lede            */
+  --lc-text-lg: 1.5rem;      /* 24px  h3                               */
+  --lc-text-xl: clamp(1.625rem, 1.4rem + 0.9vw, 2rem);      /* h2 docs  */
+  --lc-text-2xl: clamp(2rem, 1.6rem + 1.8vw, 2.75rem);      /* h1 docs, h2 home */
+  --lc-text-3xl: clamp(2.5rem, 1.8rem + 3.2vw, 4rem);       /* version numerals */
+  --lc-text-4xl: clamp(2.875rem, 1.6rem + 5.6vw, 6rem);     /* home hero */
+
+  --lc-leading-display: 1.02;
+  --lc-leading-heading: 1.15;
+  --lc-leading-ui: 1.4;
+  --lc-leading-prose: 1.62;
+  --lc-leading-code: 1.6;
+
+  --lc-weight-text: 400;
+  --lc-weight-text-strong: 600;
+  --lc-weight-display: 700;
+  --lc-weight-display-heavy: 850;
+
+  --lc-tracking-caps: 0.08em;   /* mono uppercase labels only */
+  --lc-tracking-display: -0.015em;
+
+  --lc-measure: 68ch;           /* prose line length */
+  --lc-measure-narrow: 52ch;    /* lede, hero deck */
+
+  /* --------------------------------------------------------------- space */
+  /* 4px base. Vertical rhythm moves in 8px (half a prose line). */
+  --lc-space-0: 0;
+  --lc-space-1: 0.25rem;  /*   4 */
+  --lc-space-2: 0.5rem;   /*   8 */
+  --lc-space-3: 0.75rem;  /*  12 */
+  --lc-space-4: 1rem;     /*  16 */
+  --lc-space-5: 1.5rem;   /*  24 */
+  --lc-space-6: 2rem;     /*  32 */
+  --lc-space-7: 3rem;     /*  48 */
+  --lc-space-8: 4rem;     /*  64 */
+  --lc-space-9: 6rem;     /*  96 */
+  --lc-space-10: 8rem;    /* 128 */
+  --lc-space-xs: var(--lc-space-2);
+  --lc-space-sm: var(--lc-space-4);
+  --lc-space-md: var(--lc-space-5);
+  --lc-space-lg: var(--lc-space-7);
+  --lc-space-xl: var(--lc-space-9);
+
+  /* Ledger row: the height of one ruled line in the ledger component. */
+  --lc-ledger-row: 2.75rem;  /* 44px, also the minimum touch target */
+
+  /* -------------------------------------------------------------- layout */
+  --lc-container: 80rem;                     /* 1280 */
+  --lc-gutter: clamp(1rem, 0.6rem + 2vw, 2.5rem);
+  --lc-margin-col: 11rem;                    /* the ledger's date/folio column */
+  --lc-sidebar: 16rem;
+  --lc-toc: 13rem;
+  --lc-nav-height: 4rem;
+  /* Breakpoints (for reference; CSS custom properties cannot be used in
+     media queries): sm 40rem/640, md 60rem/960, lg 75rem/1200, xl 90rem/1440 */
+
+  /* ------------------------------------------------------ radius, borders */
+  --lc-radius-0: 0;       /* rules, tables, ledger, callouts */
+  --lc-radius-1: 2px;     /* buttons, inputs, code blocks, kbd */
+  --lc-radius-2: 4px;     /* search dialog, cards */
+  --lc-hairline: 1px;
+  --lc-rule-heavy: 2px;
+  --lc-rule-double: 6px;  /* border-style: double → two 2px lines, 2px apart */
+  --lc-focus-width: 2px;
+  --lc-focus-offset: 2px;
+
+  /* -------------------------------------------------------------- motion */
+  --lc-dur-1: 120ms;   /* hover, colour */
+  --lc-dur-2: 200ms;   /* copy feedback, disclosure */
+  --lc-dur-3: 320ms;   /* dialog, drawer */
+  --lc-dur-ink: 560ms; /* the closing rule drawing, once per page */
+  --lc-stagger: 70ms;  /* ledger rows inking in */
+  --lc-ease-pen: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --lc-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --lc-z-nav: 10;
+  --lc-z-drawer: 40;
+  --lc-z-dialog: 50;
+
+  /* ------------------------------------------------- colour: light/paper */
+  color-scheme: light;
+  --lc-paper: #f4efe4;          /* page */
+  --lc-paper-raised: #fbf8f1;   /* code blocks, cards, dialog */
+  --lc-paper-sunk: #ebe4d5;     /* inline code, sidebar active, kbd */
+  --lc-ink: #1c1915;            /* body text */
+  --lc-ink-2: #4a4339;          /* secondary text */
+  --lc-ink-3: #665d50;          /* metadata, captions, placeholders */
+  --lc-rule: #d9cfbd;           /* hairlines (decorative) */
+  --lc-rule-strong: #bfb29c;    /* table head rules, card borders */
+  --lc-rule-margin: #c2705c;    /* the ledger's red margin line (decorative) */
+  --lc-border-control: #8c8070; /* input and button outlines (3:1+) */
+  --lc-accent: #a3301c;         /* register red: the one ink accent */
+  --lc-accent-hover: #842412;
+  --lc-accent-wash: #f1dccb;    /* selection, highlighted ledger row */
+  --lc-on-accent: #fbf8f1;
+  --lc-on-ink: #f4efe4;
+  --lc-success: #2d6249;        /* verdigris */
+  --lc-warning: #7f5408;        /* ochre */
+  --lc-danger: var(--lc-accent); /* shared on purpose; always labelled */
+  --lc-focus: var(--lc-accent);
+
+  /* Carbon: machine output (terminal blocks). Dark in both themes. */
+  --lc-carbon: #1f1b17;
+  --lc-carbon-ink: #ece4d4;
+  --lc-carbon-ink-2: #b1a794;
+  --lc-carbon-accent: #ee8e72;
+  --lc-carbon-ok: #8fc7a6;
+  --lc-carbon-warn: #e3b25e;
+  --lc-carbon-rule: #3a332b;
+
+  /* Syntax (on --lc-paper-raised) */
+  --lc-syn-key: var(--lc-ink);
+  --lc-syn-string: var(--lc-success);
+  --lc-syn-literal: var(--lc-accent);
+  --lc-syn-comment: var(--lc-ink-3);
+  --lc-syn-punct: var(--lc-ink-3);
+
+  /* Elevation: paper does not float. One shadow, for overlays only. */
+  --lc-shadow-0: none;
+  --lc-shadow-overlay: 0 1px 0 var(--lc-rule), 0 24px 48px -20px rgb(43 31 15 / 0.38);
+}
+
+/* ------------------------------------------------- colour: dark/lamplight */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --lc-paper: #16130f;
+    --lc-paper-raised: #1f1b16;
+    --lc-paper-sunk: #100e0b;
+    --lc-ink: #ece3d1;
+    --lc-ink-2: #bfb4a0;
+    --lc-ink-3: #a39886;
+    --lc-rule: #332d25;
+    --lc-rule-strong: #4d4438;
+    --lc-rule-margin: #8a4a36;
+    --lc-border-control: #7d7262;
+    --lc-accent: #ec8a6c;
+    --lc-accent-hover: #f3a68d;
+    --lc-accent-wash: #3a2a21;
+    --lc-on-accent: #16130f;
+    --lc-on-ink: #16130f;
+    --lc-success: #86c29e;
+    --lc-warning: #ddaa52;
+    --lc-carbon: #0d0b09;
+    --lc-carbon-ink-2: #ada390;
+    --lc-carbon-rule: #2a251f;
+    --lc-shadow-overlay: 0 0 0 1px var(--lc-rule-strong), 0 24px 48px -16px rgb(0 0 0 / 0.72);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --lc-paper: #16130f;
+  --lc-paper-raised: #1f1b16;
+  --lc-paper-sunk: #100e0b;
+  --lc-ink: #ece3d1;
+  --lc-ink-2: #bfb4a0;
+  --lc-ink-3: #a39886;
+  --lc-rule: #332d25;
+  --lc-rule-strong: #4d4438;
+  --lc-rule-margin: #8a4a36;
+  --lc-border-control: #7d7262;
+  --lc-accent: #ec8a6c;
+  --lc-accent-hover: #f3a68d;
+  --lc-accent-wash: #3a2a21;
+  --lc-on-accent: #16130f;
+  --lc-on-ink: #16130f;
+  --lc-success: #86c29e;
+  --lc-warning: #ddaa52;
+  --lc-carbon: #0d0b09;
+  --lc-carbon-ink-2: #ada390;
+  --lc-carbon-rule: #2a251f;
+  --lc-shadow-overlay: 0 0 0 1px var(--lc-rule-strong), 0 24px 48px -16px rgb(0 0 0 / 0.72);
+}
+
+/* ------------------------------------------------------- reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --lc-dur-1: 0ms;
+    --lc-dur-2: 0ms;
+    --lc-dur-3: 0ms;
+    --lc-dur-ink: 0ms;
+    --lc-stagger: 0ms;
+  }
+}

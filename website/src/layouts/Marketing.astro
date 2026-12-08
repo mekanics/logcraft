@@ -1,0 +1,71 @@
+---
+// Layout for the bespoke pages (Home, Why logcraft, 404). Same header, footer,
+// tokens, search, and theme handling as the Starlight docs.
+import ThemeProvider from '@astrojs/starlight/components/ThemeProvider.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import CopyScript from '../components/CopyScript.astro';
+import { absolute, href, ogImage, twinPath } from '../lib/site';
+import '../styles/tokens.css';
+import '../styles/fonts.css';
+import '../styles/site.css';
+import '../styles/starlight.css';
+import '../styles/marketing.css';
+
+interface Props {
+  title: string;
+  description: string;
+  ogTitle?: string;
+  /** Site path of the page, such as `/why/`. Omit on pages with no canonical URL (404). */
+  path?: string;
+  /** JSON-LD objects for <head>. */
+  jsonLd?: Record<string, unknown>[];
+  noindex?: boolean;
+  /** Index the page in Pagefind (Why logcraft). Home stays out: its copy repeats the docs. */
+  searchable?: boolean;
+}
+const { title, description, ogTitle, path, jsonLd = [], noindex = false, searchable = false } = Astro.props;
+const twin = path ? twinPath(path) : undefined;
+---
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
+    {path && <link rel="canonical" href={absolute(path)} />}
+    <link rel="icon" href={href('/favicon.svg')} type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={ogTitle ?? title} />
+    <meta property="og:description" content={description} />
+    {path && <meta property="og:url" content={absolute(path)} />}
+    <meta property="og:site_name" content="logcraft" />
+    <meta property="og:image" content={ogImage.url} />
+    <meta property="og:image:width" content={ogImage.width} />
+    <meta property="og:image:height" content={ogImage.height} />
+    <meta property="og:image:alt" content={ogImage.alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    {twin && <link rel="alternate" type="text/markdown" href={href(twin)} />}
+    <link rel="describedby" type="text/plain" href={href('/llms.txt')} />
+    <link rel="sitemap" href={href('/sitemap-index.xml')} />
+    {jsonLd.map((data) => (
+      <script type="application/ld+json" set:html={JSON.stringify({ '@context': 'https://schema.org', ...data })} />
+    ))}
+    <ThemeProvider />
+  </head>
+  <body class="lc-marketing">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-nav">
+      <SiteHeader />
+    </header>
+    <main id="main" tabindex="-1" data-pagefind-body={searchable ? '' : undefined}>
+      <slot />
+    </main>
+    <div class="footer-outer">
+      <div class="wrap"><SiteFooter twin={twin} /></div>
+    </div>
+    <CopyScript />
+  </body>
+</html>

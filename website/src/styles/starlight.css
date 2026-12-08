@@ -1,0 +1,342 @@
+/*
+ * Design tokens -> Starlight custom properties (DESIGN.md section 14, tech-stack
+ * "Theming"), then the docs-only components: sidebar, TOC, page head and foot,
+ * headings, tables, asides as rustc-style callouts, code blocks, changelog.
+ *
+ * tokens.css switches on <html data-theme>, which Starlight's ThemeProvider
+ * sets, so one mapping covers both themes: each --sl-* property points at a
+ * token, and the token carries the per-theme value.
+ */
+:root,
+::backdrop {
+  --sl-font: var(--font-sans);
+  --sl-font-mono: var(--font-mono);
+
+  /* ink-to-paper ramp: Starlight's "white" is the strongest text, "black" the page */
+  --sl-color-white: var(--color-text);
+  --sl-color-gray-1: var(--color-text);
+  --sl-color-gray-2: var(--color-text-muted);
+  --sl-color-gray-3: var(--color-text-faint);
+  --sl-color-gray-4: var(--color-border-strong);
+  --sl-color-gray-5: var(--color-border);
+  --sl-color-gray-6: var(--color-bg-subtle);
+  --sl-color-gray-7: var(--color-bg-subtle);
+  --sl-color-black: var(--color-bg);
+
+  /* accent: in light mode Starlight uses the accent as text, so it is the ink shade */
+  --sl-color-accent-low: var(--color-accent-wash);
+  --sl-color-accent: var(--color-accent-ink);
+  --sl-color-accent-high: var(--color-accent-ink);
+  --sl-color-text: var(--color-text);
+  --sl-color-text-accent: var(--color-accent-ink);
+  --sl-color-text-invert: var(--color-on-accent);
+
+  --sl-color-bg: var(--color-bg);
+  --sl-color-bg-nav: var(--color-bg);
+  --sl-color-bg-sidebar: var(--color-bg);
+  --sl-color-bg-inline-code: var(--color-bg-subtle);
+  --sl-color-bg-accent: var(--color-accent);
+  --sl-color-hairline-light: var(--color-border);
+  --sl-color-hairline: var(--color-border);
+  --sl-color-hairline-shade: var(--color-border);
+  --sl-color-backdrop-overlay: rgba(22, 21, 15, 0.45);
+
+  --sl-shadow-sm: none;
+  --sl-shadow-md: none;
+  --sl-shadow-lg: var(--shadow-overlay);
+
+  /* type scale */
+  --sl-text-2xs: var(--text-xs);
+  --sl-text-xs: var(--text-sm);
+  --sl-text-sm: var(--text-code);
+  --sl-text-base: var(--text-base);
+  --sl-text-lg: var(--text-md);
+  --sl-text-xl: var(--text-lg);
+  --sl-text-2xl: var(--text-xl);
+  --sl-text-3xl: var(--text-2xl);
+  --sl-text-4xl: var(--text-2xl);
+  --sl-text-5xl: var(--text-3xl);
+  --sl-text-6xl: var(--text-3xl);
+  --sl-text-body: var(--text-base);
+  --sl-text-body-sm: var(--text-sm);
+  --sl-text-code: var(--text-code);
+  --sl-text-code-sm: var(--text-xs);
+  --sl-text-h1: var(--text-2xl);
+  --sl-text-h2: var(--text-xl);
+  --sl-text-h3: var(--text-md);
+  --sl-text-h4: var(--text-base);
+  --sl-text-h5: var(--text-base);
+  --sl-line-height: var(--leading-prose);
+  --sl-line-height-headings: var(--leading-heading);
+
+  /* layout */
+  --sl-nav-height: var(--nav-height);
+  --sl-nav-pad-y: 0;
+  --sl-nav-pad-x: var(--page-gutter);
+  --sl-sidebar-width: var(--sidebar-width);
+  --sl-content-width: var(--content-max);
+  --sl-menu-button-size: 2rem;
+}
+:root[data-theme="dark"],
+[data-theme="dark"] ::backdrop {
+  --sl-color-backdrop-overlay: rgba(0, 0, 0, 0.6);
+}
+
+/* ------------------------------------------------------------------ frame */
+body { background: var(--color-bg); color: var(--color-text); }
+.page > .header { border-bottom-color: var(--color-border); }
+.page > .header .nav-inner { max-width: none; }
+.sl-menu-button {
+  border-radius: var(--radius-sm) !important;
+  background: var(--color-bg) !important;
+  color: var(--color-text) !important;
+  border: var(--border-width) solid var(--color-border-strong) !important;
+  box-shadow: none !important;
+}
+.sl-menu-button:has(~ :popover-open) { background: var(--color-text) !important; color: var(--color-bg) !important; }
+/* On docs below 800px Starlight's sidebar button sits at the right edge; the
+   site menu moves next to it. */
+@media (max-width: 49.99rem) {
+  [data-has-sidebar] .page > .header { padding-inline-end: calc(var(--page-gutter) + var(--sl-menu-button-size) + var(--space-2)); }
+}
+
+/* ---------------------------------------------------------------- sidebar */
+.sidebar-content { padding-top: var(--space-6); gap: var(--space-6); }
+.sidebar-content .top-level > li + li { margin-top: var(--space-5); }
+.sidebar-content summary { padding: 0 var(--space-3) var(--space-2); cursor: default; }
+.sidebar-content summary .caret { display: none; }
+.sidebar-content summary .large {
+  font: var(--weight-medium) var(--text-xs)/1.4 var(--font-mono); color: var(--color-text-faint);
+  text-transform: lowercase;
+}
+.sidebar-content ul ul li { margin: 0; padding: 0; border: 0; }
+.sidebar-content ul ul ul li { margin-inline-start: var(--space-3); }
+.sidebar-content ul ul ul summary { padding-top: var(--space-2); }
+.sidebar-content a {
+  position: relative; display: block;
+  padding: 5px var(--space-3); border-radius: var(--radius-sm);
+  font: var(--weight-regular) var(--text-sm)/1.45 var(--font-sans); color: var(--color-text-muted);
+}
+.sidebar-content a.cli { font-family: var(--font-mono); }
+.sidebar-content a:hover, .sidebar-content a:focus-visible { color: var(--color-text); background: var(--color-bg-subtle); }
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:hover,
+.sidebar-content a[aria-current="page"]:focus {
+  color: var(--color-text); background: var(--color-accent-wash); font-weight: var(--weight-semibold);
+}
+.sidebar-content a[aria-current="page"]::before {
+  content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 2px; background: var(--color-indicator);
+}
+.mobile-preferences { border-top-color: var(--color-border); }
+
+/* ------------------------------------------------------- table of contents */
+.right-sidebar { border-inline-start-color: var(--color-border); }
+.right-sidebar-panel { padding: var(--space-10) var(--page-gutter) var(--space-8) var(--space-4); }
+.right-sidebar-panel h2 {
+  font: var(--weight-medium) var(--text-xs)/1.4 var(--font-mono) !important; color: var(--color-text-faint) !important;
+  text-transform: lowercase; margin-bottom: var(--space-3);
+}
+starlight-toc ul { list-style: none; padding: 0; }
+.right-sidebar-panel starlight-toc > nav > ul { border-left: var(--border-width) solid var(--color-border); }
+.right-sidebar-panel starlight-toc a {
+  display: block; padding: 4px 0 4px var(--space-3) !important; margin-left: -1px; border-left: 2px solid transparent;
+  font: var(--weight-regular) var(--text-sm)/1.4 var(--font-sans) !important; color: var(--color-text-muted);
+}
+.right-sidebar-panel starlight-toc ul ul a { padding-left: var(--space-6) !important; font-size: var(--text-xs) !important; }
+.right-sidebar-panel starlight-toc a:hover { color: var(--color-text); }
+.right-sidebar-panel starlight-toc a[aria-current="true"] { color: var(--color-text); border-left-color: var(--color-indicator); font-weight: var(--weight-semibold); }
+mobile-starlight-toc nav { background: var(--color-bg); border-bottom-color: var(--color-border); }
+mobile-starlight-toc summary { font: var(--weight-medium) var(--text-sm)/1.4 var(--font-mono); }
+mobile-starlight-toc .toggle { border-radius: var(--radius-sm); border-color: var(--color-border-strong); color: var(--color-text); }
+mobile-starlight-toc .dropdown { background: var(--color-surface); border-color: var(--color-border-strong); box-shadow: var(--shadow-overlay); }
+
+/* --------------------------------------------------------------- page head */
+.content-panel { border-top-color: var(--color-border); }
+.content-panel + .content-panel { border-top: 0; }
+.lc-crumbs {
+  display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4);
+  font: var(--weight-regular) var(--text-xs)/1.5 var(--font-mono); color: var(--color-text-faint);
+}
+.lc-crumbs a { color: var(--color-text-muted); text-decoration: none; }
+.lc-crumbs a:hover { color: var(--color-text); text-decoration: underline; text-decoration-color: var(--color-link-decoration); }
+#_top {
+  margin-top: var(--space-3);
+  font: var(--weight-semibold) var(--text-2xl)/1.15 var(--font-mono);
+  letter-spacing: -0.03em; color: var(--color-text);
+}
+.lc-applies { margin-top: var(--space-3); font: var(--weight-regular) var(--text-xs)/1.4 var(--font-mono); color: var(--color-text-faint); }
+.lc-page-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.lc-action {
+  display: inline-flex; align-items: center; gap: 6px; height: 2rem; padding: 0 var(--space-3);
+  font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-text-muted);
+  background: transparent; border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-sm);
+  text-decoration: none; cursor: pointer;
+}
+.lc-action[hidden] { display: none; }
+.lc-action:hover { color: var(--color-text); border-color: var(--color-text); background: var(--color-bg-subtle); }
+
+/* ----------------------------------------------------------------- content */
+.sl-markdown-content { color: var(--color-text); }
+.sl-markdown-content :is(p, li) { max-width: var(--measure); }
+.sl-markdown-content > p:first-child {
+  font-size: var(--text-lg); line-height: 1.5; color: var(--color-text-muted); text-wrap: pretty;
+}
+.sl-markdown-content .sl-heading-wrapper.level-h2 {
+  margin-top: var(--space-16); padding-top: var(--space-6); border-top: var(--border-width) solid var(--color-border);
+}
+.sl-markdown-content h2 {
+  font-size: var(--text-xl); line-height: var(--leading-heading); letter-spacing: var(--tracking-heading); font-weight: var(--weight-bold);
+}
+.sl-markdown-content .sl-heading-wrapper.level-h3 { margin-top: var(--space-10); }
+.sl-markdown-content h3 { font-size: var(--text-md); font-weight: var(--weight-bold); letter-spacing: -0.01em; }
+.sl-markdown-content h4 { font-size: var(--text-base); font-weight: var(--weight-bold); }
+.sl-markdown-content :is(h2, h3, h4) code { font-size: 0.9em; }
+.sl-markdown-content li::marker { color: var(--color-text-faint); }
+.sl-markdown-content .sl-anchor-link { color: var(--color-text-faint); }
+.sl-markdown-content .sl-anchor-link:hover { color: var(--color-text); }
+.sl-markdown-content hr { border-color: var(--color-border); }
+.sl-markdown-content strong { color: var(--color-text); font-weight: var(--weight-semibold); }
+.sl-markdown-content blockquote { border-inline-start: 2px solid var(--color-border-strong); color: var(--color-text-muted); padding-inline-start: var(--space-4); }
+
+/* A blockquote that opens with a bold label is a callout (content book 1.5). */
+.sl-markdown-content blockquote:has(> p:first-child > strong:first-child) {
+  border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-bg-subtle); padding: var(--space-4) var(--space-5); color: var(--color-text);
+}
+.sl-markdown-content blockquote:has(> p:first-child > strong:first-child) > p:first-child > strong:first-child {
+  font: var(--weight-semibold) var(--text-sm)/1.4 var(--font-mono);
+}
+
+/* Tables: a bordered surface; the head is mono lowercase on bg-subtle. */
+.sl-markdown-content table {
+  display: block; max-width: 100%; overflow-x: auto; border-collapse: separate; border-spacing: 0;
+  border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface);
+  font-size: var(--text-code); line-height: 1.5;
+}
+.sl-markdown-content :is(th, td) {
+  text-align: left; vertical-align: top; padding: var(--space-3) var(--space-4); border: 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+.sl-markdown-content tr:last-child td { border-bottom: 0; }
+.sl-markdown-content th {
+  font: var(--weight-medium) var(--text-xs)/1.4 var(--font-mono); color: var(--color-text-muted);
+  background: var(--color-bg-subtle); white-space: nowrap;
+}
+.sl-markdown-content td:first-child { white-space: nowrap; }
+.sl-markdown-content td:first-child code { font-weight: var(--weight-semibold); }
+.sl-markdown-content td code, .sl-markdown-content th code { background: none; border: 0; padding: 0; font-size: 0.92em; }
+.sl-markdown-content tr { background: none; }
+
+/* ------------------------------------------------- asides as rustc callouts */
+/* Starlight's :::note / :::tip / :::caution / :::danger render as note: help:
+   warning: error:. The default titles are those words (src/content/i18n/en.json);
+   a custom title gets the level in front of it. */
+.starlight-aside {
+  border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-bg-subtle); padding: var(--space-4) var(--space-5); color: var(--color-text);
+}
+.starlight-aside__icon { display: none; }
+.starlight-aside__title {
+  font: var(--weight-semibold) var(--text-sm)/1.4 var(--font-mono) !important; color: var(--color-text) !important;
+  gap: 0 !important;
+}
+.starlight-aside__title + .starlight-aside__content { margin-top: var(--space-2); }
+.starlight-aside__content a { color: var(--color-text) !important; }
+.starlight-aside--note:not([aria-label="note:"]) .starlight-aside__title::before { content: "note:\00a0"; }
+.starlight-aside--tip { background: var(--color-accent-wash); border-color: var(--color-accent-ink); }
+.starlight-aside--tip .starlight-aside__title { color: var(--color-accent-ink) !important; }
+.starlight-aside--tip:not([aria-label="help:"]) .starlight-aside__title::before { content: "help:\00a0"; }
+.starlight-aside--caution { background: var(--color-warning-wash); border-color: var(--color-warning); }
+.starlight-aside--caution .starlight-aside__title { color: var(--color-warning) !important; }
+.starlight-aside--caution:not([aria-label="warning:"]) .starlight-aside__title::before { content: "warning:\00a0"; }
+.starlight-aside--danger { background: var(--color-danger-wash); border-color: var(--color-danger); }
+.starlight-aside--danger .starlight-aside__title { color: var(--color-danger) !important; }
+.starlight-aside--danger:not([aria-label="error:"]) .starlight-aside__title::before { content: "error:\00a0"; }
+
+/* ----------------------------------------------------- code (Expressive Code) */
+/* A file follows the theme; a session (terminal frame) is always dark and
+   always uses the dark theme's token colours (EC style variant 0). */
+.expressive-code .frame { box-shadow: none; }
+.expressive-code .frame pre { border-color: var(--color-border); }
+.expressive-code pre[data-language]::before { content: none; }
+.expressive-code .frame.has-title:not(.is-terminal) .header,
+.expressive-code .frame:not(.is-terminal) .header { border-color: var(--color-border); }
+.expressive-code .frame.is-terminal .header {
+  background: var(--term-bar); color: var(--term-muted); border: var(--border-width) solid var(--term-border); border-bottom: 0;
+  font-family: var(--font-mono); font-size: var(--text-xs);
+}
+.expressive-code .frame.is-terminal .header::before { display: none; }
+.expressive-code .frame.is-terminal pre {
+  background: var(--term-bg); color: var(--term-text); border-color: var(--term-border);
+}
+.expressive-code .frame.is-terminal .ec-line :where(span[style^='--']:not([class])) {
+  color: var(--0, inherit); font-style: var(--0fs, inherit); font-weight: var(--0fw, inherit);
+}
+.expressive-code .frame.is-terminal .copy button { color: var(--term-muted); }
+.expressive-code .frame.is-terminal .copy button::after { background-color: currentColor; }
+.expressive-code .copy button { border-radius: var(--radius-sm); }
+.expressive-code .frame:not(.is-terminal) pre { background: var(--color-code-bg); }
+.sl-markdown-content .expressive-code { margin-top: var(--space-5); }
+
+/* ------------------------------------------------------------- page foot */
+.lc-page-foot { margin-top: var(--space-16); }
+.lc-next {
+  display: block; padding: var(--space-4) var(--space-5); border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md); text-decoration: none; color: var(--color-text);
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+}
+.lc-next:hover { border-color: var(--color-text); background: var(--color-surface); }
+.lc-next .dir { display: block; font: var(--weight-regular) var(--text-xs)/1.4 var(--font-mono); color: var(--color-text-faint); }
+.lc-next .ttl { display: block; margin-top: var(--space-1); font: var(--weight-semibold) var(--text-base)/1.4 var(--font-mono); }
+.lc-page-meta {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-8);
+  padding-top: var(--space-4); border-top: var(--border-width) solid var(--color-border);
+  font: var(--weight-regular) var(--text-xs)/1.5 var(--font-mono); color: var(--color-text-faint);
+}
+.lc-page-meta p { margin: 0; }
+.lc-page-meta a { color: var(--color-text-muted); }
+.lc-page-meta a:hover { color: var(--color-text); }
+.content-panel .site-footer { margin-top: var(--space-16); }
+.content-panel .footer-brand { grid-column: 1 / -1; }
+.content-panel .footer-col { grid-column: span 3; }
+.content-panel .footer-grid { padding-block: var(--space-8) var(--space-6); }
+@media (max-width: 47.99rem) {
+  .content-panel .footer-col { grid-column: span 6; }
+}
+
+/* --------------------------------------------------------------- changelog */
+.lc-release {
+  display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: var(--grid-gap);
+  border-top: var(--border-width) solid var(--color-text); padding-top: var(--space-6); margin-top: var(--space-10) !important;
+}
+.lc-release + .lc-release { border-top-color: var(--color-border); }
+.lc-release > * { margin: 0 !important; }
+.lc-release-meta { position: sticky; top: calc(var(--nav-height) + var(--space-6)); align-self: start; }
+.lc-release-meta .sl-heading-wrapper.level-h2 { margin: 0; padding: 0; border: 0; }
+.lc-release-meta h2 { font: var(--weight-semibold) var(--text-xl)/1.1 var(--font-mono); letter-spacing: -0.03em; }
+.lc-release-meta p { margin-top: var(--space-2) !important; font: var(--weight-regular) var(--text-sm)/1.4 var(--font-mono); color: var(--color-text-faint); max-width: none; }
+.lc-release-meta p:nth-of-type(2):not(:has(a)) {
+  display: inline-block; font: var(--weight-medium) var(--text-2xs)/1 var(--font-mono);
+  padding: 4px 6px 3px; border-radius: var(--radius-sm); color: var(--color-on-accent); background: var(--color-accent);
+}
+.lc-release-meta p:last-child { font-size: var(--text-xs); }
+.lc-release-body .sl-heading-wrapper.level-h3 { margin: 0; display: block; }
+.lc-release-body .sl-heading-wrapper.level-h3 ~ .sl-heading-wrapper.level-h3 { margin-top: var(--space-6); }
+.lc-release-body h3 {
+  font: var(--weight-semibold) var(--text-xs)/1.4 var(--font-mono); color: var(--color-text-muted);
+  padding-bottom: var(--space-2); border-bottom: var(--border-width) solid var(--color-border); letter-spacing: 0;
+}
+.lc-release-body .sl-anchor-link { display: none; }
+.lc-release-body ul { list-style: none; padding: 0; margin-top: var(--space-2) !important; }
+.lc-release-body li { padding-block: 6px; margin: 0 !important; border-bottom: var(--border-width) dashed var(--color-border); max-width: none; }
+.lc-changelog-foot { margin-top: var(--space-10) !important; font: var(--weight-regular) var(--text-xs)/1.5 var(--font-mono); color: var(--color-text-faint); }
+.lc-changelog-foot p { font-size: inherit !important; color: inherit !important; }
+@media (max-width: 59.99rem) {
+  .lc-release { grid-template-columns: minmax(0, 1fr); }
+  .lc-release-meta { position: static; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); }
+  .lc-release-meta p { margin-top: 0 !important; }
+}
+.sl-markdown-content table:focus-visible { box-shadow: var(--shadow-focus); }
+/* `:::note[Note]` says the level twice; show it once as `note:`. */
+.starlight-aside--note[aria-label="Note"] .starlight-aside__title { font-size: 0 !important; }
+.starlight-aside--note[aria-label="Note"] .starlight-aside__title::before { content: "note:"; font-size: var(--text-sm); }

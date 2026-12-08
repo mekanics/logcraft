@@ -1,0 +1,59 @@
+---
+// Copy buttons on the marketing artifacts (content book 8.4). One live region
+// announces the result; buttons stay hidden without JavaScript.
+---
+<p class="sr-only" aria-live="polite" id="copy-status"></p>
+<script>
+  const status = document.getElementById('copy-status');
+  const isMac = /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform);
+  document.querySelectorAll<HTMLButtonElement>('[data-copy-btn]').forEach((b) => (b.hidden = false));
+
+  function fallbackCopy(text: string): boolean {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    Object.assign(area.style, { position: 'fixed', opacity: '0' });
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {}
+    area.remove();
+    return ok;
+  }
+
+  document.addEventListener('click', async (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('[data-copy-btn]');
+    if (!button) return;
+    const text = button.dataset.copy ?? '';
+    const label = button.querySelector('.copy-label');
+    const idle = label?.getAttribute('data-idle') ?? label?.textContent ?? '';
+    label?.setAttribute('data-idle', idle);
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      ok = fallbackCopy(text);
+    }
+    const message = ok ? 'Copied' : `Press ${isMac ? '⌘C' : 'Ctrl+C'} to copy`;
+    if (label) label.textContent = message;
+    // A button may name a longer result for screen readers (data-copied).
+    if (status) status.textContent = ok ? (button.dataset.copied ?? message) : message;
+    if (ok) button.dataset.state = 'done';
+    else {
+      // Select the block so the reader can copy it by hand.
+      const pre = button.closest('figure')?.querySelector('pre') ?? document.getElementById(button.dataset.copyFallback ?? '');
+      pre?.closest('details')?.setAttribute('open', '');
+      if (pre) getSelection()?.selectAllChildren(pre);
+    }
+    window.clearTimeout(Number(button.dataset.timer));
+    button.dataset.timer = String(
+      window.setTimeout(() => {
+        delete button.dataset.state;
+        if (label) label.textContent = idle;
+      }, 2000),
+    );
+  });
+</script>

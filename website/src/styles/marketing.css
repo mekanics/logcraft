@@ -1,0 +1,352 @@
+/*
+ * Bespoke pages: Home, Why logcraft, 404. Layout from DESIGN.md sections 5
+ * and 11: a 12-column grid, a sticky numbered gutter, hairline rules.
+ */
+*, *::before, *::after { box-sizing: border-box; }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--nav-height) + var(--space-6));
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body.lc-marketing {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-prose);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+:where(.lc-marketing) :where(h1, h2, h3, h4, p, ul, ol, dl, dd, figure, pre) { margin: 0; }
+:where(.lc-marketing) :where(ul, ol)[role="list"] { list-style: none; padding: 0; }
+:where(.lc-marketing) button { font: inherit; color: inherit; }
+:where(.lc-marketing) a { color: inherit; }
+.lc-marketing main:focus { outline: none; }
+.wrap { max-width: var(--page-max); margin-inline: auto; padding-inline: var(--page-gutter); }
+
+/* Starlight utility classes the shared Search component expects (Starlight's
+   util.css is not loaded on these pages). */
+.lc-marketing .sl-flex { display: flex; }
+.lc-marketing .sl-hidden { display: none; }
+@media (min-width: 50rem) {
+  .lc-marketing .md\:sl-flex { display: flex; }
+  .lc-marketing .md\:sl-block { display: block; }
+  .lc-marketing .md\:sl-hidden { display: none; }
+}
+
+/* Highlighter: a marker swipe on paper, a full selection block on dark. */
+.hl {
+  background: linear-gradient(transparent 56%, var(--color-accent) 56%, var(--color-accent) 92%, transparent 92%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding-inline: 0.06em;
+  margin-inline: -0.06em;
+}
+:root[data-theme="dark"] .hl { background: var(--color-accent); color: var(--color-on-accent); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hl { background: var(--color-accent); color: var(--color-on-accent); }
+}
+
+/* Prose blocks rendered from Markdown */
+.sect-prose > * + * { margin-top: var(--space-4); }
+.sect-prose :is(p, li) { max-width: var(--measure); }
+.sect-prose :is(ul, ol) { padding-left: 1.25em; }
+.sect-prose li + li { margin-top: var(--space-2); }
+.sect-prose li::marker { color: var(--color-text-faint); }
+.sect-prose a, .figure-note a { color: var(--color-text); text-decoration-line: underline; text-decoration-color: var(--color-link-decoration); text-decoration-thickness: 2px; text-underline-offset: 0.22em; }
+.sect-prose a:hover, .figure-note a:hover { background: var(--color-accent); color: var(--color-on-accent); text-decoration-color: var(--color-on-accent); }
+.sect-prose strong { font-weight: var(--weight-semibold); }
+.link.more::after { content: " →"; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }
+
+/* ===================================================================== hero */
+.hero {
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--grid-gap);
+  padding-block: var(--space-16) var(--space-20); align-items: start;
+}
+.hero-copy { grid-column: 1 / span 5; padding-top: var(--space-4); }
+.hero-term { grid-column: 6 / span 7; min-width: 0; }
+.eyebrow {
+  display: flex; flex-wrap: wrap; gap: 0 var(--space-2);
+  font: var(--weight-regular) var(--text-sm)/1.6 var(--font-mono); color: var(--color-text-muted);
+  margin-bottom: var(--space-6) !important;
+}
+.eyebrow .sep { color: var(--color-text-faint); }
+.hero h1 {
+  font-size: var(--text-display); line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display); font-weight: var(--weight-bold);
+  text-wrap: balance;
+}
+.lede {
+  margin-top: var(--space-6) !important; font-size: var(--text-md); line-height: 1.6; color: var(--color-text-muted);
+  max-width: 34rem; text-wrap: pretty;
+}
+.lede code { color: var(--color-text); background: none; border: 0; padding: 0; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-8); }
+/* The H1 holds `CHANGELOG.md`, one 12-character word: it must fit the hero
+   column at every width, so it scales with the viewport below the display size. */
+.hero h1 { font-size: clamp(2.25rem, 4vw, var(--text-display)); overflow-wrap: anywhere; }
+@media (max-width: 59.99rem) { .hero h1 { font-size: clamp(2.25rem, 7.5vw, var(--text-display)); } }
+@media (max-width: 74.99rem) {
+  .hero-copy { grid-column: 1 / span 6; }
+  .hero-term { grid-column: 7 / span 6; }
+}
+@media (max-width: 59.99rem) {
+  .hero { padding-block: var(--space-10) var(--space-16); }
+  .hero-copy, .hero-term { grid-column: 1 / -1; }
+  .hero-term { margin-top: var(--space-4); }
+}
+
+/* Why: a plain page head instead of the hero. */
+.page-hero { padding-block: var(--space-16) var(--space-12); max-width: 52rem; }
+.page-hero h1 {
+  font-size: var(--text-display); line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display); font-weight: var(--weight-bold);
+}
+.page-hero .lede { max-width: 44rem; }
+.page-hero .lede p { margin: 0; }
+
+/* ====================================================== numbered sections */
+.sect {
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--grid-gap);
+  border-top: var(--border-width) solid var(--color-border);
+  padding-block: var(--space-10) var(--section-gap);
+}
+.sect-gutter {
+  grid-column: span 2; align-self: start;
+  position: sticky; top: calc(var(--nav-height) + var(--space-6));
+  font: var(--weight-regular) var(--text-sm)/1.5 var(--font-mono); color: var(--color-text-muted);
+}
+.sect-no { display: block; color: var(--color-text); font-weight: var(--weight-semibold); }
+.sect-body { grid-column: 3 / -1; min-width: 0; }
+.sect h2 {
+  font-size: var(--text-3xl); line-height: var(--leading-heading); letter-spacing: var(--tracking-heading);
+  font-weight: var(--weight-bold); max-width: 22ch; text-wrap: balance;
+}
+.sect h2 code { font-size: 0.82em; font-weight: var(--weight-semibold); background: none; border: 0; padding: 0; letter-spacing: -0.03em; white-space: normal; }
+.sect h2 + .sect-prose, .sect h2 + .split, .sect h2 + .loop, .sect h2 + .faq { margin-top: var(--space-8); }
+.sect-body > .sect-prose { font-size: var(--text-md); color: var(--color-text-muted); max-width: 44rem; }
+.sect-body > .sect-prose code { color: var(--color-text); }
+.prose-cols { margin-top: var(--space-8); }
+.sect-link { margin-top: var(--space-8) !important; font: var(--weight-medium) var(--text-sm)/1.5 var(--font-mono); }
+.split { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--grid-gap); margin-top: var(--space-10); }
+.split--flush { margin-top: 0; }
+.split > * { min-width: 0; }
+.col-4 { grid-column: span 4; }
+.col-5 { grid-column: span 5; }
+.col-6 { grid-column: span 6; }
+.sect--cta { border-top: 0; padding-top: 0; }
+.sect--cta .sect-body { grid-column: 3 / -1; }
+@media (max-width: 59.99rem) {
+  .sect { padding-block: var(--space-8) var(--section-gap); }
+  .sect-gutter { grid-column: 1 / -1; position: static; display: flex; gap: var(--space-2); }
+  .sect-no::after { content: " /"; color: var(--color-text-faint); font-weight: var(--weight-regular); }
+  .sect-body, .sect--cta .sect-body { grid-column: 1 / -1; }
+  .sect h2 { font-size: var(--text-2xl); }
+  .split { grid-template-columns: minmax(0, 1fr); margin-top: var(--space-8); }
+  .split--flush { margin-top: 0; }
+  .col-4, .col-5, .col-6 { grid-column: 1 / -1; }
+}
+
+/* the loop: three spec rows, each with its own artifacts */
+.loop { border-bottom: var(--border-width) solid var(--color-border); }
+.loop-row {
+  display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--grid-gap);
+  padding-block: var(--space-8); border-top: var(--border-width) solid var(--color-border);
+}
+.loop-row > * { min-width: 0; }
+.loop-cmd { grid-column: span 4; }
+.loop-art { grid-column: span 6; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }
+.loop-cmd h3 { font: var(--weight-semibold) var(--text-lg)/1.3 var(--font-mono); letter-spacing: -0.01em; }
+.loop-text { margin-top: var(--space-3); color: var(--color-text-muted); }
+.loop-text > * + * { margin-top: var(--space-3); }
+.loop-text code { color: var(--color-text); }
+@media (max-width: 59.99rem) {
+  .loop-row { grid-template-columns: minmax(0, 1fr); }
+  .loop-cmd, .loop-art { grid-column: 1 / -1; }
+}
+
+/* agent contract: a spec list with an ink rule on top */
+.spec { margin-top: var(--space-8) !important; border-top: var(--border-width) solid var(--color-text); }
+.spec li { padding-block: var(--space-4); border-bottom: var(--border-width) solid var(--color-border); color: var(--color-text-muted); }
+.spec li strong { display: block; color: var(--color-text); font: var(--weight-semibold) var(--text-sm)/1.4 var(--font-mono); margin-bottom: var(--space-1); }
+.spec li code { color: var(--color-text); }
+
+/* versions table */
+.sect .table-wrap { margin: 0; }
+.sect .tbl td:first-child { min-width: 9rem; color: var(--color-text); }
+.sect .tbl td:first-child code { font-weight: var(--weight-semibold); }
+.sect .tbl td + td { min-width: 12rem; }
+
+/* proof links side by side */
+.proof-links { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); margin-top: var(--space-8) !important; font: var(--weight-medium) var(--text-sm)/1.5 var(--font-mono); }
+
+/* FAQ: each question is a spec row */
+.faq { border-top: var(--border-width) solid var(--color-text); }
+.faq-row {
+  display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--grid-gap);
+  padding-block: var(--space-6); border-bottom: var(--border-width) solid var(--color-border);
+}
+.faq-row h3 { grid-column: span 4; font: var(--weight-semibold) var(--text-base)/1.45 var(--font-sans); }
+.faq-row h3 code { font-size: 0.85em; }
+.faq-row .sect-prose { grid-column: span 6; color: var(--color-text-muted); }
+.faq-row .sect-prose code { color: var(--color-text); }
+@media (max-width: 59.99rem) {
+  .faq-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .faq-row h3, .faq-row .sect-prose { grid-column: 1 / -1; }
+}
+
+/* Why: the comparison table spans the body; logcraft's column is in marker wash. */
+.sect--compared .table-wrap { margin-top: 0; }
+
+.sect--compared .tbl tbody td:first-child { min-width: 11rem; white-space: normal; color: var(--color-text); font-family: var(--font-mono); font-size: var(--text-sm); }
+.sect--compared .tbl tbody td:first-child strong { font-weight: var(--weight-semibold); }
+.sect--compared .tbl :is(th, td):nth-child(2) { background: var(--color-accent-wash); color: var(--color-text); }
+.sect--compared .tbl thead a { color: var(--color-text-muted); }
+.sect--compared .tbl thead a:hover { color: var(--color-on-accent); }
+.sect--built-around ol { padding-left: 0; list-style: none; counter-reset: built; border-top: var(--border-width) solid var(--color-text); }
+.sect--built-around ol > li { counter-increment: built; position: relative; padding: var(--space-4) 0 var(--space-4) 3rem; border-bottom: var(--border-width) solid var(--color-border); margin: 0; max-width: none; }
+.sect--built-around ol > li::before { content: counter(built, decimal-leading-zero); position: absolute; left: 0; top: var(--space-4); font: var(--weight-semibold) var(--text-sm)/1.65 var(--font-mono); color: var(--color-text-faint); }
+.sect--built-around ol > li strong { font-family: var(--font-mono); font-size: var(--text-sm); }
+
+/* ========================================================= final call band */
+.cta-band { background: var(--color-bg-subtle); border-top: var(--border-width) solid var(--color-border); }
+.cta-inner { padding-block: var(--space-20); display: grid; gap: var(--space-5); justify-items: start; }
+.cta-inner h2 { font-size: var(--text-3xl); line-height: var(--leading-heading); letter-spacing: var(--tracking-heading); font-weight: var(--weight-bold); max-width: 22ch; }
+.cta-inner .sect-prose { font-size: var(--text-md); color: var(--color-text-muted); }
+.cta-inner .sect-prose code { color: var(--color-text); }
+@media (max-width: 59.99rem) { .cta-inner h2 { font-size: var(--text-2xl); } }
+
+/* ===================================================================== 404 */
+.nf { padding-block: var(--space-16) var(--space-24); max-width: 44rem; margin-inline: 0; }
+@media (min-width: 60rem) { .nf { padding-inline-start: calc(var(--page-gutter) + (100vw - min(100vw, var(--page-max))) / 2); } }
+.nf > * + * { margin-top: var(--space-5); }
+.code-404 { font: var(--weight-semibold) var(--text-sm)/1 var(--font-mono); color: var(--color-text-faint); }
+.nf h1 { margin-top: var(--space-3) !important; font-size: var(--text-2xl); line-height: 1.1; letter-spacing: var(--tracking-heading); font-weight: var(--weight-bold); }
+.nf p { color: var(--color-text-muted); max-width: var(--measure); }
+.nf-search {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  height: 2.75rem; width: min(100%, 24rem); padding: 0 var(--space-2) 0 var(--space-3);
+  font: var(--weight-regular) var(--text-sm)/1 var(--font-mono); color: var(--color-text-muted);
+  background: var(--color-surface); border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm); cursor: pointer;
+}
+.nf-search[hidden] { display: none; }
+.nf-search kbd { margin-left: auto; }
+.nf-search:hover { border-color: var(--color-text); color: var(--color-text); }
+.nf-links { display: grid; gap: var(--space-2); font: var(--weight-regular) var(--text-sm)/1.5 var(--font-mono); }
+
+/* footer on marketing pages: the ink rule runs the full width */
+.footer-outer { border-top: var(--border-width) solid var(--color-text); }
+.lc-marketing .site-footer { border-top: 0; }
+
+/* Why: the comparison table takes the whole body width; the "built around"
+   points read as spec rows with the claim on its own line. */
+.sect--compared .sect-prose { max-width: none; }
+.sect--compared .tbl th, .sect--compared .tbl td { min-width: 9rem; }
+.sect-body > .sect-prose strong { color: var(--color-text); }
+.sect--built-around ol > li strong { display: block; margin-bottom: var(--space-1); }
+
+/* ============================================================ hero install */
+/* The install field (DESIGN.md section 11, Hero): tabs of copyable commands. */
+.install-field { margin-top: var(--space-8); max-width: 34rem; }
+.install-label { font: var(--weight-medium) var(--text-xs)/1.4 var(--font-mono); color: var(--color-text-muted); }
+.install-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
+.install-tabs[hidden] { display: none; }
+.install-tabs button {
+  height: 2rem; padding: 0 var(--space-3); cursor: pointer;
+  font: var(--weight-medium) var(--text-xs)/1 var(--font-mono); color: var(--color-text-muted);
+  background: transparent; border: var(--border-width) solid transparent; border-radius: var(--radius-sm);
+}
+.install-tabs button:hover { color: var(--color-text); border-color: var(--color-border-strong); }
+.install-tabs button[aria-selected="true"] { color: var(--color-text); background: var(--color-bg-subtle); border-color: var(--color-border-strong); }
+.install-panel { margin-top: var(--space-2); }
+.install-panel[hidden] { display: none; }
+.install-name { margin-top: var(--space-3) !important; font: var(--weight-medium) var(--text-xs)/1.4 var(--font-mono); color: var(--color-text); }
+.install-name[hidden] { display: none; }
+.install-cmd {
+  display: flex; align-items: center; gap: var(--space-2); margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--term-bg); color: var(--term-text);
+  border: var(--border-width) solid var(--term-border); border-radius: var(--radius-md);
+}
+.install-cmd pre { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--weight-medium) var(--text-code)/1.6 var(--font-mono); }
+@media (max-width: 39.99rem) {
+  .install-cmd .copy-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+.install-cmd code { font: inherit; background: none; border: 0; padding: 0; color: inherit; }
+.install-cmd .p { color: var(--term-prompt); user-select: none; -webkit-user-select: none; }
+.install-cmd .copy { color: var(--term-muted); }
+.install-cmd .copy[data-state="done"] { color: var(--term-ok); }
+.install-link { padding-block: var(--space-2); font: var(--weight-medium) var(--text-sm)/1.5 var(--font-mono); }
+.install-note { margin-top: var(--space-2) !important; font-size: var(--text-sm); color: var(--color-text-muted); }
+.install-more { margin-top: var(--space-2) !important; font: var(--weight-regular) var(--text-xs)/1.5 var(--font-mono); color: var(--color-text-muted); }
+
+/* A button that copies: the copy icon turns into a check for two seconds. */
+.btn[hidden] { display: none; }
+.btn--copy .i-check { display: none; }
+.btn--copy[data-state="done"] .i-copy { display: none; }
+.btn--copy[data-state="done"] .i-check { display: block; }
+
+/* The setup prompt the agent button copies, readable before it is copied. */
+.agent-prompt { margin-top: var(--space-4); max-width: 34rem; }
+.agent-prompt summary { cursor: pointer; width: fit-content; font: var(--weight-regular) var(--text-xs)/1.5 var(--font-mono); color: var(--color-text-muted); }
+.agent-prompt summary:hover { color: var(--color-text); }
+.agent-prompt pre {
+  margin-top: var(--space-2); padding: var(--space-4); max-height: 20rem; overflow: auto;
+  font: var(--weight-regular) var(--text-xs)/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--color-code-bg); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md);
+}
+.agent-prompt code { font: inherit; background: none; border: 0; padding: 0; }
+
+/* ======================================================= 01: before/after */
+.versus { margin-top: var(--space-8); }
+.versus-col h3 { margin-bottom: var(--space-3) !important; font: var(--weight-semibold) var(--text-sm)/1.4 var(--font-mono); }
+.sect-body > .versus-note { margin-top: var(--space-8); font-size: var(--text-base); }
+
+/* ================================================== alternatives: fit rows */
+.fit { margin-top: var(--space-8) !important; border-top: var(--border-width) solid var(--color-text); }
+.fit-row {
+  display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--grid-gap);
+  padding-block: var(--space-4); border-bottom: var(--border-width) solid var(--color-border);
+}
+.fit-when { grid-column: span 6; color: var(--color-text-muted); }
+.fit-use { grid-column: span 4; font: var(--weight-semibold) var(--text-sm)/1.6 var(--font-mono); color: var(--color-text); }
+.fit-use a { color: inherit; text-decoration-line: underline; text-decoration-color: var(--color-link-decoration); text-decoration-thickness: 2px; text-underline-offset: 0.22em; }
+.fit-use a:hover { background: var(--color-accent); color: var(--color-on-accent); text-decoration-color: var(--color-on-accent); }
+.fit-row--self { background: var(--color-accent-wash); padding-inline: var(--space-3); margin-inline: calc(-1 * var(--space-3)); }
+.fit-row--self .fit-when { color: var(--color-text); }
+@media (max-width: 59.99rem) {
+  .fit-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .fit-when, .fit-use { grid-column: 1 / -1; }
+}
+
+/* ======================================================= final call band */
+.cta-code { width: min(100%, 34rem); }
+.cta-inner .hero-actions { margin-top: 0; }
+.cta-inner .agent-prompt { margin-top: 0; }
+.cta-alt { font: var(--weight-medium) var(--text-sm)/1.5 var(--font-mono); }
+
+/* ============================================= Why: the comparison table */
+/* The row labels stay put while the tools scroll; on wide screens logcraft's
+   column stays put too. A shadow on the right edge says there is more. */
+.sect--compared .table-wrap {
+  background:
+    linear-gradient(to left, var(--color-surface) 30%, transparent) right center / 3rem 100% no-repeat local,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.28), transparent) right center / 1rem 100% no-repeat scroll,
+    var(--color-surface);
+}
+.sect--compared .tbl { background: transparent; }
+.sect--compared .tbl :is(th, td):first-child {
+  position: sticky; left: 0; z-index: 1; width: 11rem; min-width: 11rem; max-width: 11rem;
+  background: var(--color-surface); box-shadow: inset -1px 0 0 var(--color-border);
+}
+.sect--compared .tbl thead th:first-child { background: var(--color-bg-subtle); }
+@media (min-width: 60rem) {
+  .sect--compared .tbl :is(th, td):nth-child(2) { position: sticky; left: 11rem; z-index: 1; box-shadow: inset -1px 0 0 var(--color-border); }
+}
+.table-hint { margin-bottom: var(--space-3) !important; font: var(--weight-regular) var(--text-xs)/1.5 var(--font-mono); color: var(--color-text-muted); }
+.table-hint[hidden] { display: none; }

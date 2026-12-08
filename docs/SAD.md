@@ -511,3 +511,4 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-017](./adr/ADR-017-release-pipeline-with-dist.md) — releases are built, verified, and published by dist
 - [ADR-018](./adr/ADR-018-cargo-lock-and-workspace-versions.md) — `Cargo.lock` is a version file, and a root `Cargo.toml` releases one version
 - [ADR-019](./adr/ADR-019-crates-io-trusted-publishing.md) — the crate is published to crates.io by trusted publishing, after `announce`
+- [ADR-020](./adr/ADR-020-static-website.md) — the website is a static Astro + Starlight site in `website/`, built from the latest release

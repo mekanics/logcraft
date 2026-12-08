@@ -1,0 +1,134 @@
+name: Website
+
+# The site in website/ (ADR-020, docs/website/tech-stack.md).
+# PRs that touch it get four checks: astro check, the build, an offline link
+# check, and axe in both themes. Production is built from the latest release
+# tag and deployed to GitHub Pages after the Release workflow succeeds, or by hand.
+
+on:
+  pull_request:
+    paths: [website/**, schemas/**, CHANGELOG.md, Cargo.toml, docs/glossary.md, docs/adr/**, .github/workflows/website.yml]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag to build (default the latest vX.Y.Z), or main when no entries are pending
+        required: false
+  schedule:
+    - cron: '0 6 * * 1' # external links, weekly
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    # Release also runs on pull_request (dist plan); deploy only after a tag push that
+    # succeeded. A prerelease tag (vX.Y.Z-rc.1: head_branch holds the tag name) is
+    # skipped, not failed: the docs describe the latest release.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+       !contains(github.event.workflow_run.head_branch, '-'))
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.ref.outputs.build }}
+    env:
+      # The site root. Empty uses the default in website/site.config.mjs
+      # (https://mekanics.github.io/logcraft/). Set the repository variable
+      # SITE_URL to move to a custom domain.
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Test resolve-ref.sh
+        if: github.event_name == 'pull_request'
+        run: ./website/scripts/resolve-ref.test.sh
+      - name: Resolve the ref to build
+        id: ref
+        # A ref without website/ (v0.2.0, v0.3.0) sets build=false: every later step
+        # is skipped and the run stays green, with a notice.
+        # pull_request: the PR head (as checked out).
+        # workflow_run: head_sha, which must carry a vX.Y.Z tag (no prerelease suffix).
+        # workflow_dispatch: inputs.ref, else the latest vX.Y.Z tag. `main` is refused
+        #   while .changelogs/ holds a pending entry: main would then document unreleased behaviour.
+        # schedule: the latest vX.Y.Z tag.
+        run: ./website/scripts/resolve-ref.sh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_REF: ${{ inputs.ref }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.ref.outputs.build == 'true'
+        with: { package_json_file: website/package.json }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.ref.outputs.build == 'true'
+        with:
+          node-version-file: website/.node-version
+          cache: pnpm
+          cache-dependency-path: website/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        if: steps.ref.outputs.build == 'true'
+        working-directory: website
+      - run: pnpm check
+        if: steps.ref.outputs.build == 'true'
+        working-directory: website
+      - run: pnpm build
+        if: steps.ref.outputs.build == 'true'
+        working-directory: website
+      - name: Stage dist under the base path
+        if: steps.ref.outputs.build == 'true'
+        # Root-relative links carry the base (/logcraft/ without a custom domain),
+        # so the link check reads the site from a directory laid out like the host.
+        id: stage
+        run: |
+          base="$(cd website && node --input-type=module -e "import('./site.config.mjs').then((c) => process.stdout.write(c.base))")"
+          mkdir -p "_site${base}"
+          cp -R website/dist/. "_site${base}"
+          echo "glob=_site${base}**/*.html" >> "$GITHUB_OUTPUT"
+      - name: Internal links and anchors
+        if: steps.ref.outputs.build == 'true'
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          lycheeVersion: v0.24.2
+          # --index-files: a link to /docs/install/ resolves to its index.html, so
+          # its #fragments are checked (without it every directory link is "valid"
+          # and every fragment on one fails).
+          args: >-
+            --no-progress --include-fragments --index-files index.html --root-dir ${{ github.workspace }}/_site
+            ${{ github.event_name == 'schedule' && '--max-concurrency 4' || '--offline' }}
+            '${{ steps.stage.outputs.glob }}'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # rate limit for github.com links (schedule)
+      - name: Accessibility (axe, light and dark)
+        if: steps.ref.outputs.build == 'true' && github.event_name != 'schedule'
+        working-directory: website
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm preview --port 4321 &
+          for _ in $(seq 30); do curl -sf "http://localhost:4321$(node --input-type=module -e "import('./site.config.mjs').then((c) => process.stdout.write(c.base))")" >/dev/null && break; sleep 1; done
+          pnpm a11y
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.ref.outputs.build == 'true' && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch')
+        with: { path: website/dist }
+
+  deploy:
+    needs: build
+    if: >-
+      needs.build.outputs.build == 'true' &&
+      (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
