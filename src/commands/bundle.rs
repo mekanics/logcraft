@@ -10,7 +10,7 @@ use crate::format::{
     EntryView, FILE_HEADING,
 };
 use crate::git;
-use crate::semver::resolve_bump;
+use crate::release::next_release;
 use crate::version_file::VersionFiles;
 
 pub struct BundleArgs {
@@ -44,18 +44,16 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         }
         v.to_string()
     } else {
-        let bump = resolve_bump(&entry_list);
-        let current_version = files
-            .current()
-            .map(str::to_string)
-            .or_else(|| config.current_version.clone())
+        // `entry_list` is non-empty here, so `next` is `None` only when there is
+        // no current version.
+        next_release(&config, &files, &entry_list)?
+            .next
             .ok_or_else(|| {
                 ChangelogError::InvalidVersion(
                     "No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml.".into(),
                 )
-            })?;
-        let ver = files.parse_version(&current_version)?;
-        ver.bump(&bump).to_string()
+            })?
+            .to_string()
     };
 
     let date = Local::now().format("%Y-%m-%d").to_string();

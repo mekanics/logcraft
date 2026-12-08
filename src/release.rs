@@ -22,13 +22,15 @@ pub fn next_release(
     files: &VersionFiles,
     entries: &[Entry],
 ) -> Result<NextRelease, ChangelogError> {
-    let current = match files
-        .current()
-        .map(str::to_string)
-        .or_else(|| config.current_version.clone())
-    {
-        Some(source) => Some(files.parse_version(&source)?),
-        None => None,
+    // ADR-004: the first listed version file wins; the config value is read
+    // only when no version files are listed.
+    let current = match files.current_version()? {
+        Some(version) => Some(version),
+        None => config
+            .current_version
+            .as_deref()
+            .map(|source| files.parse_version(source))
+            .transpose()?,
     };
     // `resolve_bump` returns Patch for an empty slice. Callers must not see that
     // as a real bump: nothing pending means there is no next version.
