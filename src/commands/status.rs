@@ -3,7 +3,7 @@ use std::path::Path;
 
 use crate::commands::OutputFormat;
 use crate::config::{load_config, CHANGELOGS_DIR};
-use crate::entry::{load_entries, BumpLevel};
+use crate::entry::{load_carried_entries, load_entries, BumpLevel};
 use crate::error::ChangelogError;
 use crate::format::{to_json, StatusOutput};
 use crate::release::next_release;
@@ -14,7 +14,11 @@ pub fn run(format: OutputFormat) -> Result<(), ChangelogError> {
     let loaded = load_entries(Path::new(CHANGELOGS_DIR))?;
     let files = VersionFiles::open(&config.version_files)?;
     let entries: Vec<_> = loaded.into_iter().map(|(_, entry)| entry).collect();
-    let release = next_release(&config, &files, &entries, &[], None)?;
+    let carried: Vec<_> = load_carried_entries()?
+        .into_iter()
+        .map(|(_, entry)| entry)
+        .collect();
+    let release = next_release(&config, &files, &entries, &carried, None)?;
 
     let mut by_type = BTreeMap::new();
     for entry in &entries {
@@ -24,6 +28,7 @@ pub fn run(format: OutputFormat) -> Result<(), ChangelogError> {
     let output = StatusOutput {
         pending: entries.len(),
         by_type,
+        carried: carried.len(),
         bump: release.bump,
         current_version: release.current.map(|version| version.to_string()),
         next_version: release.next.map(|version| version.to_string()),
@@ -39,18 +44,23 @@ pub fn run(format: OutputFormat) -> Result<(), ChangelogError> {
 
 fn render_text(output: &StatusOutput) -> String {
     let mut lines = vec![format!("Unreleased entries: {}", output.pending)];
-    if output.pending == 0 {
+    if output.pending == 0 && output.carried == 0 {
         lines.push("  (none)".to_string());
         return lines.join("\n");
     }
 
-    let summary = output
-        .by_type
-        .iter()
-        .map(|(entry_type, count)| format!("{entry_type}: {count}"))
-        .collect::<Vec<_>>()
-        .join("  ");
-    lines.push(format!("  {summary}"));
+    if output.pending > 0 {
+        let summary = output
+            .by_type
+            .iter()
+            .map(|(entry_type, count)| format!("{entry_type}: {count}"))
+            .collect::<Vec<_>>()
+            .join("  ");
+        lines.push(format!("  {summary}"));
+    }
+    if output.carried > 0 {
+        lines.push(format!("Carried from prereleases: {}", output.carried));
+    }
 
     match (&output.next_version, &output.bump) {
         (Some(next), Some(bump)) => {

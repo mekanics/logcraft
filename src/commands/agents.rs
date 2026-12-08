@@ -141,6 +141,10 @@ fn cell(text: &str) -> String {
 }
 
 fn version_rule(config: &Config, cmd: &str, changelog_path: &str) -> String {
+    let release_candidate = format!(
+        "For a release candidate, run `{cmd} bundle --pre rc`; a plain `{cmd} bundle` then \
+         releases the final version with every entry since the last stable release."
+    );
     if !config.version_files.is_empty() {
         let files = config
             .version_files
@@ -149,16 +153,18 @@ fn version_rule(config: &Config, cmd: &str, changelog_path: &str) -> String {
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "Never change the version in {files} by hand. `{cmd} bundle` writes it at release time."
+            "Never change the version in {files} by hand. `{cmd} bundle` writes it at release time. \
+             {release_candidate}"
         )
     } else if config.current_version.is_some() {
         format!(
             "Never change `current_version` in `{CHANGELOGS_DIR}/config.yml` by hand. \
-             `{cmd} bundle` computes the next version at release time."
+             `{cmd} bundle` computes the next version at release time. {release_candidate}"
         )
     } else {
         format!(
-            "This project lists no version files, so `{cmd} bundle` only writes `{changelog_path}`."
+            "This project lists no version files, so `{cmd} bundle` only writes \
+             `{changelog_path}`. {release_candidate}"
         )
     }
 }

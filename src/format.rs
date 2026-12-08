@@ -22,6 +22,7 @@ pub struct EntryView {
     pub heading: String,
     pub author: Option<String>,
     pub issue_ref: Option<String>,
+    pub carried: bool,
 }
 
 impl EntryView {
@@ -34,7 +35,13 @@ impl EntryView {
             heading: resolve_heading(&entry.entry_type, config).into_owned(),
             author: entry.author.clone(),
             issue_ref: entry.issue_ref.clone(),
+            carried: false,
         }
+    }
+
+    pub fn carried(mut self) -> Self {
+        self.carried = true;
+        self
     }
 }
 
@@ -53,8 +60,12 @@ pub struct ListOutput {
 
 #[derive(Debug, Serialize)]
 pub struct StatusOutput {
+    /// Pending entries only; carried entries are counted in `carried`.
     pub pending: usize,
     pub by_type: BTreeMap<String, usize>,
+    /// Entries in `.changelogs/prerelease/`, waiting for the final release.
+    pub carried: usize,
+    /// Over pending and carried entries.
     pub bump: Option<BumpLevel>,
     pub current_version: Option<String>,
     pub next_version: Option<String>,
