@@ -15,21 +15,6 @@ pub enum CurrentSource {
     Config,
 }
 
-/// Names the source as a user would: the version file's path, or the config file.
-impl std::fmt::Display for CurrentSource {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CurrentSource::File(path) => write!(f, "{}", path.display()),
-            CurrentSource::Config => f.write_str(".changelogs/config.yml"),
-        }
-    }
-}
-
-/// thiserror reads a field named `source` as the error's cause, so
-/// `ChangelogError::CarriedOnStable { source }` needs this impl to compile.
-/// Nothing in logcraft walks error sources.
-impl std::error::Error for CurrentSource {}
-
 /// Current version, the bump from the pending and carried entries, and the version those produce.
 pub struct NextRelease {
     pub current: Option<Version>,
@@ -94,7 +79,7 @@ pub fn next_release(
             return Err(ChangelogError::CarriedOnStable {
                 count: carried.len(),
                 current: version.to_string(),
-                source: source.clone(),
+                origin: source.clone(),
             });
         }
     }
@@ -366,11 +351,11 @@ mod tests {
             ChangelogError::CarriedOnStable {
                 count,
                 current,
-                source,
+                origin,
             } => {
                 assert_eq!(count, 2);
                 assert_eq!(current, "1.0.0");
-                assert_eq!(source, CurrentSource::Config);
+                assert_eq!(origin, CurrentSource::Config);
             }
             other => panic!("expected CarriedOnStable, got {other:?}"),
         }
@@ -411,11 +396,11 @@ mod tests {
             ChangelogError::CarriedOnStable {
                 count,
                 current,
-                source,
+                origin,
             } => {
                 assert_eq!(count, 1);
                 assert_eq!(current, "1.0.0");
-                assert_eq!(source, CurrentSource::File("package.json".into()));
+                assert_eq!(origin, CurrentSource::File("package.json".into()));
             }
             other => panic!("expected CarriedOnStable, got {other:?}"),
         }

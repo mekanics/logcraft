@@ -99,11 +99,12 @@ pub enum ChangelogError {
     UnreadableEntries(Vec<(PathBuf, String)>),
 
     /// Carried entries wait for a final release, but the current version is already stable.
-    #[error("{}", carried_on_stable_message(*.count, .current, .source))]
+    #[error("{}", carried_on_stable_message(*.count, .current, .origin))]
     CarriedOnStable {
         count: usize,
         current: String,
-        source: CurrentSource,
+        /// Where the stable current version was read.
+        origin: CurrentSource,
     },
 
     /// A computed prerelease would not sort above the current version.
@@ -111,14 +112,17 @@ pub enum ChangelogError {
     NotNewer { next: String, current: String },
 }
 
-fn carried_on_stable_message(count: usize, current: &str, source: &CurrentSource) -> String {
-    match source {
-        CurrentSource::File(_) => format!(
-            ".changelogs/prerelease/ holds {count} entries but the current version {current} is not a \
-             prerelease; bundle the final release explicitly or move the entries back to .changelogs/"
+fn carried_on_stable_message(count: usize, current: &str, origin: &CurrentSource) -> String {
+    let noun = if count == 1 { "entry" } else { "entries" };
+    match origin {
+        CurrentSource::File(path) => format!(
+            ".changelogs/prerelease/ holds {count} {noun} but the current version {current} in {} \
+             is not a prerelease; bundle the final release explicitly or move the entries back to \
+             .changelogs/",
+            path.display()
         ),
         CurrentSource::Config => format!(
-            ".changelogs/prerelease/ holds {count} entries but current_version {current} in \
+            ".changelogs/prerelease/ holds {count} {noun} but current_version {current} in \
              .changelogs/config.yml is not a prerelease; set it to the last prerelease you bundled, \
              bundle the final release explicitly, or move the entries back to .changelogs/"
         ),

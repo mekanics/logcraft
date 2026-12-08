@@ -25,6 +25,11 @@ fn prepare(pre: Option<&PreTag>) -> Result<VersionOutput, ChangelogError> {
         .into_iter()
         .map(|(_, entry)| entry)
         .collect();
+    // R5: a prerelease ships something new, so `--pre` with nothing pending fails before
+    // a malformed carried entry or a missing version file can mask the empty set.
+    if pre.is_some() && entries.is_empty() {
+        return Err(ChangelogError::NoEntries);
+    }
     let carried: Vec<_> = load_carried_entries()?
         .into_iter()
         .map(|(_, entry)| entry)
