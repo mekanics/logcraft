@@ -259,6 +259,15 @@ pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError>
     }
 }
 
+/// Where entries shipped in a prerelease wait for the final release.
+pub const PRERELEASE_DIR: &str = ".changelogs/prerelease";
+
+/// Every carried entry. A missing directory is empty. Same fail-closed parsing as
+/// `load_entries` (ADR-016).
+pub fn load_carried_entries() -> Result<Vec<(PathBuf, Entry)>, ChangelogError> {
+    load_entries(Path::new(PRERELEASE_DIR))
+}
+
 pub fn save_entry(dir: &Path, entry: &Entry) -> Result<PathBuf, ChangelogError> {
     std::fs::create_dir_all(dir)?;
     let filename = generate_filename(entry);

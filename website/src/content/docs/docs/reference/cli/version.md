@@ -25,6 +25,7 @@ Usage: logcraft version [OPTIONS]
 
 Options:
       --format <FORMAT>  Output format (text or json) [default: text] [possible values: text, json]
+      --pre <ID>         Compute a prerelease version with this identifier (e.g. rc)
   -h, --help             Print help
 ```
 
@@ -37,6 +38,7 @@ Options:
 | Name | Value | Default | Description |
 | --- | --- | --- | --- |
 | `--format` | `text` or `json` | `text` | Output format (text or json) |
+| `--pre` | `<ID>` | — | Compute a prerelease version with this identifier (e.g. rc) |
 | `-h`, `--help` | — | — | Print help |
 
 <!-- generated:end -->
