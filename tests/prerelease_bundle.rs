@@ -75,7 +75,8 @@ fn read(dir: &Path, rel: &str) -> String {
     fs::read_to_string(dir.join(rel)).unwrap_or_else(|err| panic!("read {rel}: {err}"))
 }
 
-/// Every file and directory under `dir` (outside `.git`), with file bytes.
+/// Every file, directory and symlink under `dir` (outside `.git`), with file bytes and
+/// link targets. Symlinks are not followed.
 fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     fn walk(root: &Path, at: &Path, out: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
         for item in fs::read_dir(at).unwrap() {
@@ -84,7 +85,12 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
             if rel == Path::new(".git") {
                 continue;
             }
-            if path.is_dir() {
+            let meta = fs::symlink_metadata(&path).unwrap();
+            if meta.is_symlink() {
+                let target = fs::read_link(&path).unwrap();
+                let link = format!("symlink -> {}", target.display());
+                out.insert(rel, Some(link.into_bytes()));
+            } else if meta.is_dir() {
                 out.insert(rel, None);
                 walk(root, &path, out);
             } else {
