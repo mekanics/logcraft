@@ -91,6 +91,12 @@ Error: Invalid version file: pyproject.toml: project.version is dynamic; the bui
 
 Use `current_version` for such a project; see [Something else](#something-else).
 
+A prerelease current version must use the semver form, `1.0.0-rc.1`. The PEP 440 form, `1.0.0rc1`, is an error until [#138](https://github.com/mekanics/logcraft/issues/138):
+
+```text
+Error: Invalid version string: 1.0.0rc1
+```
+
 ## .NET
 
 List the MSBuild file that holds the version: a `*.csproj`, `*.fsproj`, or `*.vbproj` project, or `Directory.Build.props`. logcraft reads and writes `<Version>` and `<VersionPrefix>`; when both are present, they must agree, and `bundle` writes both:
@@ -101,7 +107,7 @@ version_files: [src/App/App.csproj]
 
 MSBuild files accept a four-part version, `X.Y.Z.B`. A bump resets the parts after the one it raises: with `<Version>1.2.3.4</Version>`, a minor bump gives `1.3.0.0`. `logcraft bundle 2.0.0.7` sets the fourth part explicitly. A four-part version is accepted only when every listed version file is an MSBuild file.
 
-A prerelease suffix in `<VersionSuffix>` is rejected:
+logcraft does not read `<VersionSuffix>` yet ([#138](https://github.com/mekanics/logcraft/issues/138)). A file that sets it is rejected:
 
 ```text
 Error: Invalid version file: App.csproj: VersionSuffix is present; prerelease versions are not supported
@@ -132,7 +138,7 @@ logcraft rejects a version file it cannot read with certainty, rather than guess
 | A `Cargo.lock` with no `Cargo.toml` next to it | `Invalid version file: Cargo.lock: Cargo.lock needs the Cargo.toml next to it, which was not found` |
 | A `pyproject.toml` with `dynamic = ["version"]` | `Invalid version file: pyproject.toml: project.version is dynamic; the build backend owns it` |
 | A `pyproject.toml` whose two versions disagree | `Invalid version file: pyproject.toml: project.version is 1.0.0 but tool.poetry.version is 1.1.0` |
-| An MSBuild file with `<VersionSuffix>` | `Invalid version file: App.csproj: VersionSuffix is present; prerelease versions are not supported` |
+| An MSBuild file with `<VersionSuffix>`, until [#138](https://github.com/mekanics/logcraft/issues/138) | `Invalid version file: App.csproj: VersionSuffix is present; prerelease versions are not supported` |
 | An MSBuild file whose `<Version>` and `<VersionPrefix>` disagree | `Invalid version file: App.csproj: Version is 1.0.0 but VersionPrefix is 1.1.0` |
 | An MSBuild file that sets `<PackageVersion>` | `Invalid version file: App.csproj: PackageVersion is set; declare Version instead` |
 
