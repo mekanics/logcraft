@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use crate::config::Config;
 use crate::entry::{BumpLevel, Entry};
 use crate::error::ChangelogError;
-use crate::semver::{resolve_bump, PreTag, Version};
+use crate::semver::{resolve_bump, PreId, PreTag, Version};
 use crate::version_file::VersionFiles;
 
 /// Where the current version was read.
@@ -30,54 +30,122 @@ impl std::fmt::Display for CurrentSource {
 /// Nothing in logcraft walks error sources.
 impl std::error::Error for CurrentSource {}
 
-/// Current version, the bump from the pending entries, and the version those two produce.
+/// Current version, the bump from the pending and carried entries, and the version those produce.
 pub struct NextRelease {
     pub current: Option<Version>,
+    /// Where `current` was read. `None` iff `current` is.
+    // Only tests read it until `status` reports it (#137).
+    #[allow(dead_code)]
     pub source: Option<CurrentSource>,
-    /// `None` iff there are no pending entries.
+    /// `None` iff pending and carried entries are both empty.
     pub bump: Option<BumpLevel>,
     /// `Some` iff `current` and `bump` are both `Some`.
     pub next: Option<Version>,
 }
 
-/// Resolve the next release from the version source and the pending entries.
+/// Resolve the next release from the version source, the pending entries, and the
+/// carried entries in `.changelogs/prerelease/`.
 ///
-/// An unparseable current version is an error. No pending entries yields
+/// An unparseable current version is an error. No pending or carried entries yields
 /// `bump: None` and `next: None` rather than `resolve_bump`'s patch default.
+///
+/// The bump `L` is the highest over pending and carried entries, and `T = C.bump(L)`.
+/// Without `pre`, the next version is `T`. With `pre = ID`, it is `T-ID.k`, where `k`
+/// continues the counter of a current `T-ID.n` and is 1 otherwise.
+///
+/// Errors, in order: `pre` with no pending entries is `NoEntries` (a prerelease ships
+/// something new); carried entries on a stable current version are `CarriedOnStable`;
+/// a computed prerelease at or below the current version is `NotNewer`.
 pub fn next_release(
     config: &Config,
     files: &VersionFiles,
     entries: &[Entry],
-    _carried: &[Entry],
-    _pre: Option<&PreTag>,
+    carried: &[Entry],
+    pre: Option<&PreTag>,
 ) -> Result<NextRelease, ChangelogError> {
+    if pre.is_some() && entries.is_empty() {
+        return Err(ChangelogError::NoEntries);
+    }
     // ADR-004: the first listed version file wins; the config value is read
     // only when no version files are listed.
-    let current = match files.current_version()? {
-        Some(version) => Some(version),
-        None => config
-            .current_version
-            .as_deref()
-            .map(|source| files.parse_version(source))
-            .transpose()?,
+    let (current, source) = match files.current_version()? {
+        Some(version) => (
+            Some(version),
+            files.paths().first().cloned().map(CurrentSource::File),
+        ),
+        None => match config.current_version.as_deref() {
+            Some(value) => (
+                Some(files.parse_version(value)?),
+                Some(CurrentSource::Config),
+            ),
+            None => (None, None),
+        },
     };
     // `resolve_bump` returns Patch for an empty slice. Callers must not see that
-    // as a real bump: nothing pending means there is no next version.
-    let bump = if entries.is_empty() {
+    // as a real bump: nothing pending or carried means there is no next version.
+    let bump = if entries.is_empty() && carried.is_empty() {
         None
     } else {
-        Some(resolve_bump(entries))
+        let all: Vec<Entry> = entries.iter().chain(carried).cloned().collect();
+        Some(resolve_bump(&all))
     };
+    if let (false, Some(version), Some(source)) = (carried.is_empty(), &current, &source) {
+        if !version.is_prerelease() {
+            return Err(ChangelogError::CarriedOnStable {
+                count: carried.len(),
+                current: version.to_string(),
+                source: source.clone(),
+            });
+        }
+    }
     let next = match (&current, &bump) {
-        (Some(version), Some(level)) => Some(version.bump(level)),
+        (Some(version), Some(level)) => {
+            let target = version.bump(level);
+            match pre {
+                Some(tag) => Some(prerelease_of(version, target, tag)?),
+                None => Some(target),
+            }
+        }
         _ => None,
     };
     Ok(NextRelease {
         current,
-        source: None,
+        source,
         bump,
         next,
     })
+}
+
+/// `target-ID.k`: `k` is one past the current counter when the current version is
+/// `target-ID.n` on the same base, and 1 otherwise. Refuses a result that is not newer.
+fn prerelease_of(
+    current: &Version,
+    target: Version,
+    tag: &PreTag,
+) -> Result<Version, ChangelogError> {
+    let same_base = (current.major, current.minor, current.patch, current.build)
+        == (target.major, target.minor, target.patch, target.build);
+    let counter = match current.pre.as_slice() {
+        [PreId::Alpha(id), PreId::Num(n)] if same_base && id == tag.as_str() => {
+            n.checked_add(1).ok_or_else(|| {
+                ChangelogError::InvalidVersion(format!(
+                    "{current}: the {id} counter cannot go past {n}"
+                ))
+            })?
+        }
+        _ => 1,
+    };
+    let next = Version {
+        pre: vec![PreId::Alpha(tag.as_str().to_string()), PreId::Num(counter)],
+        ..target
+    };
+    if next <= *current {
+        return Err(ChangelogError::NotNewer {
+            next: next.to_string(),
+            current: current.to_string(),
+        });
+    }
+    Ok(next)
 }
 
 #[cfg(test)]

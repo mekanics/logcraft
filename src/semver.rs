@@ -22,7 +22,14 @@ impl std::str::FromStr for PreTag {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(Self(s.to_string()))
+        let mut bytes = s.bytes();
+        let valid = bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+            && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if valid {
+            Ok(Self(s.to_string()))
+        } else {
+            Err("--pre must start with a letter and use only letters, digits and hyphens".into())
+        }
     }
 }
 
