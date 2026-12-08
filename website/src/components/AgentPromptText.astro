@@ -1,0 +1,14 @@
+---
+// The setup prompt behind <AgentPrompt>, in a disclosure.
+import type { AgentPrompt } from '../lib/pages';
+
+interface Props {
+  agent: AgentPrompt;
+  id: string;
+}
+const { agent, id } = Astro.props;
+---
+<details class="agent-prompt">
+  <summary>{agent.reveal}</summary>
+  <pre id={id} tabindex="0" aria-label="Setup prompt for a coding agent"><code>{agent.prompt.replace(/\n$/, '')}</code></pre>
+</details>

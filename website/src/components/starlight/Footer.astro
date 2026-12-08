@@ -1,0 +1,42 @@
+---
+// Starlight override. The bottom of every docs page (content book 8.5): the
+// Next link, the last-updated date, and the feedback link. Then the same
+// footer the marketing pages use.
+import { getCollection } from 'astro:content';
+import SiteFooter from '../SiteFooter.astro';
+import { absolute, fill, links, sitePath, twinPath } from '../../lib/site';
+
+const route = Astro.locals.starlightRoute;
+const { entry, pagination, lastUpdated } = route;
+const pagePath = entry.id === 'index' ? '/' : `/${entry.id}/`;
+
+// "Next: {page title}" uses the target page's H1, not its shorter sidebar label.
+let next: { href: string; title: string } | undefined;
+if (pagination.next) {
+  // Frontmatter `next.link` may be relative (`../install/`): resolve it against this page.
+  const target = sitePath(new URL(pagination.next.href, Astro.url).pathname);
+  const docs = await getCollection('docs');
+  const page = docs.find((d) => `/${d.id}/` === target || (d.id === 'index' && target === '/'));
+  next = { href: pagination.next.href, title: fill(page?.data.title ?? pagination.next.label) };
+}
+
+const issueUrl = `${links.issues}/new?${new URLSearchParams({
+  title: `Docs: ${fill(entry.data.title)}`,
+  body: absolute(pagePath),
+})}`;
+---
+<div class="lc-page-foot">
+  {next && (
+    <a class="lc-next" href={next.href} rel="next">
+      <span class="dir">Next:</span>
+      <span class="ttl">{next.title}</span>
+    </a>
+  )}
+  <div class="lc-page-meta">
+    {lastUpdated && (
+      <p>Last updated <time datetime={lastUpdated.toISOString()}>{lastUpdated.toISOString().slice(0, 10)}</time></p>
+    )}
+    <p>Was something wrong or missing on this page? <a href={issueUrl}>Open an issue</a></p>
+  </div>
+</div>
+<SiteFooter twin={twinPath(pagePath)} />

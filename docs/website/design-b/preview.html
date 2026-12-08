@@ -1,0 +1,1686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>logcraft — Many hands, one record (design direction B preview)</title>
+<meta name="description" content="logcraft gives every change its own changelog entry, checks for missing ones in CI, and turns the entries into the next version and CHANGELOG.md.">
+<script>
+  // Apply the stored theme before first paint, so there is no flash.
+  (function () {
+    try {
+      var t = localStorage.getItem("lc-theme");
+      if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+    } catch (e) {}
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Besley:ital,wght@0,400..900;1,400..900&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,300..800;1,8..60,300..800&display=swap">
+<style>
+/*
+ * logcraft website — Direction B, "The release ledger"
+ * Design tokens. Source of truth for colour, type, space, radius, borders,
+ * elevation, motion and layout. See DESIGN.md for rationale and the
+ * contrast table every text/background pair below was checked against.
+ *
+ * Theme model
+ *   - Light ("paper") is the :root default.
+ *   - Dark ("lamplight") applies when the OS asks for it, unless the reader
+ *     chose light; or when the reader chose dark explicitly.
+ *   - The reader's choice is stored as <html data-theme="light|dark">.
+ *
+ * Fonts (all SIL Open Font License 1.1, self-hostable)
+ *   Besley         github.com/indestructible-type/Besley   (display)
+ *   Source Serif 4 github.com/adobe-fonts/source-serif      (text, UI)
+ *   IBM Plex Mono  github.com/IBM/plex                      (code, ledger data)
+ */
+
+:root {
+  /* ---------------------------------------------------------------- type */
+  --lc-font-display: "Besley", "Rockwell", "Roboto Slab", Georgia, serif;
+  --lc-font-text: "Source Serif 4", "Source Serif Pro", "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --lc-font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Scale: 1.25 (major third) for text sizes, 1.333 above 2xl for display.
+     Fluid sizes clamp between a 360px and a 1280px viewport. */
+  --lc-text-2xs: 0.75rem;    /* 12px  mono column heads, caps labels   */
+  --lc-text-xs: 0.8125rem;   /* 13px  mono metadata, file names        */
+  --lc-text-sm: 0.9375rem;   /* 15px  UI: sidebar, TOC, table cells    */
+  --lc-text-base: 1.0625rem; /* 17px  docs prose, code at 0.88em       */
+  --lc-text-md: 1.1875rem;   /* 19px  marketing prose, lede            */
+  --lc-text-lg: 1.5rem;      /* 24px  h3                               */
+  --lc-text-xl: clamp(1.625rem, 1.4rem + 0.9vw, 2rem);      /* h2 docs  */
+  --lc-text-2xl: clamp(2rem, 1.6rem + 1.8vw, 2.75rem);      /* h1 docs, h2 home */
+  --lc-text-3xl: clamp(2.5rem, 1.8rem + 3.2vw, 4rem);       /* version numerals */
+  --lc-text-4xl: clamp(2.875rem, 1.6rem + 5.6vw, 6rem);     /* home hero */
+
+  --lc-leading-display: 1.02;
+  --lc-leading-heading: 1.15;
+  --lc-leading-ui: 1.4;
+  --lc-leading-prose: 1.62;
+  --lc-leading-code: 1.6;
+
+  --lc-weight-text: 400;
+  --lc-weight-text-strong: 600;
+  --lc-weight-display: 700;
+  --lc-weight-display-heavy: 850;
+
+  --lc-tracking-caps: 0.08em;   /* mono uppercase labels only */
+  --lc-tracking-display: -0.015em;
+
+  --lc-measure: 68ch;           /* prose line length */
+  --lc-measure-narrow: 52ch;    /* lede, hero deck */
+
+  /* --------------------------------------------------------------- space */
+  /* 4px base. Vertical rhythm moves in 8px (half a prose line). */
+  --lc-space-0: 0;
+  --lc-space-1: 0.25rem;  /*   4 */
+  --lc-space-2: 0.5rem;   /*   8 */
+  --lc-space-3: 0.75rem;  /*  12 */
+  --lc-space-4: 1rem;     /*  16 */
+  --lc-space-5: 1.5rem;   /*  24 */
+  --lc-space-6: 2rem;     /*  32 */
+  --lc-space-7: 3rem;     /*  48 */
+  --lc-space-8: 4rem;     /*  64 */
+  --lc-space-9: 6rem;     /*  96 */
+  --lc-space-10: 8rem;    /* 128 */
+  --lc-space-xs: var(--lc-space-2);
+  --lc-space-sm: var(--lc-space-4);
+  --lc-space-md: var(--lc-space-5);
+  --lc-space-lg: var(--lc-space-7);
+  --lc-space-xl: var(--lc-space-9);
+
+  /* Ledger row: the height of one ruled line in the ledger component. */
+  --lc-ledger-row: 2.75rem;  /* 44px, also the minimum touch target */
+
+  /* -------------------------------------------------------------- layout */
+  --lc-container: 80rem;                     /* 1280 */
+  --lc-gutter: clamp(1rem, 0.6rem + 2vw, 2.5rem);
+  --lc-margin-col: 11rem;                    /* the ledger's date/folio column */
+  --lc-sidebar: 16rem;
+  --lc-toc: 13rem;
+  --lc-nav-height: 4rem;
+  /* Breakpoints (for reference; CSS custom properties cannot be used in
+     media queries): sm 40rem/640, md 60rem/960, lg 75rem/1200, xl 90rem/1440 */
+
+  /* ------------------------------------------------------ radius, borders */
+  --lc-radius-0: 0;       /* rules, tables, ledger, callouts */
+  --lc-radius-1: 2px;     /* buttons, inputs, code blocks, kbd */
+  --lc-radius-2: 4px;     /* search dialog, cards */
+  --lc-hairline: 1px;
+  --lc-rule-heavy: 2px;
+  --lc-rule-double: 6px;  /* border-style: double → two 2px lines, 2px apart */
+  --lc-focus-width: 2px;
+  --lc-focus-offset: 2px;
+
+  /* -------------------------------------------------------------- motion */
+  --lc-dur-1: 120ms;   /* hover, colour */
+  --lc-dur-2: 200ms;   /* copy feedback, disclosure */
+  --lc-dur-3: 320ms;   /* dialog, drawer */
+  --lc-dur-ink: 560ms; /* the closing rule drawing, once per page */
+  --lc-stagger: 70ms;  /* ledger rows inking in */
+  --lc-ease-pen: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --lc-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --lc-z-nav: 10;
+  --lc-z-drawer: 40;
+  --lc-z-dialog: 50;
+
+  /* ------------------------------------------------- colour: light/paper */
+  color-scheme: light;
+  --lc-paper: #f4efe4;          /* page */
+  --lc-paper-raised: #fbf8f1;   /* code blocks, cards, dialog */
+  --lc-paper-sunk: #ebe4d5;     /* inline code, sidebar active, kbd */
+  --lc-ink: #1c1915;            /* body text */
+  --lc-ink-2: #4a4339;          /* secondary text */
+  --lc-ink-3: #665d50;          /* metadata, captions, placeholders */
+  --lc-rule: #d9cfbd;           /* hairlines (decorative) */
+  --lc-rule-strong: #bfb29c;    /* table head rules, card borders */
+  --lc-rule-margin: #c2705c;    /* the ledger's red margin line (decorative) */
+  --lc-border-control: #8c8070; /* input and button outlines (3:1+) */
+  --lc-accent: #a3301c;         /* register red: the one ink accent */
+  --lc-accent-hover: #842412;
+  --lc-accent-wash: #f1dccb;    /* selection, highlighted ledger row */
+  --lc-on-accent: #fbf8f1;
+  --lc-on-ink: #f4efe4;
+  --lc-success: #2d6249;        /* verdigris */
+  --lc-warning: #7f5408;        /* ochre */
+  --lc-danger: var(--lc-accent); /* shared on purpose; always labelled */
+  --lc-focus: var(--lc-accent);
+
+  /* Carbon: machine output (terminal blocks). Dark in both themes. */
+  --lc-carbon: #1f1b17;
+  --lc-carbon-ink: #ece4d4;
+  --lc-carbon-ink-2: #b1a794;
+  --lc-carbon-accent: #ee8e72;
+  --lc-carbon-ok: #8fc7a6;
+  --lc-carbon-warn: #e3b25e;
+  --lc-carbon-rule: #3a332b;
+
+  /* Syntax (on --lc-paper-raised) */
+  --lc-syn-key: var(--lc-ink);
+  --lc-syn-string: var(--lc-success);
+  --lc-syn-literal: var(--lc-accent);
+  --lc-syn-comment: var(--lc-ink-3);
+  --lc-syn-punct: var(--lc-ink-3);
+
+  /* Elevation: paper does not float. One shadow, for overlays only. */
+  --lc-shadow-0: none;
+  --lc-shadow-overlay: 0 1px 0 var(--lc-rule), 0 24px 48px -20px rgb(43 31 15 / 0.38);
+}
+
+/* ------------------------------------------------- colour: dark/lamplight */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --lc-paper: #16130f;
+    --lc-paper-raised: #1f1b16;
+    --lc-paper-sunk: #100e0b;
+    --lc-ink: #ece3d1;
+    --lc-ink-2: #bfb4a0;
+    --lc-ink-3: #a39886;
+    --lc-rule: #332d25;
+    --lc-rule-strong: #4d4438;
+    --lc-rule-margin: #8a4a36;
+    --lc-border-control: #7d7262;
+    --lc-accent: #ec8a6c;
+    --lc-accent-hover: #f3a68d;
+    --lc-accent-wash: #3a2a21;
+    --lc-on-accent: #16130f;
+    --lc-on-ink: #16130f;
+    --lc-success: #86c29e;
+    --lc-warning: #ddaa52;
+    --lc-carbon: #0d0b09;
+    --lc-carbon-ink-2: #ada390;
+    --lc-carbon-rule: #2a251f;
+    --lc-shadow-overlay: 0 0 0 1px var(--lc-rule-strong), 0 24px 48px -16px rgb(0 0 0 / 0.72);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --lc-paper: #16130f;
+  --lc-paper-raised: #1f1b16;
+  --lc-paper-sunk: #100e0b;
+  --lc-ink: #ece3d1;
+  --lc-ink-2: #bfb4a0;
+  --lc-ink-3: #a39886;
+  --lc-rule: #332d25;
+  --lc-rule-strong: #4d4438;
+  --lc-rule-margin: #8a4a36;
+  --lc-border-control: #7d7262;
+  --lc-accent: #ec8a6c;
+  --lc-accent-hover: #f3a68d;
+  --lc-accent-wash: #3a2a21;
+  --lc-on-accent: #16130f;
+  --lc-on-ink: #16130f;
+  --lc-success: #86c29e;
+  --lc-warning: #ddaa52;
+  --lc-carbon: #0d0b09;
+  --lc-carbon-ink-2: #ada390;
+  --lc-carbon-rule: #2a251f;
+  --lc-shadow-overlay: 0 0 0 1px var(--lc-rule-strong), 0 24px 48px -16px rgb(0 0 0 / 0.72);
+}
+
+/* ------------------------------------------------------- reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --lc-dur-1: 0ms;
+    --lc-dur-2: 0ms;
+    --lc-dur-3: 0ms;
+    --lc-dur-ink: 0ms;
+    --lc-stagger: 0ms;
+  }
+}
+
+
+/* =================================================================== base */
+*, *::before, *::after { box-sizing: border-box; }
+html {
+  background: var(--lc-paper);
+  color: var(--lc-ink);
+  font-family: var(--lc-font-text);
+  font-size: 100%;
+  line-height: var(--lc-leading-prose);
+  font-optical-sizing: auto;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--lc-nav-height) + var(--lc-space-4));
+}
+body { margin: 0; font-size: var(--lc-text-md); }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+img, svg { display: block; max-width: 100%; }
+p, ul, ol, figure, pre, table, h1, h2, h3, h4, dl, dd { margin: 0; }
+ul[role="list"], ol[role="list"] { list-style: none; padding: 0; }
+::selection { background: var(--lc-accent-wash); color: var(--lc-ink); }
+:focus-visible { outline: var(--lc-focus-width) solid var(--lc-focus); outline-offset: var(--lc-focus-offset); }
+a {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-color: var(--lc-accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  transition: color var(--lc-dur-1) ease, text-decoration-thickness var(--lc-dur-1) ease;
+}
+a:hover { color: var(--lc-accent); text-decoration-thickness: 2px; }
+code, kbd, samp, pre { font-family: var(--lc-font-mono); font-size: 0.86em; }
+:not(pre) > code {
+  background: var(--lc-paper-sunk);
+  padding: 0.08em 0.32em;
+  border-radius: var(--lc-radius-1);
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 0.35em;
+  border: 1px solid var(--lc-border-control);
+  border-bottom-width: 2px;
+  border-radius: var(--lc-radius-1);
+  background: var(--lc-paper-raised);
+  font-size: var(--lc-text-2xs);
+  line-height: 1.5;
+  text-align: center;
+  color: var(--lc-ink-2);
+}
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.vh {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.skip {
+  position: absolute; left: var(--lc-space-4); top: -100px; z-index: 100;
+  background: var(--lc-ink); color: var(--lc-on-ink); padding: var(--lc-space-2) var(--lc-space-4);
+  border-radius: var(--lc-radius-1); text-decoration: none; font-weight: 600;
+}
+.skip:focus { top: var(--lc-space-2); }
+.container { width: 100%; max-width: var(--lc-container); margin-inline: auto; padding-inline: var(--lc-gutter); }
+.mono { font-family: var(--lc-font-mono); }
+.caps {
+  font-family: var(--lc-font-mono);
+  font-size: var(--lc-text-2xs);
+  font-weight: 500;
+  letter-spacing: var(--lc-tracking-caps);
+  text-transform: uppercase;
+  line-height: var(--lc-leading-ui);
+}
+.num { font-variant-numeric: tabular-nums lining-nums; }
+
+/* =============================================================== masthead */
+.masthead {
+  position: sticky; top: 0; z-index: var(--lc-z-nav);
+  background: var(--lc-paper);
+  border-bottom: var(--lc-hairline) solid var(--lc-rule);
+}
+.masthead-inner {
+  display: flex; align-items: center; gap: var(--lc-space-5);
+  min-height: var(--lc-nav-height);
+}
+.brand {
+  display: inline-flex; align-items: center; gap: var(--lc-space-2);
+  text-decoration: none; color: var(--lc-ink);
+}
+.brand:hover { color: var(--lc-ink); }
+.brand-mark { width: 28px; height: 28px; flex: none; }
+.brand-word {
+  font-family: var(--lc-font-display); font-weight: var(--lc-weight-display);
+  font-size: 1.5rem; letter-spacing: -0.01em; line-height: 1;
+}
+.brand-folio {
+  font-family: var(--lc-font-mono); font-size: var(--lc-text-2xs); color: var(--lc-ink-3);
+  padding-left: var(--lc-space-2); margin-left: var(--lc-space-1);
+  border-left: var(--lc-hairline) solid var(--lc-rule-strong);
+  line-height: 1.2;
+}
+.nav { display: flex; gap: var(--lc-space-5); margin-left: var(--lc-space-4); }
+.nav a {
+  color: var(--lc-ink-2); text-decoration: none; font-size: var(--lc-text-sm);
+  padding-block: var(--lc-space-2);
+  border-bottom: 2px solid transparent;
+}
+.nav a:hover { color: var(--lc-ink); border-bottom-color: var(--lc-rule-strong); }
+.nav a[aria-current="page"] { color: var(--lc-ink); border-bottom-color: var(--lc-accent); }
+.tools { margin-left: auto; display: flex; align-items: center; gap: var(--lc-space-2); }
+.search-btn {
+  display: inline-flex; align-items: center; gap: var(--lc-space-2);
+  min-height: 40px; padding: 0 var(--lc-space-2) 0 var(--lc-space-3);
+  background: var(--lc-paper-raised); color: var(--lc-ink-3);
+  border: var(--lc-hairline) solid var(--lc-border-control); border-radius: var(--lc-radius-1);
+  font: 400 var(--lc-text-xs) var(--lc-font-mono); text-decoration: none; min-width: 13rem;
+}
+.search-btn:hover { color: var(--lc-ink); border-color: var(--lc-ink-2); }
+.search-btn kbd { margin-left: auto; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none;
+  background: transparent; color: var(--lc-ink-2);
+  border: var(--lc-hairline) solid transparent; border-radius: var(--lc-radius-1);
+  cursor: pointer; text-decoration: none;
+}
+.icon-btn:hover { color: var(--lc-ink); border-color: var(--lc-border-control); }
+.icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
+.theme-toggle .moon { display: none; }
+:root[data-theme="dark"] .theme-toggle .moon { display: block; }
+:root[data-theme="dark"] .theme-toggle .sun { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-toggle .moon { display: block; }
+  :root:not([data-theme="light"]) .theme-toggle .sun { display: none; }
+}
+.menu { display: none; position: relative; }
+.menu > summary {
+  list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: var(--lc-space-2);
+  min-height: 40px; padding: 0 var(--lc-space-3);
+  border: var(--lc-hairline) solid var(--lc-border-control); border-radius: var(--lc-radius-1);
+  font-size: var(--lc-text-sm); color: var(--lc-ink);
+}
+.menu > summary::-webkit-details-marker { display: none; }
+.menu-panel {
+  position: absolute; right: 0; top: calc(100% + var(--lc-space-2)); min-width: 15rem;
+  background: var(--lc-paper-raised); border: var(--lc-hairline) solid var(--lc-rule-strong);
+  border-top: var(--lc-rule-heavy) solid var(--lc-ink);
+  border-radius: 0 0 var(--lc-radius-2) var(--lc-radius-2);
+  box-shadow: var(--lc-shadow-overlay); padding: var(--lc-space-2) 0;
+}
+.menu-panel a { display: block; padding: var(--lc-space-3) var(--lc-space-4); text-decoration: none; font-size: var(--lc-text-md); }
+.menu-panel a + a { border-top: var(--lc-hairline) solid var(--lc-rule); }
+@media (max-width: 59.99rem) {
+  .nav { display: none; }
+  .menu { display: block; }
+  .search-btn { min-width: 0; }
+}
+@media (max-width: 39.99rem) {
+  .brand-folio { display: none; }
+  .search-btn .search-label, .search-btn kbd { display: none; }
+  .search-btn { width: 40px; padding: 0; justify-content: center; }
+  .gh-link { display: none; }
+  .masthead-inner { gap: var(--lc-space-2); }
+}
+
+/* ======================================================= folio (sections) */
+.folio { border-top: var(--lc-hairline) solid var(--lc-rule); }
+.folio-inner {
+  display: grid;
+  grid-template-columns: var(--lc-margin-col) minmax(0, 1fr);
+}
+.margin {
+  border-right: 3px double var(--lc-rule-margin);
+  padding: var(--lc-space-8) var(--lc-space-5) var(--lc-space-8) 0;
+  text-align: right;
+  color: var(--lc-ink-3);
+}
+.margin .folio-no {
+  display: block; font-family: var(--lc-font-display); font-style: italic;
+  font-size: var(--lc-text-lg); color: var(--lc-accent); line-height: 1;
+  margin-bottom: var(--lc-space-2);
+}
+.margin p { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); line-height: 1.5; }
+.margin p + p { margin-top: var(--lc-space-3); }
+.folio-body { padding: var(--lc-space-8) 0 var(--lc-space-9) var(--lc-space-7); min-width: 0; }
+.folio h2 {
+  font-family: var(--lc-font-display); font-weight: var(--lc-weight-display);
+  font-size: var(--lc-text-2xl); line-height: var(--lc-leading-heading);
+  letter-spacing: var(--lc-tracking-display);
+  max-width: 22ch; text-wrap: balance;
+}
+.folio h2 em { font-weight: 500; }
+.folio .lede {
+  margin-top: var(--lc-space-4); max-width: var(--lc-measure); color: var(--lc-ink-2);
+  text-wrap: pretty;
+}
+.prose p + p { margin-top: var(--lc-space-4); }
+@media (max-width: 39.99rem) {
+  .folio-inner { grid-template-columns: minmax(0, 1fr); }
+  .margin {
+    border-right: 0; text-align: left;
+    padding: var(--lc-space-6) 0 0;
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--lc-space-1) var(--lc-space-4);
+  }
+  .margin::before {
+    content: ""; flex: none; width: 2rem; height: 0; align-self: center;
+    border-top: 3px double var(--lc-rule-margin);
+  }
+  .margin .folio-no { margin: 0; font-size: var(--lc-text-md); }
+  .margin br { display: none; }
+  .margin p:nth-of-type(n+2) { display: none; }
+  .margin p + p { margin-top: 0; }
+  .folio-body { padding: var(--lc-space-4) 0 var(--lc-space-8); }
+}
+
+/* =================================================================== hero */
+.hero .folio-body { padding-top: var(--lc-space-7); }
+.hero h1 {
+  font-family: var(--lc-font-display); font-weight: var(--lc-weight-display-heavy);
+  font-size: var(--lc-text-4xl); line-height: var(--lc-leading-display);
+  letter-spacing: -0.025em; max-width: 12ch;
+}
+.hero h1 em { display: block; font-weight: 500; font-style: italic; letter-spacing: -0.02em; }
+.hero-grid {
+  display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: var(--lc-space-7); align-items: end; margin-top: var(--lc-space-6);
+}
+.deck { font-size: var(--lc-text-md); color: var(--lc-ink-2); max-width: var(--lc-measure-narrow); text-wrap: pretty; }
+.deck strong { color: var(--lc-ink); font-weight: 600; }
+.cta { display: flex; flex-wrap: wrap; gap: var(--lc-space-3); margin-top: var(--lc-space-5); }
+@media (max-width: 59.99rem) { .hero-grid { grid-template-columns: minmax(0, 1fr); gap: var(--lc-space-5); } }
+
+/* ================================================================ buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--lc-space-2);
+  min-height: 44px; padding: 0 var(--lc-space-5);
+  font: var(--lc-weight-text-strong) var(--lc-text-md)/1 var(--lc-font-text);
+  border-radius: var(--lc-radius-1); border: var(--lc-hairline) solid transparent;
+  text-decoration: none; cursor: pointer;
+  transition: background-color var(--lc-dur-1) ease, border-color var(--lc-dur-1) ease, color var(--lc-dur-1) ease;
+}
+.btn-primary { background: var(--lc-ink); color: var(--lc-on-ink); border-color: var(--lc-ink); }
+.btn-primary:hover { background: var(--lc-accent); border-color: var(--lc-accent); color: var(--lc-on-accent); }
+.btn-secondary { background: transparent; color: var(--lc-ink); border-color: var(--lc-border-control); }
+.btn-secondary:hover { color: var(--lc-ink); border-color: var(--lc-ink); background: var(--lc-paper-sunk); }
+.btn:active { transform: translateY(1px); }
+.arrow-link {
+  font-weight: 600; text-decoration: none; color: var(--lc-ink);
+  border-bottom: 1px solid var(--lc-accent); padding-bottom: 1px;
+}
+.arrow-link::after { content: " \2192"; color: var(--lc-accent); }
+.arrow-link:hover { border-bottom-width: 2px; }
+
+/* ================================================================= ledger */
+.ledger { margin-top: var(--lc-space-8); container-type: inline-size; }
+.ledger-cap {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+  gap: var(--lc-space-2) var(--lc-space-5); padding-bottom: var(--lc-space-3);
+  border-bottom: var(--lc-rule-heavy) solid var(--lc-ink);
+}
+.ledger-cap .title { font-family: var(--lc-font-display); font-size: var(--lc-text-lg); font-weight: 700; }
+.ledger-cap .title code { background: none; padding: 0; font-size: 0.8em; }
+.ledger-cap .aside { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink-3); }
+.ledger-cols, .ledger-row {
+  display: grid;
+  grid-template-columns: 4.25rem 6.5rem minmax(0, 1fr) 9.5rem 3.5rem;
+  column-gap: var(--lc-space-4);
+  align-items: baseline;
+}
+.ledger-cols { padding: var(--lc-space-2) 0; border-bottom: var(--lc-hairline) solid var(--lc-rule-strong); color: var(--lc-ink-3); }
+.ledger-cols span:last-child, .ledger-row .ref { text-align: right; }
+.ledger-rows { list-style: none; margin: 0; padding: 0; }
+.ledger-row {
+  min-height: var(--lc-ledger-row); padding: var(--lc-space-3) 0;
+  border-bottom: var(--lc-hairline) solid var(--lc-rule);
+}
+.ledger-row .date { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink-3); }
+.ledger-row .type { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink); }
+.ledger-row .type span { color: var(--lc-ink-3); }
+.ledger-row .entry-title { font-size: var(--lc-text-md); line-height: 1.35; }
+.ledger-row .file { display: block; margin-top: 2px; font-family: var(--lc-font-mono); font-size: var(--lc-text-2xs); color: var(--lc-ink-3); overflow-wrap: anywhere; }
+.ledger-row .sign { color: var(--lc-ink); line-height: 1.2; }
+.sign-human { font-family: var(--lc-font-display); font-style: italic; font-size: var(--lc-text-md); }
+.sign-agent { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink-2); }
+.sign-agent::after { content: "\2009\2020" / ""; color: var(--lc-accent); font-family: var(--lc-font-text); }
+.ledger-row .ref { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink-2); }
+.ledger-key .dagger { color: var(--lc-accent); font-family: var(--lc-font-text); font-size: var(--lc-text-sm); }
+.ledger-key { margin-top: var(--lc-space-3); font-family: var(--lc-font-mono); font-size: var(--lc-text-2xs); color: var(--lc-ink-3); }
+.closing { margin-top: var(--lc-space-6); }
+.closing-rule { height: 0; border-top: var(--lc-rule-double) double var(--lc-accent); transform-origin: left center; }
+.closing-body {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--lc-space-2) var(--lc-space-5);
+  align-items: baseline; padding-top: var(--lc-space-4);
+}
+.closing-label { font-family: var(--lc-font-display); font-style: italic; font-size: var(--lc-text-lg); color: var(--lc-ink-2); }
+.closing-version {
+  font-family: var(--lc-font-display); font-weight: var(--lc-weight-display-heavy);
+  font-size: var(--lc-text-3xl); line-height: 1; color: var(--lc-accent);
+  font-variant-numeric: lining-nums;
+}
+.closing-note { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink-2); line-height: 1.6; justify-self: end; text-align: right; }
+@media (prefers-reduced-motion: no-preference) {
+  .ledger-row { animation: lc-ink var(--lc-dur-ink) var(--lc-ease-pen) both; animation-delay: calc(var(--i, 0) * var(--lc-stagger) + 150ms); }
+  .closing-rule { animation: lc-rule var(--lc-dur-ink) var(--lc-ease-out) both; animation-delay: 650ms; }
+  .closing-body { animation: lc-ink var(--lc-dur-ink) var(--lc-ease-pen) both; animation-delay: 950ms; }
+}
+@keyframes lc-ink { from { opacity: 0; transform: translateY(6px); } }
+@keyframes lc-rule { from { transform: scaleX(0); } }
+@container (max-width: 44rem) {
+  .ledger-cols { display: none; }
+  .ledger-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "date type ref" "title title title" "sign sign sign";
+    row-gap: var(--lc-space-1);
+  }
+  .ledger-row .date { grid-area: date; }
+  .ledger-row .type { grid-area: type; }
+  .ledger-row .ref { grid-area: ref; }
+  .ledger-row .entry { grid-area: title; }
+  .ledger-row .sign { grid-area: sign; }
+  .ledger-row .sign::before { content: "Signed " / ""; font-family: var(--lc-font-mono); font-style: normal; font-size: var(--lc-text-2xs); color: var(--lc-ink-3); }
+  .closing-body { grid-template-columns: auto minmax(0, 1fr); }
+  .closing-note { grid-column: 1 / -1; justify-self: start; text-align: left; }
+}
+
+/* ======================================================== terminal block */
+.term {
+  background: var(--lc-carbon); color: var(--lc-carbon-ink);
+  border-radius: var(--lc-radius-1); overflow: hidden;
+  font-family: var(--lc-font-mono);
+}
+.term-bar, .code-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--lc-space-3);
+  min-height: 2.5rem; padding: 0 var(--lc-space-2) 0 var(--lc-space-4);
+  font-size: var(--lc-text-2xs);
+}
+.term-bar { border-bottom: var(--lc-hairline) solid var(--lc-carbon-rule); color: var(--lc-carbon-ink-2); }
+.term pre, .code pre {
+  overflow-x: auto; padding: var(--lc-space-4); font-size: var(--lc-text-xs); line-height: var(--lc-leading-code);
+  tab-size: 2;
+}
+.term--wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.term pre:focus-visible, .code pre:focus-visible, .table-wrap:focus-visible { outline-offset: -2px; }
+.term .p { color: var(--lc-carbon-ink-2); user-select: none; }
+.term .cmd { color: var(--lc-carbon-ink); font-weight: 500; }
+.term .out { color: var(--lc-carbon-ink-2); }
+.term .c { color: var(--lc-carbon-ink-2); font-style: italic; }
+.term .ok { color: var(--lc-carbon-ok); }
+.term .err { color: var(--lc-carbon-accent); }
+.term .warn { color: var(--lc-carbon-warn); }
+.term .em { color: var(--lc-carbon-ink); }
+.term-foot {
+  display: flex; justify-content: flex-end; gap: var(--lc-space-3);
+  padding: var(--lc-space-2) var(--lc-space-4); border-top: var(--lc-hairline) solid var(--lc-carbon-rule);
+  font-size: var(--lc-text-2xs); color: var(--lc-carbon-ink-2);
+}
+.exit-ok { color: var(--lc-carbon-ok); }
+.exit-fail { color: var(--lc-carbon-accent); }
+.exit-cant { color: var(--lc-carbon-warn); }
+.copy {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 var(--lc-space-2);
+  background: transparent; color: inherit; border: var(--lc-hairline) solid transparent; border-radius: var(--lc-radius-1);
+  font: 500 var(--lc-text-2xs) var(--lc-font-mono); letter-spacing: 0.02em; cursor: pointer;
+  transition: border-color var(--lc-dur-1) ease, color var(--lc-dur-1) ease;
+}
+.copy .icon { width: 16px; height: 16px; }
+.term .copy:hover { border-color: var(--lc-carbon-ink-2); color: var(--lc-carbon-ink); }
+.code .copy:hover { border-color: var(--lc-border-control); color: var(--lc-ink); }
+.copy[data-state="done"] { color: var(--lc-success); }
+.term .copy[data-state="done"] { color: var(--lc-carbon-ok); }
+.copy .i-check { display: none; }
+.copy[data-state="done"] .i-check { display: block; }
+.copy[data-state="done"] .i-copy { display: none; }
+
+/* ============================================================= code block */
+.code {
+  background: var(--lc-paper-raised); border: var(--lc-hairline) solid var(--lc-rule-strong);
+  border-radius: var(--lc-radius-1); overflow: hidden;
+}
+.code-bar { font-family: var(--lc-font-mono); border-bottom: var(--lc-hairline) solid var(--lc-rule); color: var(--lc-ink-2); }
+.code-bar .lang { color: var(--lc-ink-3); }
+.code pre { counter-reset: ln; padding-left: 0; padding-right: 0; }
+.code .ln { display: block; padding-left: 3.25rem; padding-right: var(--lc-space-4); position: relative; min-height: 1lh; }
+.code .ln::before {
+  counter-increment: ln; content: counter(ln);
+  position: absolute; left: 0; width: 2.25rem; padding-right: var(--lc-space-2);
+  text-align: right; color: var(--lc-ink-3); user-select: none;
+  border-right: 3px double var(--lc-rule-margin);
+}
+.code .ln.add { background: color-mix(in srgb, var(--lc-success) 10%, transparent); }
+.code .ln.add::after { content: "+"; position: absolute; left: 2.55rem; color: var(--lc-success); }
+.code .ln.del { background: color-mix(in srgb, var(--lc-accent) 10%, transparent); }
+.code .k { color: var(--lc-syn-key); }
+.code .s { color: var(--lc-syn-string); }
+.code .l { color: var(--lc-syn-literal); }
+.code .c { color: var(--lc-syn-comment); font-style: italic; }
+.code .pn { color: var(--lc-syn-punct); }
+.code .mk { color: var(--lc-accent); font-weight: 600; }
+
+/* ================================================================ callouts */
+.note {
+  border-left: var(--lc-rule-heavy) solid var(--lc-rule-strong);
+  padding: var(--lc-space-1) 0 var(--lc-space-1) var(--lc-space-4);
+  margin-block: var(--lc-space-5);
+  font-size: var(--lc-text-base);
+}
+.note-label { display: flex; align-items: center; gap: var(--lc-space-2); margin-bottom: var(--lc-space-1); color: var(--lc-ink-2); }
+.note-label .icon { width: 16px; height: 16px; }
+.note > p:not(.note-label) { max-width: var(--lc-measure); }
+.note > p + p:not(.note-label) { margin-top: var(--lc-space-2); }
+.note--tip { border-left-color: var(--lc-success); }
+.note--tip .note-label { color: var(--lc-success); }
+.note--caution { border-left-color: var(--lc-warning); }
+.note--caution .note-label { color: var(--lc-warning); }
+.note--danger { border-left-color: var(--lc-danger); }
+.note--danger .note-label { color: var(--lc-danger); }
+.note--agent { border-left: var(--lc-rule-double) double var(--lc-ink); padding-left: var(--lc-space-4); }
+.note--agent .note-label { color: var(--lc-ink); }
+
+/* ================================================================== tables */
+.table-wrap { overflow-x: auto; margin-block: var(--lc-space-5); }
+.ledger-table { width: 100%; border-collapse: collapse; font-size: var(--lc-text-sm); line-height: var(--lc-leading-ui); }
+.ledger-table caption { text-align: left; caption-side: top; padding-bottom: var(--lc-space-2); color: var(--lc-ink-3); }
+.ledger-table thead th {
+  text-align: left; vertical-align: bottom; padding: var(--lc-space-2) var(--lc-space-4) var(--lc-space-2) 0;
+  border-top: var(--lc-rule-heavy) solid var(--lc-ink); border-bottom: var(--lc-hairline) solid var(--lc-rule-strong);
+  font-family: var(--lc-font-mono); font-size: var(--lc-text-2xs); font-weight: 500;
+  letter-spacing: var(--lc-tracking-caps); text-transform: uppercase; color: var(--lc-ink-3); white-space: nowrap;
+}
+.ledger-table td, .ledger-table tbody th {
+  text-align: left; vertical-align: top; padding: var(--lc-space-3) var(--lc-space-4) var(--lc-space-3) 0;
+  border-bottom: var(--lc-hairline) solid var(--lc-rule);
+}
+.ledger-table tbody th { font-weight: 600; }
+.ledger-table tbody tr:last-child > * { border-bottom: var(--lc-hairline) solid var(--lc-ink); }
+.ledger-table td:first-child code, .ledger-table th code { white-space: nowrap; }
+.ledger-table .is-us > * { background: var(--lc-accent-wash); }
+.ledger-table .is-us th { box-shadow: inset 2px 0 0 var(--lc-accent); padding-left: var(--lc-space-3); }
+.ledger-table .exit { font-variant-numeric: lining-nums proportional-nums; font-family: var(--lc-font-display); font-weight: 850; font-size: var(--lc-text-lg); line-height: 1; width: 3rem; }
+
+/* =================================================== home-specific blocks */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--lc-space-5); margin-top: var(--lc-space-6); }
+.split figcaption.under { margin-top: var(--lc-space-2); font-size: var(--lc-text-sm); color: var(--lc-ink-2); }
+@media (max-width: 59.99rem) { .split { grid-template-columns: minmax(0, 1fr); } }
+.steps { list-style: none; padding: 0; margin-top: var(--lc-space-6); counter-reset: step; }
+.step {
+  display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: var(--lc-space-6);
+  padding-block: var(--lc-space-6); border-top: var(--lc-hairline) solid var(--lc-rule);
+}
+.step:first-child { border-top: var(--lc-rule-heavy) solid var(--lc-ink); }
+.step > figure { align-self: start; }
+.step h3 { font-family: var(--lc-font-display); font-weight: 700; font-size: var(--lc-text-lg); line-height: var(--lc-leading-heading); }
+.step h3 .roman { display: block; font-style: italic; font-weight: 500; color: var(--lc-accent); font-size: var(--lc-text-md); margin-bottom: var(--lc-space-1); }
+.step p { margin-top: var(--lc-space-3); color: var(--lc-ink-2); font-size: var(--lc-text-base); }
+@media (max-width: 59.99rem) { .step { grid-template-columns: minmax(0, 1fr); gap: var(--lc-space-4); } }
+.two-up { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--lc-space-5); margin-top: var(--lc-space-6); align-items: start; }
+@media (max-width: 59.99rem) { .two-up { grid-template-columns: minmax(0, 1fr); } }
+.refusals { list-style: none; padding: 0; margin-top: var(--lc-space-6); max-width: 54rem; }
+.refusals li {
+  display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: var(--lc-space-2) var(--lc-space-6);
+  padding-block: var(--lc-space-4); border-bottom: var(--lc-hairline) solid var(--lc-rule);
+}
+.refusals li:first-child { border-top: var(--lc-rule-heavy) solid var(--lc-ink); }
+.refusals strong {
+  font-family: var(--lc-font-display); font-weight: 600; font-size: var(--lc-text-md);
+  text-decoration: line-through; text-decoration-color: var(--lc-accent); text-decoration-thickness: 2px;
+}
+.refusals span { color: var(--lc-ink-2); font-size: var(--lc-text-base); }
+@media (max-width: 47.99rem) { .refusals li { grid-template-columns: minmax(0, 1fr); } }
+.card {
+  background: var(--lc-paper-raised); border: var(--lc-hairline) solid var(--lc-rule-strong);
+  border-top: var(--lc-rule-heavy) solid var(--lc-ink); border-radius: 0 0 var(--lc-radius-2) var(--lc-radius-2);
+  padding: var(--lc-space-5);
+}
+.card h3 { font-family: var(--lc-font-display); font-size: var(--lc-text-lg); font-weight: 700; line-height: var(--lc-leading-heading); }
+.card p.card-meta { margin-top: var(--lc-space-1); font-size: var(--lc-text-2xs); color: var(--lc-ink-3); }
+.card p { margin-top: var(--lc-space-3); font-size: var(--lc-text-base); color: var(--lc-ink-2); }
+.card .term, .card .code { margin-top: var(--lc-space-4); }
+.later { margin-top: var(--lc-space-5); font-size: var(--lc-text-base); color: var(--lc-ink-2); max-width: var(--lc-measure); }
+
+/* ================================================================== footer */
+.colophon { border-top: var(--lc-rule-double) double var(--lc-ink); margin-top: 0; }
+.colophon-inner { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); gap: var(--lc-space-6); padding-block: var(--lc-space-7); }
+.colophon h2 { color: var(--lc-ink-3); margin-bottom: var(--lc-space-3); }
+.colophon ul { list-style: none; padding: 0; }
+.colophon li + li { margin-top: var(--lc-space-2); }
+.colophon a { text-decoration: none; font-size: var(--lc-text-base); color: var(--lc-ink-2); }
+.colophon a:hover { color: var(--lc-accent); text-decoration: underline; }
+.colophon .about p { margin-top: var(--lc-space-3); font-size: var(--lc-text-base); color: var(--lc-ink-2); max-width: 40ch; }
+.colophon-line {
+  border-top: var(--lc-hairline) solid var(--lc-rule); padding-block: var(--lc-space-4);
+  font-family: var(--lc-font-mono); font-size: var(--lc-text-2xs); color: var(--lc-ink-3);
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--lc-space-2) var(--lc-space-5);
+}
+@media (max-width: 47.99rem) { .colophon-inner { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .colophon .about { grid-column: 1 / -1; } }
+
+/* ========================================================= page divider */
+.page-break {
+  background: var(--lc-paper-sunk); border-block: var(--lc-hairline) solid var(--lc-rule-strong);
+  padding-block: var(--lc-space-4); color: var(--lc-ink-2);
+}
+.page-break .container { display: flex; flex-wrap: wrap; gap: var(--lc-space-2) var(--lc-space-5); align-items: baseline; }
+.page-break .url { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink); }
+
+/* ================================================================= docs */
+.docs { display: grid; grid-template-columns: var(--lc-sidebar) minmax(0, 1fr) var(--lc-toc); align-items: start; }
+.sidebar {
+  position: sticky; top: var(--lc-nav-height); max-height: calc(100vh - var(--lc-nav-height)); overflow-y: auto;
+  padding: var(--lc-space-6) var(--lc-space-5) var(--lc-space-7) 0;
+}
+.side-group + .side-group { margin-top: var(--lc-space-5); }
+.side-group h2 { color: var(--lc-ink-3); margin-bottom: var(--lc-space-2); }
+.side-group ul { list-style: none; padding: 0; }
+.side-group a {
+  display: block; padding: 5px var(--lc-space-3); margin-left: calc(var(--lc-space-3) * -1);
+  text-decoration: none; color: var(--lc-ink-2); font-size: var(--lc-text-sm); line-height: 1.45;
+  border-left: 2px solid transparent;
+}
+.side-group a:hover { color: var(--lc-ink); background: var(--lc-paper-sunk); }
+.side-group a[aria-current="page"] { color: var(--lc-ink); font-weight: 600; border-left-color: var(--lc-accent); background: var(--lc-paper-sunk); }
+.side-group .cmd { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); }
+.side-group .cmd a { font-size: var(--lc-text-xs); }
+.side-group .sub { padding-left: var(--lc-space-3); border-left: var(--lc-hairline) solid var(--lc-rule); margin-left: var(--lc-space-1); }
+.docs-menu { display: none; }
+.article { padding: var(--lc-space-6) var(--lc-space-7) var(--lc-space-9); min-width: 0; border-left: 3px double var(--lc-rule-margin); align-self: stretch; }
+.article-inner { max-width: 46rem; }
+.crumbs { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink-3); }
+.crumbs ol { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: var(--lc-space-2); }
+.crumbs li + li::before { content: "/"; margin-right: var(--lc-space-2); color: var(--lc-rule-strong); }
+.crumbs a { color: var(--lc-ink-3); text-decoration: none; }
+.crumbs a:hover { color: var(--lc-accent); }
+.article h1 {
+  margin-top: var(--lc-space-4);
+  font-family: var(--lc-font-display); font-weight: var(--lc-weight-display); font-size: var(--lc-text-2xl);
+  line-height: var(--lc-leading-heading); letter-spacing: var(--lc-tracking-display);
+}
+.article .lede { margin-top: var(--lc-space-3); font-size: var(--lc-text-md); color: var(--lc-ink-2); }
+.meta-line {
+  display: flex; flex-wrap: wrap; gap: var(--lc-space-1) var(--lc-space-5); margin-top: var(--lc-space-4);
+  padding-block: var(--lc-space-2); border-block: var(--lc-hairline) solid var(--lc-rule);
+  font-family: var(--lc-font-mono); font-size: var(--lc-text-2xs); color: var(--lc-ink-3);
+}
+.meta-line b { font-weight: 500; color: var(--lc-ink-2); }
+.doc { font-size: var(--lc-text-base); counter-reset: sec; }
+.doc > p, .doc > ul { margin-top: var(--lc-space-4); max-width: var(--lc-measure); }
+.doc > ul { padding-left: var(--lc-space-5); }
+.doc > ul li + li { margin-top: var(--lc-space-1); }
+.doc h2 {
+  position: relative; counter-increment: sec;
+  margin-top: var(--lc-space-8); padding-top: var(--lc-space-3); border-top: var(--lc-hairline) solid var(--lc-rule);
+  font-family: var(--lc-font-display); font-weight: var(--lc-weight-display); font-size: var(--lc-text-xl);
+  line-height: var(--lc-leading-heading);
+}
+.doc h2::before {
+  content: "\00A7\2009" counter(sec);
+  position: absolute; right: calc(100% + var(--lc-space-4)); top: calc(var(--lc-space-3) + 0.2em);
+  font-family: var(--lc-font-display); font-style: italic; font-weight: 500; font-size: var(--lc-text-md);
+  color: var(--lc-accent); white-space: nowrap;
+}
+.doc h3 { margin-top: var(--lc-space-6); font-family: var(--lc-font-display); font-weight: 700; font-size: var(--lc-text-lg); line-height: var(--lc-leading-heading); }
+.doc .term, .doc .code { margin-top: var(--lc-space-4); }
+.anchor { margin-left: var(--lc-space-2); color: var(--lc-ink-3); text-decoration: none; opacity: 0; font-weight: 400; }
+h2:hover .anchor, h3:hover .anchor, .anchor:focus-visible { opacity: 1; }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: var(--lc-space-4); margin-top: var(--lc-space-8); }
+.pager a {
+  display: block; padding-top: var(--lc-space-3); border-top: var(--lc-rule-heavy) solid var(--lc-ink);
+  text-decoration: none;
+}
+.pager a:hover { border-top-color: var(--lc-accent); }
+.pager .dir { display: block; color: var(--lc-ink-3); }
+.pager .to { font-family: var(--lc-font-mono); font-size: var(--lc-text-sm); }
+.pager .next { text-align: right; }
+.page-foot { margin-top: var(--lc-space-6); font-family: var(--lc-font-mono); font-size: var(--lc-text-2xs); color: var(--lc-ink-3); display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--lc-space-3); }
+.toc { position: sticky; top: var(--lc-nav-height); padding: var(--lc-space-6) 0 var(--lc-space-6) var(--lc-space-4); }
+.toc h2 { color: var(--lc-ink-3); margin-bottom: var(--lc-space-2); }
+.toc ol { list-style: none; padding: 0; border-left: var(--lc-hairline) solid var(--lc-rule); }
+.toc a { display: block; padding: 4px 0 4px var(--lc-space-3); margin-left: -1px; border-left: 2px solid transparent; text-decoration: none; color: var(--lc-ink-3); font-size: var(--lc-text-sm); line-height: 1.4; }
+.toc a:hover { color: var(--lc-ink); }
+.toc a[aria-current="true"] { color: var(--lc-ink); border-left-color: var(--lc-accent); }
+.toc .toc-extra { margin-top: var(--lc-space-5); padding-top: var(--lc-space-3); border-top: var(--lc-hairline) solid var(--lc-rule); font-size: var(--lc-text-sm); }
+.toc .toc-extra a { border: 0; padding-left: 0; }
+.toc-inline { display: none; }
+@media (max-width: 74.99rem) {
+  .docs { grid-template-columns: var(--lc-sidebar) minmax(0, 1fr); }
+  .toc { display: none; }
+  .toc-inline { display: block; margin-top: var(--lc-space-4); border-bottom: var(--lc-hairline) solid var(--lc-rule); }
+  .doc h2::before { position: static; margin-right: var(--lc-space-2); }
+}
+@media (max-width: 59.99rem) {
+  .docs { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .docs-menu { display: block; border-bottom: var(--lc-hairline) solid var(--lc-rule); margin-bottom: var(--lc-space-4); }
+  .article { padding: var(--lc-space-5) 0 var(--lc-space-8); border-left: 0; }
+}
+.disclosure > summary {
+  list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+  min-height: 44px; font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink-2);
+}
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary::after { content: "+"; font-size: var(--lc-text-md); color: var(--lc-accent); }
+.disclosure[open] > summary::after { content: "\2212"; }
+.disclosure > div { padding-bottom: var(--lc-space-4); }
+.disclosure ol, .disclosure ul { list-style: none; padding: 0; }
+.disclosure a { display: block; padding: 6px 0; text-decoration: none; font-size: var(--lc-text-sm); }
+
+/* ============================================================= changelog */
+.cl-head { padding-bottom: var(--lc-space-5); }
+.cl-head h2 { font-family: var(--lc-font-display); font-size: var(--lc-text-2xl); font-weight: var(--lc-weight-display); line-height: var(--lc-leading-heading); }
+.cl-head .lede { margin-top: var(--lc-space-3); color: var(--lc-ink-2); max-width: var(--lc-measure); }
+.release {
+  display: grid; grid-template-columns: var(--lc-margin-col) minmax(0, 1fr);
+}
+.release .margin { padding-top: var(--lc-space-6); padding-bottom: var(--lc-space-6); }
+.cl { --lc-margin-col: 13rem; }
+.release .r-version {
+  display: block; font-family: var(--lc-font-display); font-weight: var(--lc-weight-display-heavy);
+  font-size: var(--lc-text-2xl); line-height: 1; color: var(--lc-accent); font-variant-numeric: lining-nums;
+}
+.release.pending .r-version { color: var(--lc-ink-3); font-weight: 500; font-style: italic; }
+.release .r-date { display: block; margin-top: var(--lc-space-2); font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); }
+.release-body { padding: var(--lc-space-6) 0 var(--lc-space-6) var(--lc-space-7); min-width: 0; }
+.release-body h2 { font-family: var(--lc-font-display); font-size: var(--lc-text-lg); font-weight: 700; }
+.release-body h3 { margin-top: var(--lc-space-5); padding-bottom: var(--lc-space-1); border-bottom: var(--lc-hairline) solid var(--lc-rule-strong); color: var(--lc-ink-3); }
+.release-body h3:first-of-type { margin-top: var(--lc-space-4); }
+.entries { list-style: none; padding: 0; }
+.entries li {
+  display: flex; align-items: baseline; gap: var(--lc-space-2);
+  padding-block: var(--lc-space-2); border-bottom: var(--lc-hairline) solid var(--lc-rule);
+  font-size: var(--lc-text-base); line-height: 1.45;
+}
+.entries .t { flex: 0 1 auto; }
+.entries .t a { font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); margin-left: var(--lc-space-1); }
+.entries .leader { flex: 1 1 2rem; min-width: 2rem; border-bottom: 1px dotted var(--lc-rule-strong); transform: translateY(-0.3em); }
+.entries .by { flex: none; font-family: var(--lc-font-display); font-style: italic; color: var(--lc-ink-2); font-size: var(--lc-text-base); white-space: nowrap; }
+.release-close { height: 0; border-top: var(--lc-rule-double) double var(--lc-accent); margin-top: var(--lc-space-5); }
+.release.pending .release-body { border-bottom: 1px dashed var(--lc-rule-strong); }
+.release.pending .entries li { color: var(--lc-ink-2); }
+.release-sum { margin-top: var(--lc-space-3); font-family: var(--lc-font-mono); font-size: var(--lc-text-xs); color: var(--lc-ink-3); }
+@media (max-width: 39.99rem) {
+  .release { grid-template-columns: minmax(0, 1fr); }
+  .release .margin { border-right: 0; text-align: left; padding-bottom: 0; display: flex; align-items: baseline; gap: var(--lc-space-4); }
+  .release .margin::before { display: none; }
+  .release .r-date { margin-top: 0; }
+  .release-body { padding-left: 0; padding-top: var(--lc-space-3); }
+  .entries li { flex-wrap: wrap; }
+  .entries .leader { display: none; }
+  .entries .by { flex-basis: 100%; font-size: var(--lc-text-sm); }
+}
+
+/* ======================================================== search + 404 */
+.specimens { padding-block: var(--lc-space-7); display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--lc-space-6); margin-top: var(--lc-space-6); align-items: start; }
+@media (max-width: 59.99rem) { .specimens { grid-template-columns: minmax(0, 1fr); } }
+.search-dialog {
+  background: var(--lc-paper-raised); border: var(--lc-hairline) solid var(--lc-rule-strong);
+  border-top: var(--lc-rule-heavy) solid var(--lc-ink); border-radius: 0 0 var(--lc-radius-2) var(--lc-radius-2);
+  box-shadow: var(--lc-shadow-overlay);
+}
+.search-field { display: flex; align-items: center; gap: var(--lc-space-3); padding: var(--lc-space-3) var(--lc-space-4); border-bottom: var(--lc-hairline) solid var(--lc-rule); }
+.search-field input {
+  flex: 1; min-width: 0; border: 0; background: transparent; color: var(--lc-ink);
+  font: 400 var(--lc-text-md) var(--lc-font-text); padding: var(--lc-space-2) 0;
+}
+.search-field input::placeholder { color: var(--lc-ink-3); }
+.search-field input:focus { outline: none; }
+.search-field:focus-within { box-shadow: inset 0 -2px 0 var(--lc-accent); }
+.results { list-style: none; padding: var(--lc-space-2) 0; }
+.results .grp { padding: var(--lc-space-2) var(--lc-space-4) var(--lc-space-1); color: var(--lc-ink-3); }
+.results a { display: block; padding: var(--lc-space-2) var(--lc-space-4); text-decoration: none; border-left: 2px solid transparent; }
+.results a[aria-selected="true"] { background: var(--lc-accent-wash); border-left-color: var(--lc-accent); }
+.results .r-t { display: block; font-size: var(--lc-text-sm); font-weight: 600; color: var(--lc-ink); }
+.results mark { background: none; color: var(--lc-accent); font-weight: 600; }
+.results .r-p { display: block; font-family: var(--lc-font-mono); font-size: var(--lc-text-2xs); color: var(--lc-ink-3); }
+.search-foot { display: flex; gap: var(--lc-space-4); padding: var(--lc-space-2) var(--lc-space-4); border-top: var(--lc-hairline) solid var(--lc-rule); font-family: var(--lc-font-mono); font-size: var(--lc-text-2xs); color: var(--lc-ink-3); }
+.nf { border-top: var(--lc-rule-heavy) solid var(--lc-ink); padding-top: var(--lc-space-5); }
+.nf .nf-code { font-family: var(--lc-font-display); font-weight: 850; font-size: var(--lc-text-3xl); line-height: 1; color: var(--lc-accent); text-decoration: line-through; text-decoration-thickness: 3px; }
+.nf h3 { margin-top: var(--lc-space-3); font-family: var(--lc-font-display); font-size: var(--lc-text-xl); font-weight: 700; line-height: var(--lc-leading-heading); }
+.nf p { margin-top: var(--lc-space-3); color: var(--lc-ink-2); font-size: var(--lc-text-base); }
+.nf .cta { margin-top: var(--lc-space-4); }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="mark" viewBox="0 0 32 32">
+      <path d="M9 4h8v16.5h4V23H9v-2.5h4V6.5H9z" fill="currentColor"/>
+      <rect x="5" y="25.5" width="22" height="1.75" style="fill: var(--lc-accent)"/>
+      <rect x="5" y="28.75" width="22" height="1.75" style="fill: var(--lc-accent)"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12"/><path d="M15.5 8.5v-5h-12v12h5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+    <symbol id="i-gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3.5 7h17M3.5 12h17M3.5 17h17"/></symbol>
+    <symbol id="i-agent" viewBox="0 0 24 24"><rect x="4.5" y="7.5" width="15" height="11"/><path d="M12 7.5V4M9 12.5h.01M15 12.5h.01M9.5 15.5h5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19z"/><path d="M12 10v4.5M12 17v.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></symbol>
+  </defs>
+</svg>
+
+<header class="masthead">
+  <div class="container masthead-inner">
+    <a class="brand" href="#top" aria-label="logcraft, home">
+      <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
+      <span class="brand-word">logcraft</span>
+      <span class="brand-folio num" aria-hidden="true">0.2.0</span>
+    </a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#docs">Docs</a>
+      <a href="#why">Why logcraft</a>
+      <a href="#install">Install</a>
+      <a href="#changelog">Changelog</a>
+    </nav>
+    <div class="tools">
+      <a class="search-btn" href="#search" aria-label="Search the docs">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="search-label">Search docs</span>
+        <kbd>/</kbd>
+      </a>
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme">
+        <svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <a class="icon-btn gh-link" href="https://github.com/mekanics/logcraft" aria-label="logcraft on GitHub">
+        <svg class="icon" aria-hidden="true"><use href="#i-gh"/></svg>
+      </a>
+      <details class="menu">
+        <summary><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>Menu</summary>
+        <div class="menu-panel">
+          <a href="#docs">Docs</a>
+          <a href="#why">Why logcraft</a>
+          <a href="#install">Install</a>
+          <a href="#changelog">Changelog</a>
+          <a href="https://github.com/mekanics/logcraft">GitHub</a>
+        </div>
+      </details>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<span id="top"></span>
+
+<!-- ============================================================ Fol. 1 -->
+<section class="folio hero" aria-labelledby="hero-title">
+  <div class="container folio-inner">
+    <div class="margin">
+      <span class="folio-no">Fol. 1</span>
+      <p>logcraft 0.2.0</p>
+      <p>released<br>7 Dec 2026</p>
+      <p>MIT licence</p>
+    </div>
+    <div class="folio-body">
+      <h1 id="hero-title">Many hands, <em>one record.</em></h1>
+      <div class="hero-grid">
+        <div>
+          <p class="deck">Every change ships its own changelog entry, in its own file, so <strong>nobody edits <code>CHANGELOG.md</code> and nobody conflicts on it</strong>. <code>logcraft check</code> fails CI when an entry is missing. <code>logcraft bundle</code> turns the entries into the next version.</p>
+          <div class="cta">
+            <a class="btn btn-primary" href="#install">Install logcraft</a>
+            <a class="btn btn-secondary" href="#docs">Read the docs</a>
+          </div>
+        </div>
+        <figure class="term term--wrap" aria-label="Install from source">
+          <figcaption class="term-bar"><span>From source · Rust 1.98 or newer</span>
+            <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+          </figcaption>
+          <pre tabindex="0"><code><span class="p">$ </span><span class="cmd">cargo install --git https://github.com/mekanics/logcraft --locked</span></code></pre>
+        </figure>
+      </div>
+
+      <figure class="ledger" aria-labelledby="ledger-cap">
+        <figcaption class="ledger-cap" id="ledger-cap">
+          <span class="title">Pending in <code>.changelogs/</code></span>
+          <span class="aside">An example repository · 5 entries · 5 authors · 0 conflicts</span>
+        </figcaption>
+        <div class="ledger-cols caps" aria-hidden="true">
+          <span>Date</span><span>Type</span><span>Entry</span><span>Signed</span><span>Ref</span>
+        </div>
+        <ol class="ledger-rows">
+          <li class="ledger-row" style="--i:0">
+            <span class="date num">1 Dec</span>
+            <span class="type">feat <span>minor</span></span>
+            <span class="entry"><span class="entry-title">Add dark mode support</span><span class="file">20261201094210-123-add-dark-mode-support.yml</span></span>
+            <span class="sign sign-human"><span class="vh">Signed by </span>alex</span>
+            <span class="ref">#123</span>
+          </li>
+          <li class="ledger-row" style="--i:1">
+            <span class="date num">2 Dec</span>
+            <span class="type">fix <span>patch</span></span>
+            <span class="entry"><span class="entry-title">Fix login redirect after sign-out</span><span class="file">20261202161833-124-fix-login-redirect-after-sign-out.yml</span></span>
+            <span class="sign sign-human"><span class="vh">Signed by </span>bob</span>
+            <span class="ref">#124</span>
+          </li>
+          <li class="ledger-row" style="--i:2">
+            <span class="date num">3 Dec</span>
+            <span class="type">feat <span>minor</span></span>
+            <span class="entry"><span class="entry-title">Export invoices as CSV</span><span class="file">20261203110547-127-export-invoices-as-csv.yml</span></span>
+            <span class="sign sign-agent"><span class="vh">Signed by the coding agent </span>agent-wt2</span>
+            <span class="ref">#127</span>
+          </li>
+          <li class="ledger-row" style="--i:3">
+            <span class="date num">4 Dec</span>
+            <span class="type">fix <span>patch</span></span>
+            <span class="entry"><span class="entry-title">Keep the session alive during uploads</span><span class="file">20261204150322-129-keep-the-session-alive-during-uploads.yml</span></span>
+            <span class="sign sign-agent"><span class="vh">Signed by the coding agent </span>agent-wt4</span>
+            <span class="ref">#129</span>
+          </li>
+          <li class="ledger-row" style="--i:4">
+            <span class="date num">5 Dec</span>
+            <span class="type">docs <span>patch</span></span>
+            <span class="entry"><span class="entry-title">Document the public API rate limits</span><span class="file">20261205083016-130-document-the-public-api-rate-limits.yml</span></span>
+            <span class="sign sign-agent"><span class="vh">Signed by the coding agent </span>agent-wt1</span>
+            <span class="ref">#130</span>
+          </li>
+        </ol>
+        <p class="ledger-key">Italic signatures are people. <span class="dagger" aria-hidden="true">†</span> A coding agent, each in its own worktree. logcraft treats both hands the same.</p>
+        <div class="closing">
+          <div class="closing-rule" aria-hidden="true"></div>
+          <div class="closing-body">
+            <span class="closing-label">Bundled as</span>
+            <span class="closing-version num">1.5.0</span>
+            <span class="closing-note">minor: the highest bump of 5 entries<br>→ CHANGELOG.md · Cargo.toml · 7 Dec 2026</span>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Fol. 2 -->
+<section class="folio" id="why" aria-labelledby="conflict-title">
+  <div class="container folio-inner">
+    <div class="margin">
+      <span class="folio-no">Fol. 2</span>
+      <p>The conflict</p>
+    </div>
+    <div class="folio-body">
+      <h2 id="conflict-title">One shared file is a merge conflict <em>waiting for a second author.</em></h2>
+      <p class="lede">Two pull requests that each add a line under <code>## Unreleased</code> conflict by construction. With five agents opening pull requests from five worktrees, that conflict lands on every rebase. logcraft takes the shared file out of the contribution path: each change writes its own entry under its own name, so no two authors ever touch the same bytes.</p>
+      <div class="split">
+        <figure>
+          <div class="code">
+            <div class="code-bar"><span>CHANGELOG.md <span class="lang">· without logcraft</span></span></div>
+            <pre tabindex="0"><code><span class="ln"><span class="k">## [Unreleased]</span></span><span class="ln"><span class="k">### Features</span></span><span class="ln del"><span class="mk">&lt;&lt;&lt;&lt;&lt;&lt;&lt; feat/123-dark-mode</span></span><span class="ln del">- Add dark mode support</span><span class="ln del"><span class="mk">=======</span></span><span class="ln del">- Export invoices as CSV</span><span class="ln del"><span class="mk">&gt;&gt;&gt;&gt;&gt;&gt;&gt; agent/127-invoice-csv</span></span></code></pre>
+          </div>
+          <figcaption class="under">Two branches, one file, one line each. Somebody resolves this by hand.</figcaption>
+        </figure>
+        <figure>
+          <div class="code">
+            <div class="code-bar"><span>.changelogs/ <span class="lang">· with logcraft</span></span></div>
+            <pre tabindex="0"><code><span class="ln add">20261201094210-123-add-dark-mode-support.yml</span><span class="ln add">20261203110547-127-export-invoices-as-csv.yml</span><span class="ln"><span class="c">config.yml</span></span></code></pre>
+          </div>
+          <figcaption class="under">Two branches, two new files. git merges them without asking anyone.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Fol. 3 -->
+<section class="folio" aria-labelledby="flow-title">
+  <div class="container folio-inner">
+    <div class="margin">
+      <span class="folio-no">Fol. 3</span>
+      <p>From change<br>to release</p>
+    </div>
+    <div class="folio-body">
+      <h2 id="flow-title">Write it with the change. <em>Check it in CI. Bundle it once.</em></h2>
+      <ol class="steps">
+        <li class="step">
+          <div>
+            <h3><span class="roman">i.</span>The author writes one entry</h3>
+            <p>Whoever made the change, person or agent, records what it means for users. The issue comes from the branch name and the author from git, so two flags are enough.</p>
+          </div>
+          <figure class="term" aria-label="Create an entry">
+            <figcaption class="term-bar"><span>~/acme-api · feat/123-dark-mode</span>
+              <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+            </figcaption>
+            <pre tabindex="0"><code><span class="p">$ </span><span class="cmd">logcraft gen --title "Add dark mode support" --type feat</span>
+<span class="out">Created .changelogs/20261201094210-123-add-dark-mode-support.yml</span></code></pre>
+            <div class="term-foot"><span class="exit-ok">exit 0</span></div>
+          </figure>
+        </li>
+        <li class="step">
+          <div>
+            <h3><span class="roman">ii.</span>CI refuses a change with no entry</h3>
+            <p><code>logcraft check</code> compares the branch with its base. A change under <code>entry_required.paths</code> without a new entry fails, and the output names the files and the command that fixes it.</p>
+          </div>
+          <figure class="term term--wrap" aria-label="Check a branch in CI">
+            <figcaption class="term-bar"><span>CI · pull request #131</span>
+              <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+            </figcaption>
+            <pre tabindex="0"><code><span class="p">$ </span><span class="cmd">logcraft check --base origin/main</span>
+<span class="out">These changes need a changelog entry and none was added:</span>
+<span class="em">  src/billing/export.rs</span>
+<span class="out">Add one with: logcraft gen --title "&lt;what changed for users&gt;" --type &lt;feat|fix|breaking|chore|docs&gt;</span>
+<span class="out">Or add a `Changelog: skip` trailer to a commit in the range.</span>
+<span class="err">FAILED: 1 problem(s)</span>
+<span class="err">Error: check failed: 1 problem(s)</span></code></pre>
+            <div class="term-foot"><span class="exit-fail">exit 1 · a rule failed</span></div>
+          </figure>
+        </li>
+        <li class="step">
+          <div>
+            <h3><span class="roman">iii.</span>The reviewer reads one line</h3>
+            <p>CI already proved the entry exists and is well-formed. Review is left with the part only a person can judge: does this line say what changed for users, and is <code>minor</code> the right bump?</p>
+          </div>
+          <figure class="code">
+            <div class="code-bar"><span>.changelogs/20261203110547-127-export-invoices-as-csv.yml <span class="lang">· yaml</span></span>
+              <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+            </div>
+            <pre tabindex="0"><code><span class="ln"><span class="k">title</span><span class="pn">:</span> <span class="s">Export invoices as CSV</span></span><span class="ln"><span class="k">type</span><span class="pn">:</span> <span class="l">feat</span></span><span class="ln"><span class="k">bump</span><span class="pn">:</span> <span class="l">minor</span></span><span class="ln"><span class="k">author</span><span class="pn">:</span> <span class="s">agent-wt2</span></span><span class="ln"><span class="k">issue_ref</span><span class="pn">:</span> <span class="s">'#127'</span></span></code></pre>
+          </figure>
+        </li>
+        <li class="step">
+          <div>
+            <h3><span class="roman">iv.</span>The maintainer closes the books</h3>
+            <p><code>bundle</code> takes the highest bump among the pending entries, prepends one section to the changelog, writes the version into your manifests, and deletes the entries. <code>--dry-run</code> shows all of it and writes nothing.</p>
+          </div>
+          <figure class="term" aria-label="Preview a release">
+            <figcaption class="term-bar"><span>~/acme-api · main</span>
+              <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+            </figcaption>
+            <pre tabindex="0"><code><span class="p">$ </span><span class="cmd">logcraft bundle --dry-run</span>
+<span class="em">## [1.5.0] - 2026-12-07</span>
+
+<span class="em">### Features</span>
+<span class="out">- Add dark mode support (#123) (alex)</span>
+<span class="out">- Export invoices as CSV (#127) (agent-wt2)</span>
+
+<span class="em">### Fixes</span>
+<span class="out">- Fix login redirect after sign-out (#124) (bob)</span>
+<span class="out">- Keep the session alive during uploads (#129) (agent-wt4)</span>
+
+<span class="em">### Documentation</span>
+<span class="out">- Document the public API rate limits (#130) (agent-wt1)</span>
+
+<span class="warn">[dry-run]</span><span class="out"> Would update Cargo.toml to 1.5.0</span>
+
+<span class="warn">[dry-run]</span><span class="out"> Would delete 5 entry file(s):</span>
+<span class="out">  .changelogs/20261201094210-123-add-dark-mode-support.yml</span>
+<span class="c">  … 4 more</span>
+
+<span class="warn">[dry-run]</span><span class="out"> No files were changed.</span></code></pre>
+            <div class="term-foot"><span class="exit-ok">exit 0</span></div>
+          </figure>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Fol. 4 -->
+<section class="folio" aria-labelledby="agents-title">
+  <div class="container folio-inner">
+    <div class="margin">
+      <span class="folio-no">Fol. 4</span>
+      <p>For agents</p>
+      <p>ADR-013</p>
+    </div>
+    <div class="folio-body">
+      <h2 id="agents-title">An agent with no terminal <em>gets an answer, never a prompt.</em></h2>
+      <p class="lede">Coding agents write most entries in the repositories logcraft is built for. Without a TTY, every command fails fast and names the flag it needs. Every read command has <code>--format json</code>. Exit codes mean the same thing everywhere.</p>
+      <div class="two-up">
+        <figure class="term term--wrap" aria-label="Missing flags without a terminal">
+          <figcaption class="term-bar"><span>worktree agent-wt4 · stdin is not a TTY</span>
+            <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+          </figcaption>
+          <pre tabindex="0"><code><span class="p">$ </span><span class="cmd">logcraft gen &lt;/dev/null</span>
+<span class="err">Error:</span><span class="out"> missing --title, --type (stdin is not a terminal, so logcraft cannot prompt). Re-run with --title "&lt;TITLE&gt;" --type feat|fix|breaking|chore|docs.</span>
+
+<span class="p">$ </span><span class="cmd">logcraft status --format json</span>
+<span class="out">{</span>
+<span class="out">  "pending": 2,</span>
+<span class="out">  "by_type": { "feat": 1, "fix": 1 },</span>
+<span class="out">  "bump": </span><span class="ok">"minor"</span><span class="out">,</span>
+<span class="out">  "current_version": "1.4.2",</span>
+<span class="out">  "next_version": </span><span class="ok">"1.5.0"</span>
+<span class="out">}</span></code></pre>
+        </figure>
+        <div>
+          <div class="table-wrap" role="region" aria-label="Exit codes of logcraft check" tabindex="0">
+            <table class="ledger-table">
+              <caption class="caps">logcraft check · exit codes</caption>
+              <thead><tr><th scope="col">Exit</th><th scope="col">Meaning</th><th scope="col">What to do</th></tr></thead>
+              <tbody>
+                <tr><td class="exit num">0</td><td>Release-ready</td><td>Nothing</td></tr>
+                <tr><td class="exit num">1</td><td>A rule failed</td><td>Fix the change: the report names the files and the <code>gen</code> command</td></tr>
+                <tr><td class="exit num">2</td><td>Could not check</td><td>Fix the setup: unknown base, shallow clone, invalid config</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="later">Hand an agent the rules of your repository, generated from its own config: <code>logcraft agents &gt;&gt; AGENTS.md</code>. The policy still lives in config and is enforced by <code>check</code>; the prose only describes it.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Fol. 5 -->
+<section class="folio" aria-labelledby="no-title">
+  <div class="container folio-inner">
+    <div class="margin">
+      <span class="folio-no">Fol. 5</span>
+      <p>Not in<br>the ledger</p>
+    </div>
+    <div class="folio-body">
+      <h2 id="no-title">What logcraft <em>will not do.</em></h2>
+      <ul class="refusals" role="list">
+        <li><strong>Parse commit messages</strong><span>A changelog is read by users, a commit log by contributors. Entries are written on purpose, by the author of the change.</span></li>
+        <li><strong>Write entries for you</strong><span>No language model, no diff summaries, no network access. logcraft checks what the author wrote; a person approves it.</span></li>
+        <li><strong>Run a server for agents</strong><span>The CLI is the agent interface: no prompts without a TTY, JSON output, stable exit codes. A second surface would be a second contract.</span></li>
+        <li><strong>Tag, publish or push</strong><span><code>bundle</code> writes the changelog and the version files. The release itself stays yours.</span></li>
+        <li><strong>Rewrite history</strong><span>New releases are prepended under the file heading. Sections already released are never edited.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Fol. 6 -->
+<section class="folio" aria-labelledby="compare-title">
+  <div class="container folio-inner">
+    <div class="margin">
+      <span class="folio-no">Fol. 6</span>
+      <p>Where it sits</p>
+    </div>
+    <div class="folio-body">
+      <h2 id="compare-title">Same idea as towncrier and changesets. <em>One binary, no runtime.</em></h2>
+      <p class="lede">logcraft keeps the fragment-per-change idea from towncrier’s news fragments and changesets, and drops the interpreter. It reads no commit messages, so it is not a substitute for tools that generate notes from history.</p>
+      <div class="table-wrap" role="region" aria-label="Comparison with other changelog tools" tabindex="0">
+        <table class="ledger-table">
+          <thead><tr><th scope="col">Tool</th><th scope="col">Where notes come from</th><th scope="col">Runs on</th><th scope="col">Missing-note gate</th></tr></thead>
+          <tbody>
+            <tr class="is-us"><th scope="row">logcraft</th><td>One YAML entry per change</td><td>A single static binary</td><td><code>logcraft check</code></td></tr>
+            <tr><th scope="row">towncrier</th><td>News fragment files</td><td>Python</td><td><code>towncrier check</code></td></tr>
+            <tr><th scope="row">changesets</th><td>Changeset Markdown files</td><td>Node.js</td><td><code>changeset status</code></td></tr>
+            <tr><th scope="row">git-cliff</th><td>Commit messages</td><td>A single binary</td><td>Not applicable</td></tr>
+            <tr><th scope="row">release-please</th><td>Conventional commits</td><td>Node.js, GitHub Action</td><td>Not applicable</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><a class="arrow-link" href="#docs">Read the full comparison</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Fol. 7 -->
+<section class="folio" id="install" aria-labelledby="install-title">
+  <div class="container folio-inner">
+    <div class="margin">
+      <span class="folio-no">Fol. 7</span>
+      <p>Install</p>
+      <p>8 targets</p>
+    </div>
+    <div class="folio-body">
+      <h2 id="install-title">Install it <em>two ways today.</em></h2>
+      <div class="two-up">
+        <article class="card">
+          <h3>Prebuilt archive</h3>
+          <p class="card-meta caps">GitHub Releases · Linux, macOS, Windows</p>
+          <p>Each release ships <code>logcraft-&lt;target&gt;.tar.gz</code> (<code>.zip</code> on Windows) with a <code>.sha256</code> beside it. Check it, extract it, and put <code>logcraft</code> on your PATH.</p>
+          <figure class="term term--wrap" aria-label="Download and verify a release archive">
+            <figcaption class="term-bar"><span>x86_64-unknown-linux-musl</span>
+              <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+            </figcaption>
+            <pre tabindex="0"><code><span class="p">$ </span><span class="cmd">gh release download v0.2.0 --repo mekanics/logcraft --pattern 'logcraft-x86_64-unknown-linux-musl.tar.gz*'</span>
+<span class="p">$ </span><span class="cmd">sha256sum -c logcraft-x86_64-unknown-linux-musl.tar.gz.sha256</span>
+<span class="ok">logcraft-x86_64-unknown-linux-musl.tar.gz: OK</span></code></pre>
+          </figure>
+        </article>
+        <article class="card">
+          <h3>Build from source</h3>
+          <p class="card-meta caps">Cargo · Rust 1.98 or newer</p>
+          <p>Builds the same binary from the main branch. Then run <code>logcraft init</code> at the root of your repository.</p>
+          <figure class="term term--wrap" aria-label="Build from source and set up a repository">
+            <figcaption class="term-bar"><span>any platform with Rust</span>
+              <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+            </figcaption>
+            <pre tabindex="0"><code><span class="p">$ </span><span class="cmd">cargo install --git https://github.com/mekanics/logcraft --locked</span>
+<span class="p">$ </span><span class="cmd">logcraft init</span>
+<span class="out">Created .changelogs/</span>
+<span class="out">Created .changelogs/config.yml</span>
+<span class="out">Next: run `logcraft agents` and paste its output into AGENTS.md so coding agents follow this project's changelog rules.</span></code></pre>
+          </figure>
+        </article>
+      </div>
+      <p class="later">Not yet: crates.io with <code>cargo binstall</code> (<a href="https://github.com/mekanics/logcraft/issues/51">#51</a>), a GitHub Action (<a href="https://github.com/mekanics/logcraft/issues/58">#58</a>), <code>npx</code> (<a href="https://github.com/mekanics/logcraft/issues/60">#60</a>) and <code>uvx</code> (<a href="https://github.com/mekanics/logcraft/issues/61">#61</a>).</p>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== Docs page -->
+<div class="page-break" id="docs" role="note">
+  <div class="container"><span class="caps">Preview · page 2 of 4</span><span class="url">/docs/reference/check/</span><span>A documentation page, rendered with the same tokens.</span></div>
+</div>
+
+<div class="container docs">
+  <nav class="sidebar" aria-label="Documentation">
+    <div class="side-group">
+      <h2 class="caps">Start here</h2>
+      <ul>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#docs">Quick start</a></li>
+        <li><a href="#docs">How it works</a></li>
+      </ul>
+    </div>
+    <div class="side-group">
+      <h2 class="caps">Guides</h2>
+      <ul>
+        <li><a href="#docs">Writing a good entry</a></li>
+        <li><a href="#docs">Enforcing entries in CI</a></li>
+        <li><a href="#docs">Working with coding agents</a></li>
+        <li><a href="#docs">Releasing a version</a></li>
+      </ul>
+    </div>
+    <div class="side-group">
+      <h2 class="caps">Reference</h2>
+      <ul>
+        <li><a href="#docs">Commands</a>
+          <ul class="sub cmd">
+            <li><a href="#docs">init</a></li>
+            <li><a href="#docs">gen</a></li>
+            <li><a href="#docs">list</a></li>
+            <li><a href="#docs">status</a></li>
+            <li><a href="#docs">version</a></li>
+            <li><a href="#docs" aria-current="page">check</a></li>
+            <li><a href="#docs">agents</a></li>
+            <li><a href="#docs">bundle</a></li>
+          </ul>
+        </li>
+        <li><a href="#docs">Configuration</a></li>
+        <li><a href="#docs">JSON output</a></li>
+        <li><a href="#docs">Entry schema</a></li>
+        <li><a href="#docs">Version files</a></li>
+        <li><a href="#docs">Glossary</a></li>
+      </ul>
+    </div>
+    <div class="side-group">
+      <h2 class="caps">Project</h2>
+      <ul>
+        <li><a href="#changelog">Changelog</a></li>
+        <li><a href="#docs">Architecture decisions</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <article class="article" aria-labelledby="doc-title">
+    <div class="article-inner">
+      <details class="disclosure docs-menu">
+        <summary>Docs menu</summary>
+        <div><ul>
+          <li><a href="#install">Install</a></li><li><a href="#docs">Quick start</a></li><li><a href="#docs">Enforcing entries in CI</a></li><li><a href="#docs">Working with coding agents</a></li><li><a href="#docs">Commands</a></li><li><a href="#docs">Configuration</a></li><li><a href="#docs">JSON output</a></li>
+        </ul></div>
+      </details>
+      <nav class="crumbs" aria-label="Breadcrumb"><ol>
+        <li><a href="#docs">Docs</a></li><li><a href="#docs">Reference</a></li><li><a href="#docs">Commands</a></li><li><span aria-current="page">check</span></li>
+      </ol></nav>
+      <h1 id="doc-title">logcraft check</h1>
+      <p class="lede">The release-readiness gate for CI, a git hook, or an agent’s own loop. It validates every pending entry and, with <code>--base</code>, fails a change that needed an entry and has none.</p>
+      <p class="meta-line"><span><b>Since</b> 0.2.0</span><span><b>Exit</b> 0 · 1 · 2</span><span><b>Reads stdin</b> never</span><span><b>JSON</b> --format json</span></p>
+      <details class="disclosure toc-inline">
+        <summary>On this page</summary>
+        <div><ol>
+          <li><a href="#d-synopsis">Synopsis</a></li><li><a href="#d-exit">Exit codes</a></li><li><a href="#d-rules">What it validates</a></li><li><a href="#d-required">The entry requirement</a></li><li><a href="#d-json">JSON output</a></li><li><a href="#d-ci">In GitHub Actions</a></li>
+        </ol></div>
+      </details>
+
+      <div class="doc">
+        <h2 id="d-synopsis">Synopsis <a class="anchor" href="#d-synopsis" aria-label="Link to Synopsis">#</a></h2>
+        <figure class="term" aria-label="check synopsis">
+          <figcaption class="term-bar"><span>shell</span>
+            <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+          </figcaption>
+          <pre tabindex="0"><code><span class="p">$ </span><span class="cmd">logcraft check</span>                                 <span class="c"># validate every pending entry</span>
+<span class="p">$ </span><span class="cmd">logcraft check --base origin/main</span>              <span class="c"># also require an entry for entry_required.paths</span>
+<span class="p">$ </span><span class="cmd">logcraft check --base origin/main --allow-missing --format json</span></code></pre>
+        </figure>
+
+        <div class="table-wrap" role="region" aria-label="Flags of logcraft check" tabindex="0">
+          <table class="ledger-table">
+            <thead><tr><th scope="col">Flag</th><th scope="col">Effect</th></tr></thead>
+            <tbody>
+              <tr><td><code>--base &lt;REF&gt;</code></td><td>Also check the entry requirement for the changes between <code>REF</code> and <code>HEAD</code>. Needs git 2.22 or later.</td></tr>
+              <tr><td><code>--allow-missing</code></td><td>Skip only the entry requirement; entries are still validated. Requires <code>--base</code>.</td></tr>
+              <tr><td><code>--format text|json</code></td><td>Output format. <code>text</code> is the default; anything else exits 2.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <aside class="note note--agent" aria-label="For agents">
+          <p class="note-label caps"><svg class="icon" aria-hidden="true"><use href="#i-agent"/></svg>For agents</p>
+          <p>Run <code>check --base origin/main --format json</code> in your own loop before you open a pull request. On exit 1 the JSON still prints, and <code>remedy</code> holds the exact <code>gen</code> command to run.</p>
+        </aside>
+
+        <h2 id="d-exit">Exit codes <a class="anchor" href="#d-exit" aria-label="Link to Exit codes">#</a></h2>
+        <p><code>check</code> fails closed: it never passes when it cannot compute the diff.</p>
+        <div class="table-wrap" role="region" aria-label="Exit codes" tabindex="0">
+          <table class="ledger-table">
+            <thead><tr><th scope="col">Exit</th><th scope="col">Meaning</th><th scope="col">Typical cause</th></tr></thead>
+            <tbody>
+              <tr><td class="exit num">0</td><td>Release-ready</td><td>Every entry is valid, and the change has an entry or needs none.</td></tr>
+              <tr><td class="exit num">1</td><td>A rule failed</td><td>An invalid entry, or a change under <code>entry_required.paths</code> with no new entry.</td></tr>
+              <tr><td class="exit num">2</td><td>Could not check</td><td>Invalid config or glob, no <code>git</code>, an unknown base, a shallow clone, or <code>--allow-missing</code> without <code>--base</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="d-rules">What it validates <a class="anchor" href="#d-rules" aria-label="Link to What it validates">#</a></h2>
+        <p>Every pending entry, <code>.yml</code> or <code>.yaml</code>, must pass each rule. A failing entry is reported with one problem code per rule it breaks.</p>
+        <div class="table-wrap" role="region" aria-label="Problem codes" tabindex="0">
+          <table class="ledger-table">
+            <thead><tr><th scope="col">Code</th><th scope="col">The entry…</th></tr></thead>
+            <tbody>
+              <tr><td><code>unparseable</code></td><td>is not valid YAML, or not an entry.</td></tr>
+              <tr><td><code>empty_title</code></td><td>has no title, or a blank one.</td></tr>
+              <tr><td><code>missing_author</code></td><td>has no author while <code>require_author</code> is true.</td></tr>
+              <tr><td><code>unknown_type</code></td><td>uses a type that is neither built in nor defined under <code>type_definitions</code>.</td></tr>
+              <tr><td><code>bump_below_default</code></td><td>claims a bump lower than its type’s default, such as a <code>breaking</code> entry with <code>bump: patch</code>.</td></tr>
+              <tr><td><code>misnamed_config</code></td><td>is a <code>.changelogs/config.yaml</code>. logcraft reads only <code>config.yml</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="d-required">The entry requirement <a class="anchor" href="#d-required" aria-label="Link to The entry requirement">#</a></h2>
+        <p>With <code>--base</code>, a change that touches a path matching <code>entry_required.paths</code> must add a <code>.changelogs/*.yml</code> or <code>*.yaml</code> file. Globs are relative to the working directory: <code>*</code> stays within one directory, <code>**</code> crosses directories, and paths under <code>.changelogs/</code> never match.</p>
+        <figure class="code">
+          <div class="code-bar"><span>.changelogs/config.yml <span class="lang">· yaml</span></span>
+            <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+          </div>
+          <pre tabindex="0"><code><span class="ln"><span class="k">entry_required</span><span class="pn">:</span></span><span class="ln">  <span class="k">paths</span><span class="pn">:</span> <span class="pn">[</span><span class="s">'src/**'</span><span class="pn">,</span> <span class="s">'Cargo.toml'</span><span class="pn">]</span>   <span class="c"># absent or empty = never required</span></span></code></pre>
+        </figure>
+        <aside class="note note--tip" aria-label="Tip">
+          <p class="note-label caps"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Tip</p>
+          <p>A change users will never notice, such as a CI tweak or a dependency bump, passes with a <code>Changelog: skip</code> trailer on any commit in the range. Renovate can set it through <code>commitBody</code>.</p>
+        </aside>
+
+        <h2 id="d-json">JSON output <a class="anchor" href="#d-json" aria-label="Link to JSON output">#</a></h2>
+        <p><code>--format json</code> prints one object: <code>{ok, entries, entry_required, remedy}</code>. Unlike other commands, <code>check</code> still prints it on exit 1, because a failed rule is its result. On exit 2, stdout is empty.</p>
+        <figure class="code">
+          <div class="code-bar"><span>logcraft check --base main --format json <span class="lang">· exit 1</span></span>
+            <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+          </div>
+          <pre tabindex="0"><code><span class="ln"><span class="pn">{</span></span><span class="ln">  <span class="k">"ok"</span><span class="pn">:</span> <span class="l">false</span><span class="pn">,</span></span><span class="ln">  <span class="k">"entries"</span><span class="pn">: [],</span></span><span class="ln">  <span class="k">"entry_required"</span><span class="pn">: {</span></span><span class="ln">    <span class="k">"base"</span><span class="pn">:</span> <span class="s">"main"</span><span class="pn">,</span></span><span class="ln">    <span class="k">"status"</span><span class="pn">:</span> <span class="s">"missing"</span><span class="pn">,</span></span><span class="ln">    <span class="k">"matched_paths"</span><span class="pn">: [</span><span class="s">"src/main.rs"</span><span class="pn">],</span></span><span class="ln">    <span class="k">"skipped_by"</span><span class="pn">:</span> <span class="l">null</span></span><span class="ln">  <span class="pn">},</span></span><span class="ln">  <span class="k">"remedy"</span><span class="pn">:</span> <span class="s">"logcraft gen --title \"&lt;what changed for users&gt;\" --type &lt;feat|fix|breaking|chore|docs&gt;"</span></span><span class="ln"><span class="pn">}</span></span></code></pre>
+        </figure>
+
+        <h2 id="d-ci">In GitHub Actions <a class="anchor" href="#d-ci" aria-label="Link to In GitHub Actions">#</a></h2>
+        <p>Run it on every pull request against the base branch.</p>
+        <aside class="note note--caution" aria-label="Caution">
+          <p class="note-label caps"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg>Caution · shallow clones</p>
+          <p><code>actions/checkout</code> fetches one commit by default, so the merge base is missing and <code>check</code> exits 2. Set <code>fetch-depth: 0</code>.</p>
+        </aside>
+        <figure class="code">
+          <div class="code-bar"><span>.github/workflows/changelog.yml <span class="lang">· yaml</span></span>
+            <button class="copy" type="button"><svg class="icon i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+          </div>
+          <pre tabindex="0"><code><span class="ln"><span class="k">name</span><span class="pn">:</span> <span class="s">changelog</span></span><span class="ln"><span class="k">on</span><span class="pn">:</span> <span class="l">pull_request</span></span><span class="ln"><span class="k">jobs</span><span class="pn">:</span></span><span class="ln">  <span class="k">check</span><span class="pn">:</span></span><span class="ln">    <span class="k">runs-on</span><span class="pn">:</span> <span class="s">ubuntu-latest</span></span><span class="ln">    <span class="k">steps</span><span class="pn">:</span></span><span class="ln">      <span class="pn">-</span> <span class="k">uses</span><span class="pn">:</span> <span class="s">actions/checkout@v4</span></span><span class="ln">        <span class="k">with</span><span class="pn">:</span></span><span class="ln add">          <span class="k">fetch-depth</span><span class="pn">:</span> <span class="l">0</span></span><span class="ln">      <span class="pn">-</span> <span class="k">run</span><span class="pn">:</span> <span class="s">cargo install --git https://github.com/mekanics/logcraft --locked</span></span><span class="ln">      <span class="pn">-</span> <span class="k">run</span><span class="pn">:</span> <span class="s">logcraft check --base origin/${{ github.base_ref }}</span></span></code></pre>
+        </figure>
+
+        <nav class="pager" aria-label="Previous and next page">
+          <a href="#docs"><span class="dir caps">Previous</span><span class="to">logcraft version</span></a>
+          <a href="#docs" class="next"><span class="dir caps">Next</span><span class="to">logcraft agents</span></a>
+        </nav>
+        <p class="page-foot"><a href="https://github.com/mekanics/logcraft">Edit this page on GitHub</a><span>Decision record: ADR-014</span></p>
+      </div>
+    </div>
+  </article>
+
+  <aside class="toc" aria-labelledby="toc-title">
+    <h2 class="caps" id="toc-title">On this page</h2>
+    <ol>
+      <li><a href="#d-synopsis" aria-current="true">Synopsis</a></li>
+      <li><a href="#d-exit">Exit codes</a></li>
+      <li><a href="#d-rules">What it validates</a></li>
+      <li><a href="#d-required">The entry requirement</a></li>
+      <li><a href="#d-json">JSON output</a></li>
+      <li><a href="#d-ci">In GitHub Actions</a></li>
+    </ol>
+    <div class="toc-extra"><a href="https://github.com/mekanics/logcraft/issues/new">Found a mistake? Open an issue</a></div>
+  </aside>
+</div>
+
+<!-- ========================================================= Changelog -->
+<div class="page-break" id="changelog" role="note">
+  <div class="container"><span class="caps">Preview · page 3 of 4</span><span class="url">/changelog/</span><span>logcraft’s own changelog, kept with logcraft.</span></div>
+</div>
+
+<section class="container cl" aria-labelledby="cl-title">
+  <div class="folio-inner">
+    <div class="margin"><span class="folio-no">Record</span><p>Releases<br>newest first</p></div>
+    <div class="folio-body cl-head">
+      <h2 id="cl-title">Changelog</h2>
+      <p class="lede">Every line below was written with the change it describes and signed by its author. Pending entries are read from <code>.changelogs/</code> when the site is built.</p>
+    </div>
+  </div>
+
+  <div class="release pending">
+    <div class="margin"><span class="r-version">0.3.0</span><span class="r-date">next · minor</span></div>
+    <div class="release-body">
+      <h2>Pending <span class="vh">entries for the next release</span></h2>
+      <h3 class="caps">Features</h3>
+      <ul class="entries">
+        <li><span class="t">Keep Cargo.lock in sync: list it in version_files and bundle bumps the project’s own entries <a href="https://github.com/mekanics/logcraft/issues/70">#70</a></span><span class="leader" aria-hidden="true"></span><span class="by">Alexandre Joly</span></li>
+      </ul>
+      <h3 class="caps">Bug Fixes</h3>
+      <ul class="entries">
+        <li><span class="t">Reject a root Cargo.toml whose package and workspace versions disagree, and point inherited member versions at the workspace root <a href="https://github.com/mekanics/logcraft/issues/70">#70</a></span><span class="leader" aria-hidden="true"></span><span class="by">Alexandre Joly</span></li>
+      </ul>
+      <p class="release-sum">2 pending · not yet bundled · <code>logcraft status</code></p>
+    </div>
+  </div>
+
+  <div class="release" id="v0-2-0">
+    <div class="margin"><span class="r-version">0.2.0</span><span class="r-date">2026-12-07</span></div>
+    <div class="release-body">
+      <h2><span class="vh">Version 0.2.0, </span>25 entries</h2>
+      <h3 class="caps">Features</h3>
+      <ul class="entries">
+        <li><span class="t">Add logcraft agents to print a project’s changelog instructions for AGENTS.md <a href="https://github.com/mekanics/logcraft/issues/102">#102</a></span><span class="leader" aria-hidden="true"></span><span class="by">Alexandre Joly</span></li>
+        <li><span class="t">Add logcraft check to fail an invalid entry or a change that needs an entry and has none <a href="https://github.com/mekanics/logcraft/issues/100">#100</a></span><span class="leader" aria-hidden="true"></span><span class="by">Alexandre Joly</span></li>
+        <li><span class="t">Publish JSON Schemas for entries and config.yml, and link new files to them <a href="https://github.com/mekanics/logcraft/issues/101">#101</a></span><span class="leader" aria-hidden="true"></span><span class="by">Alexandre Joly</span></li>
+        <li><span class="t">Publish prebuilt logcraft archives for Linux, macOS and Windows with each GitHub Release <a href="https://github.com/mekanics/logcraft/issues/47">#47</a></span><span class="leader" aria-hidden="true"></span><span class="by">Alexandre Joly</span></li>
+      </ul>
+      <h3 class="caps">Bug Fixes</h3>
+      <ul class="entries">
+        <li><span class="t">Stop gen from prompting without a terminal: name every missing flag and default --bump from the type <a href="https://github.com/mekanics/logcraft/issues/97">#97</a></span><span class="leader" aria-hidden="true"></span><span class="by">Alexandre Joly</span></li>
+        <li><span class="t">Read the repo-local git user.name, and never write an empty author <a href="https://github.com/mekanics/logcraft/issues/98">#98</a></span><span class="leader" aria-hidden="true"></span><span class="by">Alexandre Joly</span></li>
+      </ul>
+      <h3 class="caps">Chores</h3>
+      <ul class="entries">
+        <li><span class="t">Declare the minimum supported Rust version (1.98) and the crate metadata <a href="https://github.com/mekanics/logcraft/issues/48">#48</a></span><span class="leader" aria-hidden="true"></span><span class="by">Alexandre Joly</span></li>
+      </ul>
+      <p class="release-sum">Excerpt: 7 of 25 entries shown · <a href="#v0-2-0">Show all 25</a></p>
+      <div class="release-close" aria-hidden="true"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= Specimens -->
+<div class="page-break" id="search" role="note">
+  <div class="container"><span class="caps">Preview · page 4 of 4</span><span class="url">components</span><span>Search, open, and the 404 page.</span></div>
+</div>
+<section class="container" aria-label="Search and 404 specimens">
+  <div class="specimens">
+    <div class="search-dialog" role="dialog" aria-label="Search the docs (specimen)">
+      <div class="search-field">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <label class="vh" for="q">Search the docs</label>
+        <input id="q" type="search" value="shallow" placeholder="Search commands, flags, config keys" autocomplete="off">
+        <kbd>Esc</kbd>
+      </div>
+      <ul class="results" role="listbox" aria-label="Results">
+        <li class="grp caps" role="none">Reference</li>
+        <li role="none"><a href="#d-ci" role="option" aria-selected="true"><span class="r-t">Caution · <mark>shallow</mark> clones</span><span class="r-p">Commands / check / In GitHub Actions</span></a></li>
+        <li role="none"><a href="#d-exit" role="option" aria-selected="false"><span class="r-t">Exit codes: 2, could not check (a <mark>shallow</mark> clone)</span><span class="r-p">Commands / check / Exit codes</span></a></li>
+        <li class="grp caps" role="none">Guides</li>
+        <li role="none"><a href="#docs" role="option" aria-selected="false"><span class="r-t">Enforcing entries in CI</span><span class="r-p">Guides / fetch-depth: 0 for a <mark>shallow</mark> checkout</span></a></li>
+      </ul>
+      <div class="search-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span>3 results</span></div>
+    </div>
+    <div class="nf">
+      <p class="nf-code num" aria-hidden="true">404</p>
+      <h3>No entry for this page.</h3>
+      <p>It was never written, or it was bundled into an older release and removed. The address may be a docs page from before 0.2.0.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="#docs">Go to the docs</a>
+        <a class="btn btn-secondary" href="#search">Search instead</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="colophon">
+  <div class="container colophon-inner">
+    <div class="about">
+      <a class="brand" href="#top" aria-label="logcraft, home"><svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg><span class="brand-word">logcraft</span></a>
+      <p>Conflict-free changelogs for repositories where people and coding agents change code in parallel.</p>
+    </div>
+    <nav aria-labelledby="f-docs">
+      <h2 class="caps" id="f-docs">Docs</h2>
+      <ul><li><a href="#install">Install</a></li><li><a href="#docs">Quick start</a></li><li><a href="#docs">Commands</a></li><li><a href="#docs">Configuration</a></li></ul>
+    </nav>
+    <nav aria-labelledby="f-proj">
+      <h2 class="caps" id="f-proj">Project</h2>
+      <ul><li><a href="https://github.com/mekanics/logcraft">GitHub</a></li><li><a href="#changelog">Changelog</a></li><li><a href="https://github.com/mekanics/logcraft/blob/main/CONTRIBUTING.md">Contributing</a></li><li><a href="https://github.com/mekanics/logcraft/blob/main/LICENSE">MIT licence</a></li></ul>
+    </nav>
+  </div>
+  <div class="container colophon-line">
+    <span>Set in Besley, Source Serif 4 and IBM Plex Mono.</span>
+    <span>This site’s changelog is kept with logcraft · last release 0.2.0, 7 Dec 2026</span>
+  </div>
+</footer>
+
+<div class="vh" aria-live="polite" id="live"></div>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var toggle = document.querySelector(".theme-toggle");
+    var mq = window.matchMedia("(prefers-color-scheme: dark)");
+    function current() { return root.getAttribute("data-theme") || (mq.matches ? "dark" : "light"); }
+    function label() { toggle.setAttribute("aria-label", current() === "dark" ? "Switch to light theme" : "Switch to dark theme"); }
+    toggle.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("lc-theme", next); } catch (e) {}
+      label();
+    });
+    mq.addEventListener("change", label);
+    label();
+
+    var live = document.getElementById("live");
+    document.querySelectorAll(".copy").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var fig = btn.closest(".term, .code");
+        var code = fig.querySelector("pre code");
+        // Terminal blocks copy commands only, never the prompt or the output.
+        var cmds = code.querySelectorAll(".cmd");
+        var text = cmds.length
+          ? Array.prototype.map.call(cmds, function (n) { return n.textContent; }).join("\n")
+          : (code.querySelectorAll(".ln").length
+              ? Array.prototype.map.call(code.querySelectorAll(".ln"), function (n) { return n.textContent; }).join("\n")
+              : code.textContent);
+        var done = function () {
+          btn.setAttribute("data-state", "done");
+          btn.querySelector(".copy-label").textContent = "Copied";
+          live.textContent = "Copied to clipboard";
+          clearTimeout(btn._t);
+          btn._t = setTimeout(function () {
+            btn.removeAttribute("data-state");
+            btn.querySelector(".copy-label").textContent = "Copy";
+            live.textContent = "";
+          }, 2000);
+        };
+        var fail = function () {
+          btn.querySelector(".copy-label").textContent = "Selected";
+          live.textContent = "Could not copy automatically. The code is selected; copy it with your keyboard.";
+          var r = document.createRange(); r.selectNodeContents(code);
+          var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+        };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fail);
+        else fail();
+      });
+    });
+  })();
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-.PHONY: check format lint typecheck test schemas
+.PHONY: check format lint typecheck test schemas docs-reference
 
 check:
 	cargo fmt --check
@@ -18,3 +18,7 @@ test:
 
 schemas:
 	LOGCRAFT_BLESS_SCHEMAS=1 cargo test schema::
+	$(MAKE) docs-reference
+
+docs-reference:
+	LOGCRAFT_BLESS_DOCS=1 cargo test --test website_reference

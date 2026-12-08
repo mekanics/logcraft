@@ -39,6 +39,25 @@
       "automerge": true,
       "automergeType": "pr",
       "automergeStrategy": "squash"
+    },
+    {
+      "matchFileNames": ["website/**"],
+      "matchPackageNames": ["astro", "@astrojs/**"],
+      "groupName": "astro",
+      "automerge": false
+    },
+    {
+      "matchFileNames": ["website/**"],
+      "matchUpdateTypes": ["patch"],
+      "matchPackageNames": ["*", "!astro", "!@astrojs/**"],
+      "automerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash"
+    },
+    {
+      "matchFileNames": ["website/**"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
     }
   ],
   "schedule": ["before 6am on monday"]

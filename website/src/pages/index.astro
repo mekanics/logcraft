@@ -1,0 +1,251 @@
+---
+// Home (content book 3.1), laid out as design A's numbered spec (DESIGN.md
+// section 11). Copy comes from src/content/pages/home.md.
+import Marketing from '../layouts/Marketing.astro';
+import Terminal from '../components/Terminal.astro';
+import CodeFile from '../components/CodeFile.astro';
+import InstallTabs from '../components/InstallTabs.astro';
+import AgentPrompt from '../components/AgentPrompt.astro';
+import AgentPromptText from '../components/AgentPromptText.astro';
+import { home } from '../lib/pages';
+import { fill, md, mdInline, wrapTables } from '../lib/markdown';
+import { href, version } from '../lib/site';
+import { softwareApplication } from '../lib/structured-data';
+
+const d = await home();
+const h = d.hero;
+
+// The H1 with the marker swipe on its last sentence.
+const [before, after] = d.h1.split(h.highlight);
+const linkHref = (to: string) => (/^https?:/.test(to) ? to : href(to));
+
+const sections = [d.problem, d.how, d.alternatives, d.agents, d.reviewers, d.versions, d.proof, d.install, d.faq];
+const number = (s: object) => String(sections.indexOf(s as (typeof sections)[number]) + 1).padStart(2, '0');
+
+const lede = await mdInline(h.lede);
+const problem = await md(d.problem.body);
+const problemNote = await md(d.problem.note);
+const alternativesBody = await md(d.alternatives.body);
+const alternatives = await Promise.all(d.alternatives.rows.map(async (r) => ({ ...r, whenHtml: await mdInline(r.when), useHtml: await mdInline(r.use) })));
+const steps = await Promise.all(d.how.steps.map(async (s) => ({ ...s, html: await md(s.body), notes: await Promise.all(s.blocks.map((b) => ('note' in b ? mdInline(b.note) : ''))) })));
+const agentsBody = await md(d.agents.body);
+const points = await Promise.all(d.agents.points.map(async (p) => ({ lead: p.lead, html: await mdInline(p.text) })));
+const reviewers = await md(d.reviewers.body);
+const versionsBody = await md(d.versions.body);
+const versionsTable = wrapTables(await md(d.versions.table), 'Version files logcraft writes');
+const versionsNote = await md(d.versions.note);
+const proof = await md(d.proof.body);
+const archive = await md(d.install.archive.body);
+const source = await md(d.install.source.body);
+const faq = await Promise.all(d.faq.items.map(async (i) => ({ ...i, qHtml: await mdInline(i.q), aHtml: await md(i.a) })));
+const ctaBody = await md(d.cta.body);
+const sectionTitle = (t: string) => mdInline(t);
+const titles = Object.fromEntries(await Promise.all(sections.map(async (s) => [s.title, await sectionTitle(s.title)])));
+---
+<Marketing
+  title={d.title}
+  description={d.description}
+  ogTitle={d.ogTitle}
+  path="/"
+  jsonLd={[softwareApplication(version)]}
+>
+  <div class="wrap">
+    <section class="hero" aria-labelledby="hero-h">
+      <div class="hero-copy">
+        <p class="eyebrow">
+          {h.eyebrow.map((item, i) => (
+            <>{i > 0 && <span class="sep" aria-hidden="true">·</span>}<span>{fill(item)}</span></>
+          ))}
+        </p>
+        <h1 id="hero-h">{before}<span class="hl">{h.highlight}</span>{after}</h1>
+        <p class="lede" set:html={lede} />
+        <InstallTabs label={h.install.label} tabs={h.install.tabs} more={h.install.more} linkHref={linkHref} />
+        <div class="hero-actions">
+          <AgentPrompt agent={h.agent} promptId="agent-prompt-hero" />
+          <a class="btn btn--secondary" href={linkHref(h.secondary.href)}>{h.secondary.label}</a>
+        </div>
+        <AgentPromptText agent={h.agent} id="agent-prompt-hero" />
+      </div>
+      <div class="hero-term">
+        <Terminal text={h.terminal.session} cwd="logcraft-quickstart" copy={false} label="logcraft check, gen, check, and bundle: a captured session" />
+        <p class="figure-note">{h.caption}</p>
+      </div>
+    </section>
+
+    <section class="sect" id="problem" aria-labelledby="problem-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.problem)}</span>{d.problem.label}</div>
+      <div class="sect-body">
+        <h2 id="problem-h" set:html={titles[d.problem.title]} />
+        <div class="sect-prose prose-cols" set:html={problem} />
+        <div class="split versus">
+          <div class="col-5 versus-col">
+            <h3>{d.problem.before.title}</h3>
+            <Terminal text={d.problem.before.session} branch="main" copy={false} label="Two branches that each edit CHANGELOG.md, merged: a captured session" />
+          </div>
+          <div class="col-5 versus-col">
+            <h3>{d.problem.after.title}</h3>
+            <Terminal text={d.problem.after.session} branch="main" copy={false} label="The same two changes as logcraft entries, merged: a captured session" />
+          </div>
+        </div>
+        <div class="sect-prose versus-note" set:html={problemNote} />
+      </div>
+    </section>
+
+    <section class="sect" id="how" aria-labelledby="how-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.how)}</span>{d.how.label}</div>
+      <div class="sect-body">
+        <h2 id="how-h" set:html={titles[d.how.title]} />
+        <div class="loop">
+          {steps.map((s) => (
+            <div class="loop-row">
+              <div class="loop-cmd">
+                <h3>{s.title}</h3>
+                <div class="loop-text" set:html={s.html} />
+              </div>
+              <div class="loop-art">
+                {s.blocks.map((b, i) =>
+                  'terminal' in b ? (
+                    <Terminal text={b.terminal} branch={b.branch} cwd={b.cwd} context={b.context} label={`Session: ${b.terminal.split('\n')[0].slice(2)}`} />
+                  ) : (
+                    <div>
+                      <CodeFile text={b.code} name={b.file} lang={b.lang} copy={b.copy ?? true} />
+                      {s.notes[i] && <p class="figure-note" set:html={s.notes[i]} />}
+                    </div>
+                  ),
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        <p class="sect-link"><a class="link more" href={linkHref(d.how.link!.href)}>{d.how.link!.label}</a></p>
+      </div>
+    </section>
+
+    <section class="sect" id="alternatives" aria-labelledby="alternatives-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.alternatives)}</span>{d.alternatives.label}</div>
+      <div class="sect-body">
+        <h2 id="alternatives-h" set:html={titles[d.alternatives.title]} />
+        <div class="sect-prose" set:html={alternativesBody} />
+        <ul class="fit" role="list">
+          {alternatives.map((r) => (
+            <li class:list={['fit-row', { 'fit-row--self': r.self }]}>
+              <p class="fit-when" set:html={r.whenHtml} />
+              <p class="fit-use" set:html={r.useHtml} />
+            </li>
+          ))}
+        </ul>
+        <p class="sect-link"><a class="link more" href={linkHref(d.alternatives.link!.href)}>{d.alternatives.link!.label}</a></p>
+      </div>
+    </section>
+
+    <section class="sect" id="agents" aria-labelledby="agents-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.agents)}</span>{d.agents.label}</div>
+      <div class="sect-body">
+        <h2 id="agents-h" set:html={titles[d.agents.title]} />
+        <div class="split">
+          <div class="col-4">
+            <div class="sect-prose" set:html={agentsBody} />
+            <ul class="spec" role="list">
+              {points.map((p) => (
+                <li><strong>{p.lead}</strong> <span set:html={p.html} /></li>
+              ))}
+            </ul>
+          </div>
+          <div class="col-6 stack">
+            <Terminal text={d.agents.error} context="stdin: /dev/null" label="logcraft gen without flags and without a terminal, then its exit status" />
+            <Terminal text={d.agents.json} label="logcraft status --format json" />
+          </div>
+        </div>
+        <p class="sect-link"><a class="link more" href={linkHref(d.agents.link!.href)}>{d.agents.link!.label}</a></p>
+      </div>
+    </section>
+
+    <section class="sect" id="reviewers" aria-labelledby="reviewers-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.reviewers)}</span>{d.reviewers.label}</div>
+      <div class="sect-body">
+        <div class="split split--flush">
+          <div class="col-4"><h2 id="reviewers-h" set:html={titles[d.reviewers.title]} /></div>
+          <div class="col-6">
+            <div class="sect-prose" set:html={reviewers} />
+            <p class="sect-link"><a class="link more" href={linkHref(d.reviewers.link!.href)}>{d.reviewers.link!.label}</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sect" id="versions" aria-labelledby="versions-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.versions)}</span>{d.versions.label}</div>
+      <div class="sect-body">
+        <h2 id="versions-h" set:html={titles[d.versions.title]} />
+        <div class="split">
+          <div class="col-4 sect-prose" set:html={versionsBody} />
+          <div class="col-6">
+            <Fragment set:html={versionsTable} />
+            <div class="figure-note" set:html={versionsNote} />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sect" id="proof" aria-labelledby="proof-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.proof)}</span>{d.proof.label}</div>
+      <div class="sect-body">
+        <h2 id="proof-h" set:html={titles[d.proof.title]} />
+        <div class="sect-prose" set:html={proof} />
+        <ul class="proof-links" role="list">
+          {d.proof.links.map((l) => <li><a class="link more" href={linkHref(l.href)}>{l.label}</a></li>)}
+        </ul>
+      </div>
+    </section>
+
+    <section class="sect" id="install" aria-labelledby="install-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.install)}</span>{d.install.label}</div>
+      <div class="sect-body">
+        <h2 id="install-h" set:html={titles[d.install.title]} />
+        <div class="split">
+          <div class="col-5 stack">
+            <div class="sect-prose" set:html={source} />
+            <CodeFile text={d.install.source.code} lang="sh" />
+          </div>
+          <div class="col-5 stack">
+            <div class="sect-prose" set:html={archive} />
+            <CodeFile text={d.install.archive.code} lang="sh" />
+          </div>
+        </div>
+        <p class="sect-link"><a class="link more" href={linkHref(d.install.link!.href)}>{d.install.link!.label}</a></p>
+      </div>
+    </section>
+
+    <section class="sect" id="questions" aria-labelledby="questions-h">
+      <div class="sect-gutter"><span class="sect-no">{number(d.faq)}</span>{d.faq.label}</div>
+      <div class="sect-body">
+        <h2 id="questions-h" set:html={titles[d.faq.title]} />
+        <div class="faq">
+          {faq.map((i) => (
+            <div class="faq-row">
+              <h3 set:html={i.qHtml} />
+              <div class="sect-prose">
+                <Fragment set:html={i.aHtml} />
+                {i.link && <p><a class="link more" href={linkHref(i.link.href)}>{i.link.label}</a></p>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="cta-band" aria-labelledby="cta-h">
+    <div class="wrap cta-inner">
+      <h2 id="cta-h">{d.cta.title}</h2>
+      <div class="sect-prose" set:html={ctaBody} />
+      <div class="cta-code"><CodeFile text={d.cta.code} lang="sh" /></div>
+      <div class="hero-actions">
+        <a class="btn btn--primary" href={linkHref(d.cta.primary.href)}>{d.cta.primary.label}</a>
+        <AgentPrompt agent={h.agent} promptId="agent-prompt-cta" variant="secondary" />
+      </div>
+      <AgentPromptText agent={h.agent} id="agent-prompt-cta" />
+      <p class="cta-alt"><a class="link more" href={linkHref(d.cta.secondary.href)}>{d.cta.secondary.label}</a></p>
+    </div>
+  </section>
+</Marketing>

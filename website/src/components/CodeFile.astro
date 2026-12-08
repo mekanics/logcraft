@@ -1,0 +1,32 @@
+---
+// A file (DESIGN.md "Code block"): follows the theme, a filename bar, line
+// numbers that are never copied.
+import Icon from './Icon.astro';
+import { file } from '../lib/highlight';
+
+interface Props {
+  text: string;
+  /** File name in the bar, such as `.changelogs/config.yml`. */
+  name?: string;
+  lang: 'yaml' | 'sh' | 'json' | 'toml' | 'text';
+  lines?: boolean;
+  /** Show the copy button. Blocks with omitted content never get one (content book 8.4). */
+  copy?: boolean;
+}
+const { text, name, lang, lines = lang === 'yaml', copy = true } = Astro.props;
+const html = file(text, lang);
+---
+<figure class="code" data-lines={lines ? '' : undefined}>
+  <figcaption class="code-bar">
+    {name && <span class="code-name">{name}</span>}
+    <span class="code-lang">{lang}</span>
+    {copy && (
+      <button class="copy" type="button" data-copy-btn data-copy={text.replace(/\n$/, '')} aria-label="Copy code" hidden>
+        <Icon name="copy" class="i-copy" />
+        <Icon name="check" class="i-check" />
+        <span class="copy-label" aria-hidden="true">Copy</span>
+      </button>
+    )}
+  </figcaption>
+  <pre tabindex="0" aria-label={name ?? `${lang} code`}><code set:html={html} /></pre>
+</figure>

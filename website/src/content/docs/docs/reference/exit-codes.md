@@ -1,0 +1,174 @@
+---
+title: Exit codes and errors
+description: 'Every command exits 0 on success, 1 on an error you fix in the repository, and 2 on a usage error or a missing flag; check also uses 2 when it could not check.'
+type: reference
+sidebar:
+  label: Exit codes and errors
+  order: 14
+next:
+  link: ../../guides/coding-agents/
+  label: Use logcraft from a coding agent
+---
+
+Every command exits 0 on success, 1 on an error you fix in the repository, and 2 on a usage error or a missing flag; `check` also uses 2 when it could not check.
+
+Errors go to stderr, prefixed with `Error: ` for logcraft's own errors and `error: ` for errors in the command line itself. Exit codes are a stable contract; message text is not.
+
+## Summary
+
+| Code | Meaning | Examples |
+| --- | --- | --- |
+| 0 | Success | The command did what it was asked; `check` found the change release-ready |
+| 1 | An error in the repository: fix a file or the config, then run again | No pending entries for `version` or `bundle`; an entry file that cannot be read; a version file that is missing or rejected; an invalid version; `check` found a problem |
+| 2 | A usage error: the command line is wrong or incomplete | A missing flag for `gen` without a terminal; an unknown flag or `--format` value; an invalid `--bump`; `--allow-missing` without `--base` |
+| 2 | `check` could not check | An unknown base ref, a shallow clone, no git repository, an invalid config |
+
+## `check` exit codes
+
+| Code | Meaning | stdout |
+| --- | --- | --- |
+| 0 | Release-ready: every entry is valid, and the entry requirement is `not_required`, `satisfied`, or `skipped` | The report |
+| 1 | A rule failed: an entry has a problem, or a required entry is `missing` | The report, in text or JSON |
+| 2 | `check` could not decide, so it does not pass | Empty |
+
+`check` exits 2 when the config is invalid, a glob in `entry_required.paths` is invalid, absolute, or contains `..`, or, with `--base`, when git cannot run, the directory is not a git repository, the base ref is unknown, or the clone is shallow and has no merge base. `--allow-missing` without `--base` is also exit 2.
+
+| stderr | Cause | Fix |
+| --- | --- | --- |
+| `Error: cannot check: unknown base ref does-not-exist` | The base ref is not in the clone | Fetch it: `git fetch origin main` |
+| ``Error: cannot check: cannot compare origin/main with HEAD: fatal: origin/main...HEAD: no merge base. This is a shallow clone: fetch the full history (in GitHub Actions, actions/checkout with `fetch-depth: 0`)`` | A shallow clone without the merge base | `git fetch --unshallow`, or `fetch-depth: 0` in GitHub Actions |
+| `Error: cannot check: not a git repository` | `--base` outside a git repository | Run from the repository root |
+| ``Error: cannot check: invalid entry_required.paths pattern `/abs/**`: /abs/** is not a CWD-relative path`` | An invalid, absolute, or `..` glob | Fix `entry_required.paths` |
+| `Error: cannot check: YAML parse error: …` | `.changelogs/config.yml` is not a valid config | Fix the config |
+
+## Missing flags
+
+`logcraft gen` without a terminal never prompts. When a required value is missing, it exits 2, writes nothing, and names every missing flag in one message:
+
+```text
+Error: missing <flags> (<stream> is not a terminal, so logcraft cannot prompt). Re-run with <how to pass each flag>.
+```
+
+`<flags>` lists the missing flags in the order `--title`, `--type`, `--bump`, `--author`. `<stream>` is `stdin`, or `stderr` when stdin is a terminal and stderr is not.
+
+```console
+$ logcraft gen
+Error: missing --title, --type (stdin is not a terminal, so logcraft cannot prompt). Re-run with --title "<TITLE>" --type feat|fix|breaking|chore|docs.
+# exit 2
+```
+
+```console
+$ logcraft gen --title "Add CSV export"
+Error: missing --type (stdin is not a terminal, so logcraft cannot prompt). Re-run with --type feat|fix|breaking|chore|docs.
+# exit 2
+```
+
+```console
+$ logcraft gen --type security --title "Rotate session keys"
+Error: missing --bump (stdin is not a terminal, so logcraft cannot prompt). Re-run with --bump patch|minor|major.
+# exit 2
+```
+
+```console
+$ logcraft gen --title "Rotate session keys" --type security
+Error: missing --author (stdin is not a terminal, so logcraft cannot prompt). Re-run with --author "<NAME>".
+# exit 2
+```
+
+The `--bump` error appears for a custom type with no default bump; the `--author` error with `require_author: true` and no name in the config or git.
+
+## Common errors
+
+| Message | Exit | Cause | Fix |
+| --- | --- | --- | --- |
+| `Error: No unreleased entries found in .changelogs` | 1 | `version` or `bundle` with no pending entries | Add an entry with `logcraft gen`, or skip the release |
+| `Error: <n> entry files cannot be read:` followed by one line per file | 1 | An entry file is not a valid entry, or `.changelogs/config.yaml` exists; from `list`, `status`, `version`, `bundle` | Fix or delete the files; `logcraft check` explains each |
+| `Error: Invalid version string: v1.0.0-rc.1: prerelease and build-metadata suffixes are not supported` | 1 | A prerelease version passed to `bundle`, or found as the current version | Use `X.Y.Z` |
+| `Error: Invalid version string: No current version found. Set current_version in .changelogs/config.yml or add version_files.` | 1 | `version` with no version configured | Set `version_files` or `current_version` |
+| ``Error: Invalid version string: No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml.`` | 1 | `bundle` with no version configured | Pass the version, or configure one |
+| `Error: Invalid version file: package.json: file not found` | 1 | A path in `version_files` does not exist | Fix the path |
+| `Error: Invalid version file: setup.py: not a known version file` | 1 | An unsupported file in `version_files` | See [Supported version files](../version-files/) |
+| `Error: Invalid changelog_path: /tmp/x.md is not a CWD-relative path` | 1 | An absolute, empty, or `..` `changelog_path` | Use a relative path |
+| `Error: YAML parse error: …` | 1 | `.changelogs/config.yml` is not a valid config | Fix the YAML or the value's type |
+| `Error: Git error: unrelated dirty files: src/` | 1 | `bundle` with `commit: true` and other uncommitted changes | Commit or stash them first |
+| `error: invalid value 'yaml' for '--format <FORMAT>'` | 2 | An unknown `--format` value | Use `text` or `json` |
+| `error: invalid value 'huge' for '--bump <BUMP>': Invalid bump level: 'huge'. Use patch, minor, or major.` | 2 | An invalid `--bump` | Use `patch`, `minor`, or `major` |
+| `error: invalid value '  ' for '--author <AUTHOR>': author cannot be empty` | 2 | A blank `--author` | Pass a name, or leave the flag out |
+| `error: the following required arguments were not provided:` | 2 | `--allow-missing` without `--base` | Add `--base <ref>` |
+
+The full list of version file errors is in [Supported version files](../version-files/#rejected-on-purpose).
+
+An entry file that cannot be read stops `list`, `status`, `version`, and `bundle`:
+
+```console
+$ logcraft list
+Error: 2 entry files cannot be read:
+  .changelogs/bad-three.yaml: not a valid entry: title: invalid type: sequence, expected a string at line 1 column 8
+  .changelogs/config.yaml: logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml
+Fix or delete them, then run this again. `logcraft check` lists every problem.
+# exit 1
+```
+
+## `check` problem codes
+
+`logcraft check` reports each problem with one of these codes, in the JSON `entries[].problems[].code` field. The text output prints the message after the file name. Most of these captures come from the files shown in [`logcraft check`](../cli/check/#text).
+
+### `unparseable`
+
+The file is not a valid entry: the YAML does not parse, or `title`, `type`, or `bump` is missing or has the wrong type.
+
+```text
+.changelogs/bad-three.yaml: not a valid entry: title: invalid type: sequence, expected a string at line 1 column 8
+```
+
+Fix the YAML. See [Entry file format](../entry-file/).
+
+### `misnamed_config`
+
+`.changelogs/config.yaml` exists. logcraft reads only `config.yml`, so this config would be ignored.
+
+```text
+.changelogs/config.yaml: logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml
+```
+
+Rename the file to `config.yml`.
+
+### `empty_title`
+
+`title` is empty or only whitespace.
+
+```text
+.changelogs/bad-one.yml: title is empty
+```
+
+Write a title for the people who use the project.
+
+### `missing_author`
+
+The config sets `require_author: true`, and the entry has no `author`, or a blank one.
+
+```text
+.changelogs/no-author.yml: author is missing and require_author is true in .changelogs/config.yml
+```
+
+Add `author: <name>` to the entry.
+
+### `unknown_type`
+
+The type is not one of the built-in types and not a key of `type_definitions`. Matching is exact: `Feat` is not `feat`.
+
+```text
+.changelogs/bad-one.yml: unknown type `feet`; define it under `type_definitions` or use one of: feat, fix, breaking, chore, docs
+```
+
+Use a listed type, or add the custom type to `type_definitions`.
+
+### `bump_below_default`
+
+`bump` is lower than the type's default bump.
+
+```text
+.changelogs/bad-two.yml: bump `patch` is lower than the default `major` for type `breaking`
+```
+
+Raise `bump` to the default or higher. A higher bump than the default is fine.

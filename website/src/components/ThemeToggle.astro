@@ -1,0 +1,50 @@
+---
+// Theme toggle (content book 8.8, DESIGN.md "Top nav"). It writes the same
+// localStorage key as Starlight's ThemeProvider and ThemeSelect
+// (`starlight-theme`), so a choice made on a marketing page holds on the docs
+// and back. Without JavaScript it stays hidden and the OS preference applies.
+import Icon from './Icon.astro';
+---
+<button type="button" class="icon-btn theme-toggle" data-theme-toggle hidden aria-label="Switch to dark theme">
+  <Icon name="moon" class="i-moon" />
+  <Icon name="sun" class="i-sun" />
+</button>
+<script is:inline>
+  (() => {
+    const KEY = 'starlight-theme';
+    const root = document.documentElement;
+    const effective = () => {
+      const set = root.dataset.theme;
+      if (set === 'light' || set === 'dark') return set;
+      return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    };
+    const sync = () => {
+      const label = effective() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+      document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
+        button.hidden = false;
+        button.setAttribute('aria-label', label);
+      });
+    };
+    if (!window.__lcThemeToggle) {
+      window.__lcThemeToggle = true;
+      document.addEventListener('click', (event) => {
+        const button = event.target instanceof Element && event.target.closest('[data-theme-toggle]');
+        if (!button) return;
+        const next = effective() === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try {
+          localStorage.setItem(KEY, next);
+        } catch {}
+        // Keep Starlight's own theme select (docs mobile menu) in step.
+        document.querySelectorAll('starlight-theme-select select').forEach((select) => {
+          select.value = next;
+        });
+        sync();
+      });
+      document.addEventListener('change', (event) => {
+        if (event.target instanceof Element && event.target.closest('starlight-theme-select')) sync();
+      });
+    }
+    sync();
+  })();
+</script>
