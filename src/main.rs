@@ -116,6 +116,10 @@ enum Commands {
         /// Target version (auto-calculated if omitted)
         version: Option<String>,
 
+        /// Bundle a prerelease with this identifier (e.g. rc); its entries move to .changelogs/prerelease/
+        #[arg(long, value_name = "ID", value_parser = parse_pre, conflicts_with = "version")]
+        pre: Option<PreTag>,
+
         /// Print output only, make no file changes
         #[arg(long)]
         dry_run: bool,
@@ -201,11 +205,13 @@ fn main() {
 
         Commands::Bundle {
             version,
+            pre,
             dry_run,
             keep,
             format,
         } => commands::bundle::run(BundleArgs {
             version,
+            pre,
             dry_run,
             keep,
             format,

@@ -2,8 +2,8 @@ use chrono::Local;
 use std::path::{Path, PathBuf};
 
 use super::OutputFormat;
-use crate::config::{load_config, CHANGELOGS_DIR};
-use crate::entry::load_entries;
+use crate::config::{load_config, Config, CHANGELOGS_DIR};
+use crate::entry::{load_carried_entries, load_entries, Entry, PRERELEASE_DIR};
 use crate::error::ChangelogError;
 use crate::format::{
     compose_changelog, group_entries, has_file_heading, render_markdown, to_json, BundleOutput,
@@ -11,59 +11,80 @@ use crate::format::{
 };
 use crate::git;
 use crate::release::next_release;
-use crate::version_file::VersionFiles;
+use crate::semver::{PreTag, Version};
+use crate::version_file::{Rendered, VersionFiles};
 
 pub struct BundleArgs {
     pub version: Option<String>,
+    pub pre: Option<PreTag>,
     pub dry_run: bool,
     pub keep: bool,
     pub format: OutputFormat,
 }
 
+/// Everything one bundle will do, decided before the first write (R4).
+struct BundlePlan {
+    version: Version,
+    /// The entries the new section lists, each with whether it was carried.
+    listed: Vec<(PathBuf, Entry, bool /* carried */)>,
+    /// Pending entries a prerelease moves into `.changelogs/prerelease/`. Empty with `--keep`.
+    moves: Vec<(PathBuf, PathBuf)>,
+    /// Entries a final release deletes. Empty with `--keep`.
+    deletes: Vec<PathBuf>,
+    /// A final release removes `.changelogs/prerelease/` once the deletes leave it empty.
+    remove_prerelease_dir: bool,
+    images: Rendered,
+}
+
+impl BundlePlan {
+    fn is_prerelease(&self) -> bool {
+        self.version.is_prerelease()
+    }
+
+    /// Every path the bundle writes, moves or deletes: the paths a release commit stages.
+    fn touch_set(&self, changelog_path: &str, version_files: &[PathBuf]) -> Vec<PathBuf> {
+        let mut touch = vec![PathBuf::from(changelog_path)];
+        touch.extend(version_files.iter().cloned());
+        for (from, to) in &self.moves {
+            touch.push(from.clone());
+            touch.push(to.clone());
+        }
+        touch.extend(self.deletes.iter().cloned());
+        touch
+    }
+}
+
 pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     let config = load_config()?;
     let changelog_path = config.changelog_path()?;
-    let entry_pairs = load_entries(Path::new(CHANGELOGS_DIR))?;
 
-    if entry_pairs.is_empty() {
+    // No entries wins over a missing or unparseable version file. R5: a prerelease ships
+    // something new, so `--pre` with nothing pending fails before `.changelogs/prerelease/`
+    // is read.
+    let pending = load_entries(Path::new(CHANGELOGS_DIR))?;
+    if pending.is_empty() && (args.pre.is_some() || load_carried_entries()?.is_empty()) {
         return Err(ChangelogError::NoEntries);
     }
 
-    let entry_list: Vec<_> = entry_pairs.iter().map(|(_, e)| e.clone()).collect();
-    let entry_paths: Vec<_> = entry_pairs.iter().map(|(p, _)| p.clone()).collect();
-
     let files = VersionFiles::open(&config.version_files)?;
-
-    // Determine version
-    let version = if let Some(s) = args.version {
-        let v = files.parse_version(&s)?;
-        if v.is_prerelease() {
-            return Err(ChangelogError::InvalidVersion(format!(
-                "{s}: bundling a prerelease is not supported yet"
-            )));
-        }
-        v.to_string()
-    } else {
-        // `entry_list` is non-empty here, so `next` is `None` only when there is
-        // no current version.
-        next_release(&config, &files, &entry_list, &[], None)?
-            .next
-            .ok_or_else(|| {
-                ChangelogError::InvalidVersion(
-                    "No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml.".into(),
-                )
-            })?
-            .to_string()
-    };
-
+    let plan = plan(&args, &config, &files)?;
+    let version = plan.version.to_string();
     let date = Local::now().format("%Y-%m-%d").to_string();
 
     // JSON is a report. It writes nothing and prints nothing after the payload,
     // with or without --dry-run or --keep.
     if args.format == OutputFormat::Json {
-        let entries = entry_pairs
+        let entries = plan
+            .listed
             .iter()
-            .map(|(path, entry)| EntryView::new(path, entry, &config))
+            .map(|(path, entry, carried)| {
+                let view = EntryView::new(path, entry, &config);
+                if *carried {
+                    view.carried()
+                } else {
+                    view
+                }
+            })
             .collect();
         println!(
             "{}",
@@ -76,6 +97,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         return Ok(());
     }
 
+    let entry_list: Vec<Entry> = plan.listed.iter().map(|(_, e, _)| e.clone()).collect();
     let groups = group_entries(&entry_list, &config);
     let refs: Vec<_> = groups
         .iter()
@@ -84,9 +106,8 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     let output_text = render_markdown(&version, &date, &refs, &config);
 
     let will_commit = !args.dry_run && config.commit;
-
+    let touch = plan.touch_set(changelog_path, files.paths());
     if will_commit {
-        let touch = touch_set(changelog_path, files.paths(), &entry_paths, args.keep);
         git::ensure_ready_to_commit(&touch)?;
     }
 
@@ -100,12 +121,21 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         for path in files.paths() {
             println!("[dry-run] Would update {} to {version}", path.display());
         }
-        if !args.keep {
+        if !plan.moves.is_empty() {
+            println!(
+                "\n[dry-run] Would move {} entry file(s) to {PRERELEASE_DIR}/",
+                plan.moves.len()
+            );
+            for (from, _) in &plan.moves {
+                println!("  {}", from.display());
+            }
+        }
+        if !plan.deletes.is_empty() {
             println!(
                 "\n[dry-run] Would delete {} entry file(s):",
-                entry_paths.len()
+                plan.deletes.len()
             );
-            for path in &entry_paths {
+            for path in &plan.deletes {
                 println!("  {}", path.display());
             }
         }
@@ -116,27 +146,51 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         return Ok(());
     }
 
+    let is_prerelease = plan.is_prerelease();
+    let listed = plan.listed.len();
+    let BundlePlan {
+        moves,
+        deletes,
+        remove_prerelease_dir,
+        images,
+        ..
+    } = plan;
+
     // Write to the changelog file. JSON returned above, so this path is text only.
     prepend_to_changelog(changelog_path, &output_text)?;
     println!("Updated {}", changelog_path);
-    files.write(&version)?;
+    images.apply()?;
     for path in files.paths() {
         println!("Updated {}", path.display());
     }
 
-    // Delete or keep entry files
-    if !args.keep {
-        let count = entry_paths.len();
-        for path in &entry_paths {
+    if args.keep {
+        println!("Kept {listed} entry file(s) (--keep flag set)");
+    } else if is_prerelease {
+        std::fs::create_dir_all(PRERELEASE_DIR)?;
+        for (from, to) in &moves {
+            std::fs::rename(from, to)?;
+        }
+        println!("Moved {} entry file(s) to {PRERELEASE_DIR}/", moves.len());
+    } else {
+        for path in &deletes {
             std::fs::remove_file(path)?;
         }
-        println!("Deleted {count} entry file(s) from {CHANGELOGS_DIR}/");
-    } else {
-        println!("Kept {} entry file(s) (--keep flag set)", entry_paths.len());
+        if remove_prerelease_dir && is_empty_dir(Path::new(PRERELEASE_DIR))? {
+            std::fs::remove_dir(PRERELEASE_DIR)?;
+        }
+        println!(
+            "Deleted {} entry file(s) from {CHANGELOGS_DIR}/",
+            deletes.len()
+        );
+    }
+
+    // R1: with no version files, nothing else records the release for the next bundle.
+    if config.version_files.is_empty() {
+        println!("Set current_version: \"{version}\" in .changelogs/config.yml");
     }
 
     if will_commit {
-        let touch = touch_set(changelog_path, files.paths(), &entry_paths, args.keep);
         let message = format!("chore: release {version}");
         git::commit_paths(&touch, &message)?;
         println!("Committed {message}");
@@ -145,19 +199,93 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     Ok(())
 }
 
-fn touch_set(
-    changelog_path: &str,
-    version_files: &[PathBuf],
-    entry_paths: &[PathBuf],
-    keep: bool,
-) -> Vec<PathBuf> {
-    let mut touch = Vec::new();
-    touch.push(PathBuf::from(changelog_path));
-    touch.extend(version_files.iter().cloned());
-    if !keep {
-        touch.extend(entry_paths.iter().cloned());
+/// Decide the version, the listed entries and every file change, and refuse anything that
+/// would fail part-way, before the first write.
+fn plan(
+    args: &BundleArgs,
+    config: &Config,
+    files: &VersionFiles,
+) -> Result<BundlePlan, ChangelogError> {
+    let pending = load_entries(Path::new(CHANGELOGS_DIR))?;
+    if args.pre.is_some() && pending.is_empty() {
+        return Err(ChangelogError::NoEntries);
     }
-    touch
+    let carried = load_carried_entries()?;
+    if pending.is_empty() && carried.is_empty() {
+        return Err(ChangelogError::NoEntries);
+    }
+
+    let version = match &args.version {
+        // Written as given: an explicit version skips `next_release`, so it is the escape
+        // hatch when carried entries sit on a stable current version.
+        Some(s) => files.parse_version(s)?,
+        None => {
+            let entries: Vec<Entry> = pending.iter().map(|(_, e)| e.clone()).collect();
+            let carried: Vec<Entry> = carried.iter().map(|(_, e)| e.clone()).collect();
+            // Pending or carried entries exist, so `next` is `None` only when there is no
+            // current version.
+            next_release(config, files, &entries, &carried, args.pre.as_ref())?
+                .next
+                .ok_or_else(|| {
+                    ChangelogError::InvalidVersion(
+                        "No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml.".into(),
+                    )
+                })?
+        }
+    };
+
+    let is_prerelease = version.is_prerelease();
+    // A prerelease ships pending entries only; carried ones already shipped.
+    if is_prerelease && pending.is_empty() {
+        return Err(ChangelogError::NoEntries);
+    }
+
+    let images = files.render(&version)?;
+
+    let mut moves = Vec::new();
+    let mut deletes = Vec::new();
+    let mut remove_prerelease_dir = false;
+    let listed: Vec<(PathBuf, Entry, bool)> = if is_prerelease {
+        if !args.keep {
+            for (from, _) in &pending {
+                let name = from.file_name().unwrap_or_default();
+                let to = Path::new(PRERELEASE_DIR).join(name);
+                // R6: never overwrite an entry that is already carried.
+                if to.exists() {
+                    return Err(ChangelogError::MoveTargetExists {
+                        from: from.display().to_string(),
+                        to: to.display().to_string(),
+                    });
+                }
+                moves.push((from.clone(), to));
+            }
+        }
+        pending.into_iter().map(|(p, e)| (p, e, false)).collect()
+    } else {
+        if !args.keep {
+            remove_prerelease_dir = !carried.is_empty();
+            deletes.extend(carried.iter().map(|(p, _)| p.clone()));
+            deletes.extend(pending.iter().map(|(p, _)| p.clone()));
+        }
+        carried
+            .into_iter()
+            .map(|(p, e)| (p, e, true))
+            .chain(pending.into_iter().map(|(p, e)| (p, e, false)))
+            .collect()
+    };
+
+    Ok(BundlePlan {
+        version,
+        listed,
+        moves,
+        deletes,
+        remove_prerelease_dir,
+        images,
+    })
+}
+
+fn is_empty_dir(path: &Path) -> Result<bool, ChangelogError> {
+    Ok(std::fs::read_dir(path)?.next().is_none())
 }
 
 fn read_existing_changelog(path: impl AsRef<Path>) -> Result<String, ChangelogError> {
@@ -265,6 +393,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: false,
                 format: OutputFormat::Text,
@@ -294,6 +423,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -323,6 +453,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: true,
                 keep: false,
                 format: OutputFormat::Text,
@@ -365,6 +496,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: true,
                 keep: true,
                 format: OutputFormat::Text,
@@ -385,6 +517,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: true,
                 keep: true,
                 format: OutputFormat::Text,
@@ -409,6 +542,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: false,
                 keep: false,
                 format: OutputFormat::Text,
@@ -450,6 +584,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -489,6 +624,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -512,6 +648,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -536,6 +673,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -562,6 +700,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -593,6 +732,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -622,6 +762,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: true,
                 keep: false,
                 format: OutputFormat::Text,
@@ -646,6 +787,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Json,
@@ -666,6 +808,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: true,
                 keep: true,
                 format: OutputFormat::Text,
@@ -686,6 +829,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: true,
                 keep: true,
                 format: OutputFormat::Text,
@@ -727,6 +871,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -767,6 +912,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.2.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -799,6 +945,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -820,6 +967,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: true,
                 keep: true,
                 format: OutputFormat::Text,
@@ -842,6 +990,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Json,
@@ -864,6 +1013,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.1.0".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -911,6 +1061,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("banana".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -934,6 +1085,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.2.0-beta.1".into()),
+                pre: None,
                 dry_run: false,
                 keep: false,
                 format: OutputFormat::Text,
@@ -967,6 +1119,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.2.3.4".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -995,6 +1148,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("banana".into()),
+                pre: None,
                 dry_run: true,
                 keep: true,
                 format: OutputFormat::Text,
@@ -1013,6 +1167,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: Some("1.2.3.4".into()),
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -1036,6 +1191,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -1105,6 +1261,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: false,
                 keep: false,
                 format: OutputFormat::Text,
@@ -1125,6 +1282,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -1146,6 +1304,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: true,
                 keep: true,
                 format: OutputFormat::Text,
@@ -1165,6 +1324,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Text,
@@ -1183,6 +1343,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: false,
                 keep: true,
                 format: OutputFormat::Json,
@@ -1228,6 +1389,7 @@ author: test
             dir.path(),
             BundleArgs {
                 version: None,
+                pre: None,
                 dry_run: false,
                 keep: false,
                 format: OutputFormat::Text,
