@@ -221,6 +221,18 @@ fn unparseable_entry_fails() {
     assert_eq!(stderr(&output), "Error: check failed: 1 problem(s)\n");
 }
 
+#[test]
+fn text_check_failure_reports_the_problem_count_once() {
+    let sandbox = Sandbox::bare();
+    sandbox.write(".changelogs/20260101000000-a.yml", "title: [unclosed\n");
+
+    let output = sandbox.logcraft(&["check"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).ends_with("\nFAILED: 1 problem(s)\n"));
+    assert_eq!(stderr(&output), "");
+}
+
 /// T1: a missing required key is unparseable too.
 #[test]
 fn entry_missing_a_required_key_is_unparseable() {

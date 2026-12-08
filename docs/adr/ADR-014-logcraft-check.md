@@ -92,7 +92,7 @@ The opt-out lives in git so it works on any forge. git parses the trailer (`%(tr
 | Code | Meaning | stdout |
 | --- | --- | --- |
 | 0 | release-ready | the report |
-| 1 | a rule failed; fix the change | the report; `Error: check failed: N problem(s)` on stderr |
+| 1 | a rule failed; fix the change | the report. With `--format json`, stderr also prints `Error: check failed: N problem(s)` |
 | 2 | could not check: invalid config or pattern, no `git`, not a repository, unknown base, no merge base (shallow clone), or a usage error such as `--allow-missing` without `--base` | empty; the reason on stderr |
 
 `check` fails closed: if it cannot compute the diff it never passes. In a shallow clone with no merge base the message says to fetch full history (`fetch-depth: 0` in GitHub Actions). Only `check` uses this 0/1/2 split; other commands keep their exit codes. It never reads stdin.

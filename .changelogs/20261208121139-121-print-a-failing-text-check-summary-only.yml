@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.3.0/schemas/entry.schema.json
+title: Print a failing text check summary only once
+type: fix
+bump: patch
+author: Shahid Shamim Shah
+issue_ref: '#121'
