@@ -53,7 +53,7 @@ Options:
 
 1. Reads `.changelogs/config.yml`, if it exists, and every pending entry. If an entry file cannot be read, or `.changelogs/config.yaml` exists, it stops before writing anything. If nothing is pending, it exits 1.
 2. Opens every file in `version_files`. A missing or unsupported file stops it before writing anything.
-3. Resolves the version: the `[VERSION]` argument if given; otherwise the current version, from the first version file or `current_version`, bumped by the highest bump level among the pending entries.
+3. Resolves the version: the `[VERSION]` argument if given; otherwise the current version, from the first version file or `current_version`, bumped by the highest bump level among the pending entries. A prerelease current version graduates: from `1.0.0-rc.1`, any bump gives `1.0.0` (see [Prerelease current versions](../../version-files/#prerelease-current-versions)).
 4. Renders the release section: `## [<version>] - <date>`, with the date in local time as `YYYY-MM-DD`, then one `### <heading>` section per entry type, in type order.
 5. Prepends the section to the changelog file (`CHANGELOG.md`, or `changelog_path`), after the file heading and any preamble. A file without a level-1 heading gets `# Changelog` first; a missing file is created, with any missing parent directories.
 6. Writes the version into every file in `version_files`.
@@ -64,7 +64,7 @@ Options:
 
 ### The `[VERSION]` argument
 
-A version passed to `bundle` replaces the computed one. It must be `X.Y.Z`, with one optional leading `v`, or `X.Y.Z.B` when every file in `version_files` is an MSBuild file. A prerelease or build-metadata suffix, or anything that is not a version, exits 1 and writes nothing. A project with no version configured needs the argument.
+A version passed to `bundle` replaces the computed one. It must be `X.Y.Z`, with one optional leading `v`, or `X.Y.Z.B` when every file in `version_files` is an MSBuild file. A prerelease such as `1.0.0-rc.2`, build metadata such as `1.0.0+sha.1`, or anything that is not a version exits 1 and writes nothing. Bundling a prerelease is planned in [#137](https://github.com/mekanics/logcraft/issues/137). A project with no version configured needs the argument.
 
 ### How an entry renders
 
@@ -182,8 +182,8 @@ Error: No unreleased entries found in .changelogs
 ```
 
 ```console
-$ logcraft bundle v1.0.0-rc.1
-Error: Invalid version string: v1.0.0-rc.1: prerelease and build-metadata suffixes are not supported
+$ logcraft bundle 1.0.0-rc.2
+Error: Invalid version string: 1.0.0-rc.2: bundling a prerelease is not supported yet
 ```
 
 ## Examples

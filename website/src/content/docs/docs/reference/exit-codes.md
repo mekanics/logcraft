@@ -83,7 +83,8 @@ The `--bump` error appears for a custom type with no default bump; the `--author
 | --- | --- | --- | --- |
 | `Error: No unreleased entries found in .changelogs` | 1 | `version` or `bundle` with no pending entries | Add an entry with `logcraft gen`, or skip the release |
 | `Error: <n> entry files cannot be read:` followed by one line per file | 1 | An entry file is not a valid entry, or `.changelogs/config.yaml` exists; from `list`, `status`, `version`, `bundle` | Fix or delete the files; `logcraft check` explains each |
-| `Error: Invalid version string: v1.0.0-rc.1: prerelease and build-metadata suffixes are not supported` | 1 | A prerelease version passed to `bundle`, or found as the current version | Use `X.Y.Z` |
+| `Error: Invalid version string: 1.0.0-rc.2: bundling a prerelease is not supported yet` | 1 | A prerelease version passed to `bundle` | Pass `X.Y.Z`, or omit the version to release the computed one |
+| `Error: Invalid version string: 1.0.0+sha.1: build metadata (+…) is not supported` | 1 | A version with build metadata passed to `bundle`, or found as the current version | Remove the `+…` suffix |
 | `Error: Invalid version string: No current version found. Set current_version in .changelogs/config.yml or add version_files.` | 1 | `version` with no version configured | Set `version_files` or `current_version` |
 | ``Error: Invalid version string: No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml.`` | 1 | `bundle` with no version configured | Pass the version, or configure one |
 | `Error: Invalid version file: package.json: file not found` | 1 | A path in `version_files` does not exist | Fix the path |

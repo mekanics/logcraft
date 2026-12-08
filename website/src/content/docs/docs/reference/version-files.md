@@ -33,7 +33,7 @@ See [ADR-018: `Cargo.lock` is a version file, and a root `Cargo.toml` releases o
 
 ## Version format
 
-A version is `X.Y.Z`: three numbers, no prerelease or build-metadata suffix. One leading `v` is accepted on input, in a version file, in `current_version`, and in `bundle <VERSION>`; logcraft writes the version without it.
+A version is `X.Y.Z`: three numbers. One leading `v` is accepted on input, in a version file, in `current_version`, and in `bundle <VERSION>`; logcraft writes the version without it. Build metadata, a `+…` suffix, is rejected everywhere.
 
 A fourth number, `X.Y.Z.B`, is accepted only when every file in `version_files` is an MSBuild file. A bump resets every number after the one it raises: from `1.2.3.4`, a minor bump gives `1.3.0.0`.
 
@@ -43,8 +43,27 @@ A fourth number, `X.Y.Z.B`, is accepted only when every file in `version_files` 
 | `bundle v3.0.0` | Releases `3.0.0` |
 | `bundle 2.0.0.7`, with only MSBuild version files | Releases `2.0.0.7` |
 | `bundle 1.2.3.4`, with `package.json` | `Error: Invalid version string: 1.2.3.4: four-part versions are only accepted in MSBuild version files` |
-| `bundle v1.0.0-rc.1` | `Error: Invalid version string: v1.0.0-rc.1: prerelease and build-metadata suffixes are not supported` |
+| `bundle 1.0.0-rc.2` | `Error: Invalid version string: 1.0.0-rc.2: bundling a prerelease is not supported yet` |
+| `bundle 1.0.0+sha.1` | `Error: Invalid version string: 1.0.0+sha.1: build metadata (+…) is not supported` |
 | `bundle banana` | `Error: Invalid version string: banana` |
+
+### Prerelease current versions
+
+The current version, from a version file or `current_version`, can be a prerelease in semver form, such as `1.0.0-rc.1`. `status`, `version`, and `bundle` read it.
+
+An automatic bump graduates a prerelease: it drops the prerelease and keeps the base version when every number below the bump level is zero. Otherwise the bump applies as it would to the base version.
+
+| Current version | Highest pending bump | Next version |
+| --- | --- | --- |
+| `1.0.0-rc.1` | any | `1.0.0` |
+| `1.2.0-rc.1` | `minor` | `1.2.0` |
+| `1.2.0-rc.1` | `major` | `2.0.0` |
+| `1.2.3-rc.1` | `patch` | `1.2.3` |
+| `1.2.3-rc.1` | `minor` | `1.3.0` |
+
+logcraft does not release a prerelease yet: `bundle 1.0.0-rc.2` exits 1 and writes nothing. Computing and bundling a prerelease, and rolling the release candidates' entries up into the final release, are planned in [#137](https://github.com/mekanics/logcraft/issues/137).
+
+Until [#138](https://github.com/mekanics/logcraft/issues/138), a `pyproject.toml` must hold the semver form `1.0.0-rc.1`; the PEP 440 form `1.0.0rc1` is an error. An MSBuild `<VersionSuffix>` is rejected (see below).
 
 ## Rejected on purpose
 
@@ -64,7 +83,8 @@ logcraft does not guess. Each of these is an error, exits 1, and writes nothing.
 | A `pyproject.toml` with `dynamic = ["version"]` | `Invalid version file: pyproject.toml: project.version is dynamic; the build backend owns it` |
 | A `pyproject.toml` whose two versions disagree | `Invalid version file: pyproject.toml: project.version is 1.0.0 but tool.poetry.version is 1.1.0` |
 | A `pyproject.toml` with no version | `Invalid version file: pyproject.toml: no project.version or tool.poetry.version` |
-| An MSBuild file with `<VersionSuffix>` | `Invalid version file: App.csproj: VersionSuffix is present; prerelease versions are not supported` |
+| A `pyproject.toml` version in PEP 440 prerelease form, such as `1.0.0rc1`, until [#138](https://github.com/mekanics/logcraft/issues/138) | `Invalid version string: 1.0.0rc1` |
+| An MSBuild file with `<VersionSuffix>`, until [#138](https://github.com/mekanics/logcraft/issues/138) | `Invalid version file: App.csproj: VersionSuffix is present; prerelease versions are not supported` |
 | An MSBuild file whose `<Version>` and `<VersionPrefix>` disagree | `Invalid version file: App.csproj: Version is 1.0.0 but VersionPrefix is 1.1.0` |
 | An MSBuild file that sets `<PackageVersion>` | `Invalid version file: App.csproj: PackageVersion is set; declare Version instead` |
 | An MSBuild file whose version is only in a conditional `PropertyGroup` | `Invalid version file: App.csproj: Version is only declared in a conditional PropertyGroup` |

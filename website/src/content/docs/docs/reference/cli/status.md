@@ -125,11 +125,13 @@ A current version that cannot be parsed is an error (exit 1, empty stdout), not 
 | 1 | An entry file cannot be read, `.changelogs/config.yaml` exists, a version file is missing or not supported, the current version cannot be parsed, or the config is invalid |
 | 2 | A usage error, such as an unknown `--format` value |
 
-A current version that is not `X.Y.Z` fails:
+A prerelease current version, such as `1.0.0-rc.1`, is read. An automatic bump graduates it: with one `feat` entry pending, `next_version` is `1.0.0`. See [Prerelease current versions](../../version-files/#prerelease-current-versions).
+
+A current version with build metadata, such as `1.0.0+sha.1`, or one that is not a version, fails:
 
 ```console
 $ logcraft status
-Error: Invalid version string: not-a-version: prerelease and build-metadata suffixes are not supported
+Error: Invalid version string: not-a-version
 ```
 
 ## Examples

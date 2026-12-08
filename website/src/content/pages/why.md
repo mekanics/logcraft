@@ -36,7 +36,8 @@ sections:
       - It does not tag, push, publish packages, or create GitHub Releases.
       - It does not version several packages independently from one command
         ([#68](https://github.com/mekanics/logcraft/issues/68)).
-      - It does not support prerelease versions yet ([#135](https://github.com/mekanics/logcraft/issues/135)).
+      - It does not release prerelease versions yet ([#137](https://github.com/mekanics/logcraft/issues/137)).
+        It reads a current version such as `1.0.0-rc.1` and releases `1.0.0` from it.
       - It is not on Homebrew, npm, or PyPI yet
         ([#46](https://github.com/mekanics/logcraft/issues/46),
         [#60](https://github.com/mekanics/logcraft/issues/60),
