@@ -27,7 +27,7 @@ fn prepare() -> Result<VersionOutput, ChangelogError> {
     let entries: Vec<_> = loaded.into_iter().map(|(_, entry)| entry).collect();
 
     let files = VersionFiles::open(&config.version_files)?;
-    let release = next_release(&config, &files, &entries)?;
+    let release = next_release(&config, &files, &entries, &[], None)?;
     // `entries` is non-empty, so `bump` is set and `next` is set iff `current` is.
     match (release.current, release.bump, release.next) {
         (Some(current), Some(bump), Some(next)) => Ok(VersionOutput {

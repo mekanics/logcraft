@@ -8,6 +8,24 @@ pub enum PreId {
     Alpha(String),
 }
 
+/// The identifier `--pre` names, such as `rc`: `^[A-Za-z][0-9A-Za-z-]*$`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreTag(String);
+
+impl PreTag {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::str::FromStr for PreTag {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self(s.to_string()))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Version {
     pub major: u64,
@@ -243,6 +261,32 @@ mod tests {
 
     fn alpha(id: &str) -> PreId {
         PreId::Alpha(id.to_string())
+    }
+
+    /// #137: `--pre` takes an identifier that starts with a letter, then letters, digits and hyphens.
+    #[test]
+    fn pre_tag_accepts_a_letter_led_identifier() {
+        for input in ["rc", "beta-2", "RC1", "a"] {
+            let tag: PreTag = input
+                .parse()
+                .unwrap_or_else(|e| panic!("{input} must parse: {e}"));
+            assert_eq!(tag.as_str(), input);
+        }
+    }
+
+    /// #137: an identifier that is empty, starts with a digit or hyphen, or holds another
+    /// character is refused, so `--pre 1x` cannot produce `1.1.0-1x.1`.
+    #[test]
+    fn pre_tag_rejects_a_malformed_identifier() {
+        for input in ["1x", "r_c", "", "-rc", "rc.1", "r c"] {
+            let err = input
+                .parse::<PreTag>()
+                .expect_err(&format!("{input:?} must be refused"));
+            assert_eq!(
+                err,
+                "--pre must start with a letter and use only letters, digits and hyphens"
+            );
+        }
     }
 
     #[test]

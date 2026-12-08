@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+use crate::release::CurrentSource;
+
 /// A `gen` flag the invocation left unset. Declaration order is the CLI order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Flag {
@@ -95,6 +97,32 @@ pub enum ChangelogError {
     /// Files in `.changelogs/` that are not entries. Commands that read pending entries refuse to run.
     #[error("{}", unreadable_entries_message(.0))]
     UnreadableEntries(Vec<(PathBuf, String)>),
+
+    /// Carried entries wait for a final release, but the current version is already stable.
+    #[error("{}", carried_on_stable_message(*.count, .current, .source))]
+    CarriedOnStable {
+        count: usize,
+        current: String,
+        source: CurrentSource,
+    },
+
+    /// A computed prerelease would not sort above the current version.
+    #[error("{next} would not be newer than {current}; use a later identifier or bundle the final release")]
+    NotNewer { next: String, current: String },
+}
+
+fn carried_on_stable_message(count: usize, current: &str, source: &CurrentSource) -> String {
+    match source {
+        CurrentSource::File(_) => format!(
+            ".changelogs/prerelease/ holds {count} entries but the current version {current} is not a \
+             prerelease; bundle the final release explicitly or move the entries back to .changelogs/"
+        ),
+        CurrentSource::Config => format!(
+            ".changelogs/prerelease/ holds {count} entries but current_version {current} in \
+             .changelogs/config.yml is not a prerelease; set it to the last prerelease you bundled, \
+             bundle the final release explicitly, or move the entries back to .changelogs/"
+        ),
+    }
 }
 
 /// The count, one `  <path>: <reason>` line per file, and the remedy. No trailing newline.

@@ -46,7 +46,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     } else {
         // `entry_list` is non-empty here, so `next` is `None` only when there is
         // no current version.
-        next_release(&config, &files, &entry_list)?
+        next_release(&config, &files, &entry_list, &[], None)?
             .next
             .ok_or_else(|| {
                 ChangelogError::InvalidVersion(
