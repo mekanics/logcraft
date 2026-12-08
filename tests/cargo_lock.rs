@@ -359,3 +359,34 @@ fn bundle_names_a_same_named_crate_by_source_when_a_member_takes_its_version() {
     );
     sandbox.assert_locked();
 }
+
+/// #136 T136-12: `status`, `version` and `bundle` agree on graduating a prerelease crate,
+/// and the lock moves with the manifest.
+#[test]
+fn bundle_graduates_a_prerelease_crate_and_its_lock_entry() {
+    let sandbox = Sandbox::new();
+    sandbox.write(
+        "Cargo.toml",
+        "[package]\nname = \"solo\"\nversion = \"1.0.0-rc.1\"\nedition = \"2021\"\n",
+    );
+    sandbox.write("src/lib.rs", "");
+    sandbox.generate_lockfile();
+
+    let status = sandbox.logcraft(&["status", "--format", "json"]);
+    assert_eq!(status.status.code(), Some(0), "{}", stderr(&status));
+    let value: serde_json::Value =
+        serde_json::from_slice(&status.stdout).expect("status prints one JSON value");
+    assert_eq!(value["current_version"], "1.0.0-rc.1");
+    assert_eq!(value["next_version"], "1.0.0");
+
+    let version = sandbox.logcraft(&["version"]);
+    assert_eq!(version.status.code(), Some(0), "{}", stderr(&version));
+    assert_eq!(String::from_utf8(version.stdout).unwrap().trim(), "1.0.0");
+
+    let output = sandbox.logcraft(&["bundle"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(sandbox.read("Cargo.toml").contains("version = \"1.0.0\""));
+    assert_eq!(locked_version(&sandbox.read("Cargo.lock"), "solo"), "1.0.0");
+    sandbox.assert_locked();
+}

@@ -112,4 +112,34 @@ mod tests {
         let next = next_in(dir.path()).expect("four-part MSBuild version must parse");
         assert_eq!(next, "1.1.0.0");
     }
+
+    /// #136 T136-10: `version` graduates a prerelease current version read from `package.json`.
+    #[test]
+    #[serial]
+    fn version_graduates_a_prerelease_package_json() {
+        let dir = TempDir::new().unwrap();
+        let changelogs = dir.path().join(".changelogs");
+        std::fs::create_dir_all(&changelogs).unwrap();
+        let config = Config {
+            version_files: vec!["package.json".into()],
+            ..Config::default()
+        };
+        std::fs::write(
+            changelogs.join("config.yml"),
+            serde_yaml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            changelogs.join("entry.yml"),
+            "title: x\ntype: feat\nbump: minor\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            "{\"name\":\"x\",\"version\":\"1.0.0-rc.1\"}\n",
+        )
+        .unwrap();
+        let next = next_in(dir.path()).expect("a prerelease current version must parse");
+        assert_eq!(next, "1.0.0");
+    }
 }
