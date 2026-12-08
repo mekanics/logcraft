@@ -22,13 +22,15 @@ pub fn next_release(
     files: &VersionFiles,
     entries: &[Entry],
 ) -> Result<NextRelease, ChangelogError> {
-    let current = match files
-        .current()
-        .map(str::to_string)
-        .or_else(|| config.current_version.clone())
-    {
-        Some(source) => Some(files.parse_version(&source)?),
-        None => None,
+    // ADR-004: the first listed version file wins; the config value is read
+    // only when no version files are listed.
+    let current = match files.current_version()? {
+        Some(version) => Some(version),
+        None => config
+            .current_version
+            .as_deref()
+            .map(|source| files.parse_version(source))
+            .transpose()?,
     };
     // `resolve_bump` returns Patch for an empty slice. Callers must not see that
     // as a real bump: nothing pending means there is no next version.
@@ -64,5 +66,26 @@ mod tests {
         assert_eq!(release.current.unwrap().to_string(), "1.2.3");
         assert_eq!(release.bump, None);
         assert_eq!(release.next, None);
+    }
+
+    /// #136 T136-8: a prerelease current version is read, and the next release graduates it.
+    #[test]
+    fn next_release_graduates_a_prerelease_current_version() {
+        let config = Config {
+            current_version: Some("1.0.0-rc.1".into()),
+            ..Config::default()
+        };
+        let files = VersionFiles::open(&[]).unwrap();
+        let entries = [Entry {
+            title: "Add a feature".into(),
+            entry_type: crate::entry::EntryType::Feat,
+            bump: BumpLevel::Minor,
+            author: None,
+            issue_ref: None,
+        }];
+        let release = next_release(&config, &files, &entries).unwrap();
+        assert_eq!(release.current.unwrap().to_string(), "1.0.0-rc.1");
+        assert_eq!(release.bump, Some(BumpLevel::Minor));
+        assert_eq!(release.next.unwrap().to_string(), "1.0.0");
     }
 }

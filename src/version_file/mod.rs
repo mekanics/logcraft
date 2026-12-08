@@ -99,6 +99,11 @@ impl VersionFiles {
         self.files.first().map(|f| f.version.as_str())
     }
 
+    /// First file's version, parsed under this set's syntax. `Ok(None)` iff the set is empty.
+    pub fn current_version(&self) -> Result<Option<Version>, ChangelogError> {
+        self.current().map(|s| self.parse_version(s)).transpose()
+    }
+
     pub fn paths(&self) -> &[PathBuf] {
         &self.paths
     }
@@ -239,6 +244,27 @@ mod tests {
             std::fs::write("package.json", r#"{"name":"foo","version":"2.0.0"}"#).unwrap();
             let files = VersionFiles::open(&["package.json".into()]).unwrap();
             assert_eq!(files.current(), Some("2.0.0"));
+        });
+    }
+
+    /// #136: the empty set has no parsed version; a prerelease in the first file parses.
+    #[test]
+    #[serial]
+    fn current_version_parses_the_first_files_prerelease() {
+        assert!(VersionFiles::open(&[])
+            .unwrap()
+            .current_version()
+            .unwrap()
+            .is_none());
+        with_dir(|_| {
+            std::fs::write("package.json", r#"{"name":"foo","version":"1.0.0-rc.1"}"#).unwrap();
+            let files = VersionFiles::open(&["package.json".into()]).unwrap();
+            let current = files
+                .current_version()
+                .unwrap()
+                .expect("one file is listed");
+            assert_eq!(current.to_string(), "1.0.0-rc.1");
+            assert!(current.is_prerelease());
         });
     }
 

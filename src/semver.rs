@@ -436,6 +436,15 @@ mod tests {
         }
     }
 
+    /// #136 R7: a missing build component sorts below `.0`, so `cmp` agrees with `==`.
+    #[test]
+    fn three_part_sorts_below_the_same_four_part_with_build_zero() {
+        let three = Version::parse("1.0.0", true).unwrap();
+        let four = Version::parse("1.0.0.0", true).unwrap();
+        assert!(three < four, "1.0.0 < 1.0.0.0");
+        assert_ne!(three, four);
+    }
+
     #[test]
     fn parse_rejects_a_non_version() {
         let err = Version::parse("banana", false).unwrap_err();
