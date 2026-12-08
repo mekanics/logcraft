@@ -164,9 +164,9 @@ One release uses about 16 minutes of runner time, about 4½ minutes wall clock: 
 
 ## Open release work
 
-Installers and attestations are off. Still open:
+Each release carries the shell and PowerShell installers (`logcraft-installer.sh`, `logcraft-installer.ps1`). Homebrew and attestations are off. Still open:
 
-- [ ] Enable installers (shell, PowerShell, Homebrew) by setting `installers` in `dist-workspace.toml`, then run `dist generate`.
+- [ ] Add the Homebrew installer (`"homebrew"` in `installers` in `dist-workspace.toml`, then `dist generate`). It needs a tap repository and a token for dist to push to it.
 - [ ] Enable attestations (`github-attestations`, #50).
 - [ ] Check whether dist's npm installer suits agent sandboxes (#60). It downloads from GitHub at install time, which fails under `--ignore-scripts` or without github.com access. The per-platform `optionalDependencies` pattern may be needed instead.
 - [ ] Unblock the `$schema` modeline URLs ([ADR-015](adr/ADR-015-json-schemas-are-the-documented-contract.md)) and the distribution channels (#52–#61).
