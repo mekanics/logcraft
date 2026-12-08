@@ -520,3 +520,95 @@ fn bundle_pre_keep_leaves_entries_pending() {
     assert!(root.join(".changelogs/20260101000001-a.yml").exists());
     assert!(!root.join(".changelogs/prerelease").exists());
 }
+
+/// #137 T137-15: a move onto the path where `bundle` writes the changelog is refused
+/// before anything is written, even though the target does not exist yet.
+#[test]
+fn bundle_pre_refuses_to_move_an_entry_onto_the_changelog_path() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "current_version: \"0.9.0\"\nchangelog_path: .changelogs/prerelease/a.yml\n",
+    );
+    write_entry(root, "a.yml", &feat("Add feature A"));
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(".changelogs/prerelease/a.yml")
+            && stderr(&output).contains(".changelogs/a.yml"),
+        "the error names both paths, got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
+/// #137 T137-15: a `.changelogs/prerelease` that is not a directory (here a dangling
+/// symlink) is refused before `CHANGELOG.md` or `package.json` is written.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_refuses_a_prerelease_path_that_is_not_a_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "0.9.0");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+    std::os::unix::fs::symlink("missing", root.join(".changelogs/prerelease")).unwrap();
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(".changelogs/prerelease"),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
+/// #137 T137-1 (E22): an empty `.changelogs/prerelease/` counts as no carried entries,
+/// and a final bundle removes it.
+#[test]
+fn bundle_final_removes_an_empty_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"0.9.0\"\n");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+    fs::create_dir_all(root.join(".changelogs/prerelease")).unwrap();
+
+    let output = run(root, &["bundle"]);
+
+    assert_exit(&output, 0);
+    assert_eq!(
+        listed(&read(root, "CHANGELOG.md"), "0.10.0"),
+        names(&["Add feature A"])
+    );
+    assert!(
+        !root.join(".changelogs/prerelease").exists(),
+        "the empty prerelease directory must be removed"
+    );
+}
+
+/// #137 T137-1 (E22): a final bundle keeps `.changelogs/prerelease/` while it holds a
+/// file that is not an entry.
+#[test]
+fn bundle_final_keeps_a_prerelease_directory_with_a_non_entry_file() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"1.0.0-rc.1\"\n");
+    write_entry(root, "20260101000002-c.yml", &fix("Fix crash C"));
+    write_carried(root, "20260101000001-a.yml", &feat("Add feature A"));
+    fs::write(root.join(".changelogs/prerelease/.gitkeep"), "").unwrap();
+
+    let output = run(root, &["bundle"]);
+
+    assert_exit(&output, 0);
+    assert!(!root
+        .join(".changelogs/prerelease/20260101000001-a.yml")
+        .exists());
+    assert!(root.join(".changelogs/prerelease/.gitkeep").exists());
+}
