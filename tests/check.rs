@@ -753,3 +753,60 @@ fn json_is_one_value_on_stdout_for_pass_and_fail() {
     assert_eq!(json(&fail)["ok"], false);
     assert!(stderr(&fail).starts_with("Error: "), "{}", stderr(&fail));
 }
+
+/// #137 T137-14: an invalid carried entry fails `check` and is named by its path.
+#[test]
+fn invalid_carried_entry_fails_naming_its_path() {
+    let sandbox = Sandbox::bare();
+    sandbox.write(".changelogs/20260101000000-a.yml", VALID_ENTRY);
+    sandbox.write(".changelogs/prerelease/bad.yml", "title: [unclosed\n");
+
+    let output = sandbox.logcraft(&["check", "--format", "json"]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let report = json(&output);
+    assert_eq!(report["ok"], false);
+    assert_eq!(
+        report["entries"][0]["file"],
+        ".changelogs/prerelease/bad.yml"
+    );
+    assert_eq!(codes(&report), vec!["unparseable"]);
+
+    let output = sandbox.logcraft(&["check"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stdout(&output).contains(".changelogs/prerelease/bad.yml: "),
+        "{}",
+        stdout(&output)
+    );
+}
+
+/// #137 T137-14: moving an entry into `.changelogs/prerelease/` is neither a new entry nor
+/// a missing one, and the moved entry is still validated.
+#[test]
+fn moving_an_entry_into_prerelease_is_not_a_missing_entry() {
+    let sandbox = Sandbox::project();
+    sandbox.write(".changelogs/20260101000000-a.yml", VALID_ENTRY);
+    sandbox.commit("Add an entry");
+    let output = sandbox
+        .command("git", &sandbox.repo())
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .expect("spawn git");
+    let base = String::from_utf8(output.stdout).unwrap().trim().to_string();
+    fs::create_dir_all(sandbox.repo().join(".changelogs/prerelease")).unwrap();
+    sandbox.git(&[
+        "mv",
+        ".changelogs/20260101000000-a.yml",
+        ".changelogs/prerelease/20260101000000-a.yml",
+    ]);
+    sandbox.commit("Ship a release candidate");
+
+    let output = sandbox.logcraft(&["check", "--base", &base]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(!text.contains("need a changelog entry"), "{text}");
+    assert!(text.contains("OK: 1 entries checked"), "{text}");
+}

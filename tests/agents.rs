@@ -474,3 +474,30 @@ fn init_points_at_the_agents_command() {
         stdout(&output)
     );
 }
+
+/// #137 T137-18: every version rule tells an agent how to cut a release candidate and
+/// that a plain `bundle` then releases the final version.
+#[test]
+fn version_rule_names_the_release_candidate_command() {
+    for config in [
+        Some("version_files: [package.json]\n"),
+        Some("current_version: \"1.0.0\"\n"),
+        None,
+    ] {
+        let sandbox = match config {
+            Some(config) => Isolated::with_config(config),
+            None => Isolated::new(),
+        };
+
+        let markdown = sandbox.agents(&[]);
+
+        assert!(
+            markdown.contains("For a release candidate, run `logcraft bundle --pre rc`;"),
+            "{config:?}: {markdown}"
+        );
+        assert!(
+            markdown.contains("a plain `logcraft bundle` then releases the final version"),
+            "{config:?}: {markdown}"
+        );
+    }
+}
