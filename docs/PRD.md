@@ -164,7 +164,11 @@ marked with its issue.
 - Version resolution: explicit argument, otherwise the current version bumped
   by the highest bump level among pending entries. The explicit argument is
   parsed as `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild; a
-  prerelease or a non-version is an error. A non-empty `version_files` list
+  non-version is an error. A prerelease current version such as `1.0.0-rc.1`
+  is read, and the bump graduates it: `1.0.0-rc.1` + any bump → `1.0.0`.
+  Bundling a prerelease is coming in #137; until then an explicit prerelease
+  is an error. See [ADR-021](./adr/ADR-021-prerelease-versions.md). A
+  non-empty `version_files` list
   is an exact set: every path must be a known filename or MSBuild extension
   (`Cargo.toml`, `Cargo.lock`, `package.json`, `pyproject.toml`,
   `*.csproj` / `*.fsproj` / `*.vbproj`, `Directory.Build.props`),

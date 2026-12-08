@@ -1,7 +1,7 @@
 # ADR-011: Versions are X.Y.Z, plus an MSBuild-only build component
 
 **Date**: 2026-08-25
-**Status**: Accepted
+**Status**: Amended by [ADR-021](./ADR-021-prerelease-versions.md)
 **Deciders**: Project maintainer
 
 ## Context

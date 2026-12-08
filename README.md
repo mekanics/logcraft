@@ -236,7 +236,9 @@ All fields are optional with sensible defaults — an empty config works.
 
 `version_files` is an exact set of manifests logcraft may read and write. List only files this project has — a missing file, or a path outside the supported set, is an error on `bundle`, `version`, and `status`. The first file supplies the current version; markdown `bundle` writes the next version into every listed file. An empty list falls back to `current_version` and writes no manifest.
 
-`bundle <VERSION>` must be `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild. A prerelease or a non-version is an error and writes nothing.
+`bundle <VERSION>` must be `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild. A non-version is an error and writes nothing. Bundling a prerelease such as `1.0.0-rc.2` is not supported yet (#137): it is an error and writes nothing.
+
+A current version can be a prerelease, such as `1.0.0-rc.1`. An automatic bump graduates it: it releases the base version when the bump fits, so `1.0.0-rc.1` with any bump gives `1.0.0`, and `1.2.3-rc.1` with a minor bump gives `1.3.0`. See [ADR-021](docs/adr/ADR-021-prerelease-versions.md).
 
 | Path                               | Version field                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------- |

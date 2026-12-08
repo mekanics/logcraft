@@ -357,7 +357,10 @@ them.
    Version: `files.parse_version` of the positional argument if given;
    otherwise `resolve_bump(entries)` applied to `files.parse_version` of
    `files.current()`, falling back to `config.current_version`. An invalid
-   explicit version is an error and writes nothing.
+   explicit version is an error and writes nothing. An explicit prerelease
+   (`1.0.0-rc.2`) is also an error and writes nothing until #137. A prerelease
+   current version is read, and the bump graduates it (`1.0.0-rc.1` →
+   `1.0.0`). See [ADR-021](./adr/ADR-021-prerelease-versions.md).
    Neither available is an error.
 3. Render. Markdown groups entries by type, sorts groups by `resolve_order`,
    and titles sections with `resolve_heading`. JSON builds `EntryView`s in
@@ -511,3 +514,4 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-017](./adr/ADR-017-release-pipeline-with-dist.md) — releases are built, verified, and published by dist
 - [ADR-018](./adr/ADR-018-cargo-lock-and-workspace-versions.md) — `Cargo.lock` is a version file, and a root `Cargo.toml` releases one version
 - [ADR-019](./adr/ADR-019-crates-io-trusted-publishing.md) — the crate is published to crates.io by trusted publishing, after `announce`
+- [ADR-021](./adr/ADR-021-prerelease-versions.md) — prerelease versions are read, graduated, and computed with `--pre`
