@@ -1,13 +1,22 @@
 use crate::entry::{BumpLevel, Entry};
 use crate::error::ChangelogError;
 
-#[derive(Debug, Clone, PartialEq)]
+/// One dot-separated prerelease identifier (semver §9).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PreId {
+    Num(u64),
+    Alpha(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Version {
     pub major: u64,
     pub minor: u64,
     pub patch: u64,
     /// MSBuild's optional fourth component. `None` for three-part versions.
     pub build: Option<u64>,
+    /// Prerelease identifiers. Empty = stable.
+    pub pre: Vec<PreId>,
 }
 
 impl Version {
@@ -28,12 +37,14 @@ impl Version {
                 minor: parse_part(minor, input)?,
                 patch: parse_part(patch, input)?,
                 build: None,
+                pre: Vec::new(),
             }),
             [major, minor, patch, build] if allow_build => Ok(Self {
                 major: parse_part(major, input)?,
                 minor: parse_part(minor, input)?,
                 patch: parse_part(patch, input)?,
                 build: Some(parse_part(build, input)?),
+                pre: Vec::new(),
             }),
             [_, _, _, _] => Err(ChangelogError::InvalidVersion(format!(
                 "{input}: four-part versions are only accepted in MSBuild version files"
@@ -50,18 +61,21 @@ impl Version {
                 minor: 0,
                 patch: 0,
                 build,
+                pre: Vec::new(),
             },
             BumpLevel::Minor => Self {
                 major: self.major,
                 minor: self.minor + 1,
                 patch: 0,
                 build,
+                pre: Vec::new(),
             },
             BumpLevel::Patch => Self {
                 major: self.major,
                 minor: self.minor,
                 patch: self.patch + 1,
                 build,
+                pre: Vec::new(),
             },
         }
     }
@@ -78,6 +92,23 @@ impl std::fmt::Display for Version {
             Some(build) => write!(f, "{}.{}.{}.{}", self.major, self.minor, self.patch, build),
             None => write!(f, "{}.{}.{}", self.major, self.minor, self.patch),
         }
+    }
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.major, self.minor, self.patch, self.build).cmp(&(
+            other.major,
+            other.minor,
+            other.patch,
+            other.build,
+        ))
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -110,7 +141,12 @@ mod tests {
             minor,
             patch,
             build,
+            pre: Vec::new(),
         }
+    }
+
+    fn alpha(id: &str) -> PreId {
+        PreId::Alpha(id.to_string())
     }
 
     #[test]
@@ -156,25 +192,151 @@ mod tests {
         assert!(Version::parse("1.2.3.4.5", true).is_err());
     }
 
+    /// #136 T136-1: a prerelease parses whether or not a fourth part is allowed.
     #[test]
-    fn parse_prerelease_rejected_either_way() {
-        for input in ["1.2.0-beta.1", "1.2.3-rc.1"] {
-            let err = Version::parse(input, false).unwrap_err();
-            let message = err.to_string();
-            assert!(
-                message.contains(input),
-                "error should name {input}, got: {message}"
+    fn parse_prerelease_accepted_either_way() {
+        let cases = [
+            (
+                "1.2.0-beta.1",
+                (1, 2, 0),
+                vec![alpha("beta"), PreId::Num(1)],
+            ),
+            ("1.2.3-rc.1", (1, 2, 3), vec![alpha("rc"), PreId::Num(1)]),
+        ];
+        for (input, (major, minor, patch), pre) in cases {
+            for allow_build in [false, true] {
+                let parsed = Version::parse(input, allow_build)
+                    .unwrap_or_else(|e| panic!("{input} (allow_build={allow_build}): {e}"));
+                let mut expected = v(major, minor, patch, None);
+                expected.pre = pre.clone();
+                assert_eq!(parsed, expected, "{input} (allow_build={allow_build})");
+            }
+        }
+    }
+
+    /// #136 T136-2: a prerelease round-trips through parse and Display.
+    #[test]
+    fn prerelease_round_trips_through_display() {
+        let cases = [
+            ("1.0.0-rc.1", false, "1.0.0-rc.1"),
+            ("v1.0.0-rc.1", false, "1.0.0-rc.1"),
+            ("1.0.0-alpha", false, "1.0.0-alpha"),
+            ("1.0.0-x-y.1", false, "1.0.0-x-y.1"),
+            ("1.0.0-0", false, "1.0.0-0"),
+            ("1.0.0.0-rc.1", true, "1.0.0.0-rc.1"),
+        ];
+        for (input, allow_build, expected) in cases {
+            let parsed = Version::parse(input, allow_build)
+                .unwrap_or_else(|e| panic!("{input} must parse: {e}"));
+            assert_eq!(parsed.to_string(), expected, "{input}");
+        }
+        let hyphenated = Version::parse("1.0.0-x-y.1", false).unwrap();
+        assert_eq!(hyphenated.pre, vec![alpha("x-y"), PreId::Num(1)]);
+    }
+
+    /// #136 T136-3: malformed prerelease identifiers are rejected and named.
+    #[test]
+    fn parse_rejects_malformed_prerelease_identifiers() {
+        for input in [
+            "1.0.0-rc.01",
+            "1.0.0-",
+            "1.0.0-rc..1",
+            "1.0.0-rc_1",
+            "1.0.0-rc.99999999999999999999",
+        ] {
+            for allow_build in [false, true] {
+                let err = Version::parse(input, allow_build).unwrap_err();
+                assert!(
+                    matches!(err, ChangelogError::InvalidVersion(_)),
+                    "{input} must be InvalidVersion, got: {err:?}"
+                );
+                let message = err.to_string();
+                assert!(
+                    message.contains(input),
+                    "error should name {input}, got: {message}"
+                );
+            }
+        }
+    }
+
+    /// #136 T136-4: build metadata is rejected with a message naming it.
+    #[test]
+    fn parse_rejects_build_metadata() {
+        for input in ["1.0.0+sha.1", "1.0.0-rc.1+b"] {
+            for allow_build in [false, true] {
+                let err = Version::parse(input, allow_build).unwrap_err();
+                assert!(
+                    matches!(err, ChangelogError::InvalidVersion(_)),
+                    "{input} must be InvalidVersion, got: {err:?}"
+                );
+                let message = err.to_string();
+                assert!(message.contains(input), "got: {message}");
+                assert!(
+                    message.contains("build metadata (+…) is not supported"),
+                    "got: {message}"
+                );
+            }
+        }
+    }
+
+    /// #136 T136-5: a four-part prerelease is refused as MSBuild-only, not as a bad suffix.
+    #[test]
+    fn parse_four_part_prerelease_rejected_when_not_allowed() {
+        let err = Version::parse("1.0.0.0-rc.1", false).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("1.0.0.0-rc.1"), "got: {message}");
+        assert!(
+            message.contains("MSBuild"),
+            "error should say four-part is MSBuild-only, got: {message}"
+        );
+    }
+
+    /// #136 T136-6: versions order by semver §11, prereleases below their stable release.
+    #[test]
+    fn prerelease_ordering_follows_semver() {
+        let chain = [
+            "1.0.0-alpha",
+            "1.0.0-alpha.1",
+            "1.0.0-alpha.beta",
+            "1.0.0-beta",
+            "1.0.0-beta.2",
+            "1.0.0-beta.11",
+            "1.0.0-rc.1",
+            "1.0.0",
+        ];
+        for pair in chain.windows(2) {
+            let lower = Version::parse(pair[0], false).unwrap();
+            let higher = Version::parse(pair[1], false).unwrap();
+            assert!(lower < higher, "{} < {}", pair[0], pair[1]);
+        }
+        let four_part = ["1.0.0.0-rc.1", "1.0.0.0", "1.0.0.1-rc.1"];
+        for pair in four_part.windows(2) {
+            let lower = Version::parse(pair[0], true).unwrap();
+            let higher = Version::parse(pair[1], true).unwrap();
+            assert!(lower < higher, "{} < {}", pair[0], pair[1]);
+        }
+    }
+
+    /// #136 T136-7: a bump from a prerelease graduates to its base when the bump fits.
+    #[test]
+    fn bump_graduates_a_prerelease() {
+        let cases = [
+            ("1.0.0-rc.1", false, BumpLevel::Major, "1.0.0"),
+            ("1.0.0-rc.1", false, BumpLevel::Minor, "1.0.0"),
+            ("1.0.0-rc.1", false, BumpLevel::Patch, "1.0.0"),
+            ("1.2.0-rc.1", false, BumpLevel::Major, "2.0.0"),
+            ("1.2.3-rc.1", false, BumpLevel::Minor, "1.3.0"),
+            ("1.0.1.0-rc.1", true, BumpLevel::Patch, "1.0.1.0"),
+            ("1.0.1.3-rc.1", true, BumpLevel::Patch, "1.0.2.0"),
+        ];
+        for (input, allow_build, level, expected) in cases {
+            let start = Version::parse(input, allow_build)
+                .unwrap_or_else(|e| panic!("{input} must parse: {e}"));
+            assert_eq!(
+                start.bump(&level).to_string(),
+                expected,
+                "{input} + {level:?}"
             );
-            assert!(
-                message.contains("prerelease"),
-                "error should name the suffix, not four-part MSBuild, got: {message}"
-            );
-            assert!(
-                !message.contains("MSBuild"),
-                "a prerelease is not a four-part version, got: {message}"
-            );
-            let allowed = Version::parse(input, true).unwrap_err().to_string();
-            assert!(allowed.contains("prerelease"), "got: {allowed}");
         }
     }
 
