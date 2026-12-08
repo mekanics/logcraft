@@ -20,40 +20,81 @@ pub struct Version {
 }
 
 impl Version {
+    /// Grammar: `[v]X.Y.Z[.B][-<id>(.<id>)*]`, where each id is
+    /// `[0-9A-Za-z-]+`. The prerelease starts at the first `-`.
+    ///
     /// `allow_build` gates the fourth component. Callers that know the listed
     /// formats go through `VersionFiles::parse_version` instead.
     pub(crate) fn parse(s: &str, allow_build: bool) -> Result<Self, ChangelogError> {
         let input = s.trim();
-        let s = input.strip_prefix('v').unwrap_or(input);
-        if s.contains('-') || s.contains('+') {
+        if input.contains('+') {
             return Err(ChangelogError::InvalidVersion(format!(
-                "{input}: prerelease and build-metadata suffixes are not supported"
+                "{input}: build metadata (+…) is not supported"
             )));
         }
-        let parts: Vec<&str> = s.split('.').collect();
-        match parts.as_slice() {
-            [major, minor, patch] => Ok(Self {
-                major: parse_part(major, input)?,
-                minor: parse_part(minor, input)?,
-                patch: parse_part(patch, input)?,
-                build: None,
-                pre: Vec::new(),
-            }),
-            [major, minor, patch, build] if allow_build => Ok(Self {
-                major: parse_part(major, input)?,
-                minor: parse_part(minor, input)?,
-                patch: parse_part(patch, input)?,
-                build: Some(parse_part(build, input)?),
-                pre: Vec::new(),
-            }),
-            [_, _, _, _] => Err(ChangelogError::InvalidVersion(format!(
-                "{input}: four-part versions are only accepted in MSBuild version files"
-            ))),
-            _ => Err(ChangelogError::InvalidVersion(input.to_string())),
-        }
+        let s = input.strip_prefix('v').unwrap_or(input);
+        let (core, pre) = match s.split_once('-') {
+            Some((core, pre)) => (core, Some(pre)),
+            None => (s, None),
+        };
+        let parts: Vec<&str> = core.split('.').collect();
+        let (major, minor, patch, build) = match parts.as_slice() {
+            [major, minor, patch] => (
+                parse_part(major, input)?,
+                parse_part(minor, input)?,
+                parse_part(patch, input)?,
+                None,
+            ),
+            [major, minor, patch, build] if allow_build => (
+                parse_part(major, input)?,
+                parse_part(minor, input)?,
+                parse_part(patch, input)?,
+                Some(parse_part(build, input)?),
+            ),
+            [_, _, _, _] => {
+                return Err(ChangelogError::InvalidVersion(format!(
+                    "{input}: four-part versions are only accepted in MSBuild version files"
+                )))
+            }
+            _ => return Err(ChangelogError::InvalidVersion(input.to_string())),
+        };
+        let pre = match pre {
+            Some(pre) => pre
+                .split('.')
+                .map(|id| parse_pre_id(id, input))
+                .collect::<Result<_, _>>()?,
+            None => Vec::new(),
+        };
+        Ok(Self {
+            major,
+            minor,
+            patch,
+            build,
+            pre,
+        })
     }
 
+    pub fn is_prerelease(&self) -> bool {
+        !self.pre.is_empty()
+    }
+
+    /// A prerelease graduates: when every component below `level` is zero, the
+    /// bump releases the base version (`1.0.0-rc.1` + minor is `1.0.0`).
+    /// Otherwise the bump applies as for a stable version. The result is
+    /// always stable.
     pub fn bump(&self, level: &BumpLevel) -> Self {
+        let build_is_zero = self.build.unwrap_or(0) == 0;
+        let fits = match level {
+            BumpLevel::Major => self.minor == 0 && self.patch == 0 && build_is_zero,
+            BumpLevel::Minor => self.patch == 0 && build_is_zero,
+            BumpLevel::Patch => build_is_zero,
+        };
+        if self.is_prerelease() && fits {
+            return Self {
+                pre: Vec::new(),
+                ..self.clone()
+            };
+        }
         let build = self.build.map(|_| 0);
         match level {
             BumpLevel::Major => Self {
@@ -86,23 +127,78 @@ fn parse_part(part: &str, original: &str) -> Result<u64, ChangelogError> {
         .map_err(|_| ChangelogError::InvalidVersion(original.to_string()))
 }
 
-impl std::fmt::Display for Version {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.build {
-            Some(build) => write!(f, "{}.{}.{}.{}", self.major, self.minor, self.patch, build),
-            None => write!(f, "{}.{}.{}", self.major, self.minor, self.patch),
+/// An all-digit identifier is numeric and may not carry a leading zero
+/// (semver §9); anything else from `[0-9A-Za-z-]+` is alphanumeric.
+fn parse_pre_id(id: &str, original: &str) -> Result<PreId, ChangelogError> {
+    let invalid = || ChangelogError::InvalidVersion(original.to_string());
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Err(invalid());
+    }
+    if id.bytes().all(|b| b.is_ascii_digit()) {
+        if id.len() > 1 && id.starts_with('0') {
+            return Err(invalid());
+        }
+        return id.parse::<u64>().map(PreId::Num).map_err(|_| invalid());
+    }
+    Ok(PreId::Alpha(id.to_string()))
+}
+
+impl Ord for PreId {
+    /// Semver §11.4: numeric below alphanumeric, numbers by value, the rest
+    /// by ASCII bytes.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        match (self, other) {
+            (PreId::Num(a), PreId::Num(b)) => a.cmp(b),
+            (PreId::Num(_), PreId::Alpha(_)) => Ordering::Less,
+            (PreId::Alpha(_), PreId::Num(_)) => Ordering::Greater,
+            (PreId::Alpha(a), PreId::Alpha(b)) => a.as_bytes().cmp(b.as_bytes()),
         }
     }
 }
 
+impl PartialOrd for PreId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl std::fmt::Display for PreId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PreId::Num(n) => write!(f, "{n}"),
+            PreId::Alpha(s) => f.write_str(s),
+        }
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.build {
+            Some(build) => write!(f, "{}.{}.{}.{}", self.major, self.minor, self.patch, build)?,
+            None => write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?,
+        }
+        for (i, id) in self.pre.iter().enumerate() {
+            f.write_str(if i == 0 { "-" } else { "." })?;
+            write!(f, "{id}")?;
+        }
+        Ok(())
+    }
+}
+
 impl Ord for Version {
+    /// Semver §11, with `build` compared as an `Option` so `cmp` agrees with
+    /// `==`. At equal cores a stable version sorts above any prerelease.
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (self.major, self.minor, self.patch, self.build).cmp(&(
-            other.major,
-            other.minor,
-            other.patch,
-            other.build,
-        ))
+        use std::cmp::Ordering;
+        (self.major, self.minor, self.patch, self.build)
+            .cmp(&(other.major, other.minor, other.patch, other.build))
+            .then_with(|| match (self.pre.is_empty(), other.pre.is_empty()) {
+                (true, true) => Ordering::Equal,
+                (true, false) => Ordering::Greater,
+                (false, true) => Ordering::Less,
+                (false, false) => self.pre.cmp(&other.pre),
+            })
     }
 }
 
