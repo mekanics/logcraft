@@ -100,7 +100,7 @@ Without a terminal, `gen` never prompts: it exits 2 and names every missing flag
 ### Rules
 
 - Never edit `CHANGELOG.md` directly. `logcraft bundle` writes it at release time.
-- Never change the version in `package.json` by hand. `logcraft bundle` writes it at release time.
+- Never change the version in `package.json` by hand. `logcraft bundle` writes it at release time. For a release candidate, run `logcraft bundle --pre rc`; a plain `logcraft bundle` then releases the final version with every entry since the last stable release.
 - Commit the new `.changelogs/*.yml` file in the same pull request as the change.
 
 ### Confirm
@@ -155,7 +155,7 @@ Without a terminal, `gen` never prompts: it exits 2 and names every missing flag
 ### Rules
 
 - Never edit `CHANGELOG.md` directly. `logcraft bundle` writes it at release time.
-- This project lists no version files, so `logcraft bundle` only writes `CHANGELOG.md`.
+- This project lists no version files, so `logcraft bundle` only writes `CHANGELOG.md`. For a release candidate, run `logcraft bundle --pre rc`; a plain `logcraft bundle` then releases the final version with every entry since the last stable release.
 - Commit the new `.changelogs/*.yml` file in the same pull request as the change.
 
 ### Confirm
