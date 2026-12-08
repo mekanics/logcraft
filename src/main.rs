@@ -17,6 +17,7 @@ use commands::check::CheckArgs;
 use commands::gen::GenArgs;
 use commands::OutputFormat;
 use entry::{BumpLevel, EntryType};
+use error::ChangelogError;
 use std::process;
 
 #[derive(Parser)]
@@ -182,11 +183,19 @@ fn main() {
             base,
             allow_missing,
             format,
-        } => commands::check::run(CheckArgs {
-            base,
-            allow_missing,
-            format,
-        }),
+        } => {
+            let result = commands::check::run(CheckArgs {
+                base,
+                allow_missing,
+                format,
+            });
+            if let (OutputFormat::Text, Err(error @ ChangelogError::CheckFailed(_))) =
+                (format, &result)
+            {
+                process::exit(error.exit_code());
+            }
+            result
+        }
 
         Commands::Agents { command, base } => commands::agents::run(AgentsArgs { command, base }),
 
