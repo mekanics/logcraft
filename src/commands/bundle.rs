@@ -35,8 +35,14 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     let files = VersionFiles::open(&config.version_files)?;
 
     // Determine version
-    let version = if let Some(v) = args.version {
-        files.parse_version(&v)?.to_string()
+    let version = if let Some(s) = args.version {
+        let v = files.parse_version(&s)?;
+        if v.is_prerelease() {
+            return Err(ChangelogError::InvalidVersion(format!(
+                "{s}: bundling a prerelease is not supported yet"
+            )));
+        }
+        v.to_string()
     } else {
         let bump = resolve_bump(&entry_list);
         let current_version = files
@@ -683,6 +689,67 @@ author: test
         )
         .unwrap();
         dir
+    }
+
+    const RC_PACKAGE_JSON: &str = r#"{"name":"x","version":"1.0.0-rc.1"}"#;
+
+    /// A package.json at `1.0.0-rc.1` and one pending feat entry.
+    fn setup_bundle_dir_with_rc_package_json() -> TempDir {
+        let dir = TempDir::new().unwrap();
+        let changelogs = dir.path().join(".changelogs");
+        std::fs::create_dir_all(&changelogs).unwrap();
+        let config = Config {
+            current_version: None,
+            version_files: vec!["package.json".into()],
+            ..Config::default()
+        };
+        std::fs::write(
+            changelogs.join("config.yml"),
+            serde_yaml::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("package.json"), RC_PACKAGE_JSON).unwrap();
+        std::fs::write(
+            changelogs.join("entry-a.yml"),
+            make_entry_yaml("Add feature A"),
+        )
+        .unwrap();
+        dir
+    }
+
+    /// #136 T136-13: an explicit prerelease is refused before anything is written.
+    #[test]
+    #[serial]
+    fn test_bundle_refuses_an_explicit_prerelease_and_writes_nothing() {
+        let dir = setup_bundle_dir_with_rc_package_json();
+        let err = run_bundle_in(
+            dir.path(),
+            BundleArgs {
+                version: Some("1.0.0-rc.2".into()),
+                dry_run: false,
+                keep: false,
+                format: OutputFormat::Text,
+            },
+        )
+        .expect_err("an explicit prerelease must be refused");
+        let message = err.to_string();
+        assert!(
+            message.contains("1.0.0-rc.2: bundling a prerelease is not supported yet"),
+            "got: {message}"
+        );
+        assert!(
+            !dir.path().join("CHANGELOG.md").exists(),
+            "changelog must not be written"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("package.json")).unwrap(),
+            RC_PACKAGE_JSON,
+            "package.json must be untouched"
+        );
+        assert!(
+            dir.path().join(".changelogs/entry-a.yml").exists(),
+            "the entry file must not be deleted"
+        );
     }
 
     #[test]
