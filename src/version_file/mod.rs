@@ -165,7 +165,8 @@ impl VersionFiles {
         Ok(Rendered { images })
     }
 
-    /// Write `next` into every listed file. No-op on an empty set.
+    /// Parse `next`, then write it into every listed file. An empty set writes nothing
+    /// once `next` parses.
     pub fn write(&self, next: &str) -> Result<(), ChangelogError> {
         self.render(&self.parse_version(next)?)?.apply()
     }
@@ -682,8 +683,8 @@ mod tests {
             let rendered = files.render(&version("1.1.0-rc.1")).unwrap();
             assert_eq!(std::fs::read_to_string("package.json").unwrap(), PACKAGE);
             rendered.apply().unwrap();
-            let after = std::fs::read_to_string("package.json").unwrap();
-            assert!(after.contains("\"version\":\"1.1.0-rc.1\""), "got: {after}");
+            let reopened = VersionFiles::open(&["package.json".into()]).unwrap();
+            assert_eq!(reopened.current(), Some("1.1.0-rc.1"));
         });
     }
 
@@ -695,8 +696,8 @@ mod tests {
             std::fs::write("pyproject.toml", PYPROJECT).unwrap();
             let files = VersionFiles::open(&["pyproject.toml".into()]).unwrap();
             files.render(&version("1.1.0")).unwrap().apply().unwrap();
-            let after = std::fs::read_to_string("pyproject.toml").unwrap();
-            assert!(after.contains("version = \"1.1.0\""), "got: {after}");
+            let reopened = VersionFiles::open(&["pyproject.toml".into()]).unwrap();
+            assert_eq!(reopened.current(), Some("1.1.0"));
         });
     }
 
