@@ -203,8 +203,8 @@ marked with its issue.
   heading would be injected), the version-file writes, and the files that
   would be moved or deleted, and writes nothing.
 - `commit: true` in config makes markdown `bundle` create one git commit of
-  the files it touched (including both sides of each move on a prerelease).
-  Default false; no tag, no push.
+  the files it touched (including both sides of each move on a prerelease
+  when the entry was tracked). Default false; no tag, no push.
 - `--keep` writes the CHANGELOG and version files but leaves the entry files
   in place (no moves or deletions).
 - `--format json` emits the structured release payload instead of markdown
