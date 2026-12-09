@@ -57,6 +57,9 @@ impl BundlePlan {
 pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     let config = load_config()?;
     let changelog_path = config.changelog_path()?;
+    // #137 R4: before anything under `.changelogs/` or a version file is read, since a
+    // misplaced file there would otherwise surface as an unreadable entry or a missing file.
+    ensure_writes_outside_prerelease_dir(changelog_path, &config.version_files)?;
 
     // No entries wins over a missing or unparseable version file. R5: a prerelease ships
     // something new, so `--pre` with nothing pending fails before `.changelogs/prerelease/`
@@ -206,7 +209,6 @@ fn plan(
     config: &Config,
     files: &VersionFiles,
 ) -> Result<BundlePlan, ChangelogError> {
-    ensure_writes_outside_prerelease_dir(config, files)?;
     let pending = load_entries(Path::new(CHANGELOGS_DIR))?;
     if args.pre.is_some() && pending.is_empty() {
         return Err(ChangelogError::NoEntries);
@@ -349,8 +351,8 @@ fn ensure_dir_or_absent(path: &Path) -> Result<(), ChangelogError> {
 /// by where the paths resolve, whether or not the directory exists. A file there is read
 /// back as a carried entry, so the release succeeds and the next `check` or `bundle` fails.
 fn ensure_writes_outside_prerelease_dir(
-    config: &Config,
-    files: &VersionFiles,
+    changelog_path: &str,
+    version_files: &[String],
 ) -> Result<(), ChangelogError> {
     let prerelease_dir = resolved(Path::new(PRERELEASE_DIR))?;
     let inside = |path: &Path| -> std::io::Result<bool> {
@@ -358,35 +360,40 @@ fn ensure_writes_outside_prerelease_dir(
         Ok(location != prerelease_dir && location.starts_with(&prerelease_dir))
     };
     let reason = format!("must not be inside {PRERELEASE_DIR}/, where carried entries live");
-    let changelog_path = config.changelog_path()?;
     if inside(Path::new(changelog_path))? {
         return Err(ChangelogError::InvalidChangelogPath(format!(
             "{changelog_path}: {reason}"
         )));
     }
-    for path in files.paths() {
-        if inside(path)? {
+    for path in version_files {
+        if inside(Path::new(path))? {
             return Err(ChangelogError::InvalidVersionFile(format!(
-                "{}: {reason}",
-                path.display()
+                "{path}: {reason}"
             )));
         }
     }
     Ok(())
 }
 
-/// #137 R6: a moved entry that is a symlink can dangle in `.changelogs/prerelease/`, by a
-/// relative target or by pointing at another moved entry, so the prerelease succeeds and
-/// the final bundle cannot read it. Moved entries must be regular files.
+/// #137 R6: a moved entry that is not a regular file can break in `.changelogs/prerelease/`:
+/// a symlink by a relative target or by pointing at another moved entry, a FIFO or other
+/// special file by not holding its entry at all. The prerelease would succeed and the final
+/// bundle fail, so moved entries must be regular files.
 fn ensure_regular_file(from: &Path) -> Result<(), ChangelogError> {
-    if !std::fs::symlink_metadata(from)?.file_type().is_symlink() {
+    let kind = std::fs::symlink_metadata(from)?.file_type();
+    if kind.is_file() {
         return Ok(());
     }
+    let (what, remedy) = if kind.is_symlink() {
+        ("a symbolic link", "a copy of its target")
+    } else {
+        ("not a regular file", "a regular file")
+    };
     Err(ChangelogError::Io(std::io::Error::new(
         std::io::ErrorKind::InvalidInput,
         format!(
-            "{} is a symbolic link; pending entries must be regular files to be carried \
-             into {PRERELEASE_DIR}/. Replace it with a copy of its target, then run this again",
+            "{} is {what}; pending entries must be regular files to be carried into \
+             {PRERELEASE_DIR}/. Replace it with {remedy}, then run this again",
             from.display()
         ),
     )))
