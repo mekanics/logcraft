@@ -38,6 +38,10 @@ fn assert_exit(output: &Output, code: i32) {
     );
 }
 
+/// The refusal every command gives for a `.changelogs/prerelease` that is not a real directory.
+const NOT_A_REAL_DIRECTORY: &str = "IO error: .changelogs/prerelease must be a real directory, \
+     not a symbolic link or a file; replace it with a directory, then run this again";
+
 fn feat(title: &str) -> String {
     format!("title: {title}\ntype: feat\nbump: minor\n")
 }
@@ -558,7 +562,7 @@ fn bundle_pre_refuses_to_move_an_entry_onto_the_changelog_path() {
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
 }
 
-/// #137 T137-15: a `.changelogs/prerelease` that is not a directory (here a dangling
+/// #137 T137-15: a `.changelogs/prerelease` that is not a real directory (here a dangling
 /// symlink) is refused before `CHANGELOG.md` or `package.json` is written.
 #[cfg(unix)]
 #[test]
@@ -569,17 +573,8 @@ fn bundle_pre_refuses_a_prerelease_path_that_is_not_a_directory() {
     write_package_json(root, "0.9.0");
     write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
     std::os::unix::fs::symlink("missing", root.join(".changelogs/prerelease")).unwrap();
-    let before = snapshot(root);
 
-    let output = run(root, &["bundle", "--pre", "rc"]);
-
-    assert_exit(&output, 1);
-    assert!(
-        stderr(&output).contains(".changelogs/prerelease"),
-        "got: {}",
-        stderr(&output)
-    );
-    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+    assert_pre_refused_unchanged(root, &[NOT_A_REAL_DIRECTORY]);
 }
 
 /// #137 T137-1 (E22): an empty `.changelogs/prerelease/` counts as no carried entries,
@@ -786,10 +781,7 @@ fn bundle_pre_names_a_regular_file_at_the_prerelease_path() {
     write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
     fs::write(root.join(".changelogs/prerelease"), "not a directory\n").unwrap();
 
-    assert_pre_refused_unchanged(
-        root,
-        &[".changelogs/prerelease is not a directory; move or delete it, then run this again"],
-    );
+    assert_pre_refused_unchanged(root, &[NOT_A_REAL_DIRECTORY]);
 }
 
 /// #137 R4 (T137-7): a final bundle cannot read carried entries from a regular file at
@@ -808,7 +800,7 @@ fn bundle_final_names_a_regular_file_at_the_prerelease_path() {
 
     assert_exit(&output, 1);
     assert!(
-        stderr(&output).contains(".changelogs/prerelease is not a directory"),
+        stderr(&output).contains(NOT_A_REAL_DIRECTORY),
         "got: {}",
         stderr(&output)
     );
@@ -964,9 +956,10 @@ fn bundle_final_refuses_a_changelog_path_inside_the_prerelease_directory() {
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
 }
 
-/// #137 R4: the inside-prerelease rule compares resolved paths, so a symlinked
-/// `.changelogs/prerelease` directory and a symlinked changelog path outside it still
-/// round-trip through a prerelease and the final release.
+/// #137 R4: the inside-prerelease rule compares resolved paths, so a symlinked changelog
+/// path outside `.changelogs/prerelease/` still round-trips through a prerelease and the
+/// final release. A symlinked `.changelogs/prerelease` itself is refused: it must be a real
+/// directory.
 #[cfg(unix)]
 #[test]
 fn bundle_pre_and_final_work_through_symlinks_outside_the_prerelease_directory() {
@@ -983,6 +976,9 @@ fn bundle_pre_and_final_work_through_symlinks_outside_the_prerelease_directory()
     std::os::unix::fs::symlink("../carried", root.join(".changelogs/prerelease")).unwrap();
     std::os::unix::fs::symlink("docs/CHANGELOG.md", root.join("NOTES.md")).unwrap();
 
+    assert_pre_refused_unchanged(root, &[NOT_A_REAL_DIRECTORY]);
+
+    fs::remove_file(root.join(".changelogs/prerelease")).unwrap();
     let pre = run(root, &["bundle", "--pre", "rc"]);
     assert_exit(&pre, 0);
     assert_eq!(carried_names(root), names(&["20260101000001-a.yml"]));
@@ -1014,8 +1010,9 @@ fn bundle_pre_refuses_a_changelog_path_that_is_a_pending_entry() {
     );
 }
 
-/// #137 R4: both entry sets must refer to distinct directories, or final bundle plans
-/// to delete the same path twice and fails after writing the release.
+/// #137 R4: a `.changelogs/prerelease` symlink back to `.changelogs/` would make both entry
+/// sets the same files, so a final bundle would delete each twice and fail after writing
+/// the release. Like any symlink there, it is refused before anything is written.
 #[cfg(unix)]
 #[test]
 fn bundle_final_refuses_a_carried_directory_that_aliases_the_pending_directory() {
@@ -1031,10 +1028,10 @@ fn bundle_final_refuses_a_carried_directory_that_aliases_the_pending_directory()
 
     assert_exit(&output, 1);
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
-    let error = stderr(&output);
     assert!(
-        error.contains(".changelogs/prerelease") && error.contains("pending entries"),
-        "got: {error}"
+        stderr(&output).contains(NOT_A_REAL_DIRECTORY),
+        "got: {}",
+        stderr(&output)
     );
 }
 
@@ -1147,10 +1144,6 @@ fn bundle_pre_refuses_a_version_file_inside_an_absent_prerelease_directory() {
         ],
     );
 }
-
-/// The refusal every command gives for a `.changelogs/prerelease` that is not a real directory.
-const NOT_A_REAL_DIRECTORY: &str = "IO error: .changelogs/prerelease must be a real directory, \
-     not a symbolic link or a file; replace it with a directory, then run this again";
 
 /// #137 R4 (T137-10): with `commit: true`, a symlinked `.changelogs/prerelease` made the
 /// final bundle commit the changelog and version bump but leave the carried entry's

@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 
 use super::OutputFormat;
 use crate::config::{load_config, Config, CHANGELOGS_DIR};
-use crate::entry::{load_carried_entries, load_entries, Entry, PRERELEASE_DIR};
+use crate::entry::{
+    ensure_prerelease_dir_is_real, load_carried_entries, load_entries, Entry, PRERELEASE_DIR,
+};
 use crate::error::ChangelogError;
 use crate::format::{
     compose_changelog, group_entries, has_file_heading, render_markdown, to_json, BundleOutput,
@@ -57,6 +59,9 @@ impl BundlePlan {
 pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     let config = load_config()?;
     let changelog_path = config.changelog_path()?;
+    // #137 R4: before any carried entry is read or anything written. Git tracks a symlink,
+    // not the entries behind it, so a release commit would miss their moves and deletes.
+    ensure_prerelease_dir_is_real()?;
     // #137 R4: before anything under `.changelogs/` or a version file is read, since a
     // misplaced file there would otherwise surface as an unreadable entry or a missing file.
     ensure_writes_outside_prerelease_dir(changelog_path, &config.version_files)?;
@@ -65,7 +70,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     // something new, so `--pre` with nothing pending fails before `.changelogs/prerelease/`
     // is read.
     let pending = load_entries(Path::new(CHANGELOGS_DIR))?;
-    if pending.is_empty() && (args.pre.is_some() || carried_entries()?.is_empty()) {
+    if pending.is_empty() && (args.pre.is_some() || load_carried_entries()?.is_empty()) {
         return Err(ChangelogError::NoEntries);
     }
 
@@ -213,7 +218,7 @@ fn plan(
     if args.pre.is_some() && pending.is_empty() {
         return Err(ChangelogError::NoEntries);
     }
-    let carried = carried_entries()?;
+    let carried = load_carried_entries()?;
     if pending.is_empty() && carried.is_empty() {
         return Err(ChangelogError::NoEntries);
     }
@@ -259,7 +264,6 @@ fn plan(
     let mut remove_prerelease_dir = false;
     let listed: Vec<(PathBuf, Entry, bool)> = if is_prerelease {
         if !args.keep {
-            ensure_dir_or_absent(Path::new(PRERELEASE_DIR))?;
             for (from, _) in &pending {
                 ensure_regular_file(from)?;
                 let name = from.file_name().unwrap_or_default();
@@ -302,10 +306,10 @@ fn plan(
         pending.into_iter().map(|(p, e)| (p, e, false)).collect()
     } else {
         if !args.keep {
-            // E22: an empty directory is no carried entries, and it is removed too. A symlink
-            // is never removed; `run` keeps a directory that still holds a non-entry file.
-            remove_prerelease_dir =
-                std::fs::symlink_metadata(PRERELEASE_DIR).is_ok_and(|meta| meta.is_dir());
+            // E22: an empty directory is no carried entries, and it is removed too; `run`
+            // keeps a directory that still holds a non-entry file. `run` has refused
+            // anything at the path that is not a real directory.
+            remove_prerelease_dir = Path::new(PRERELEASE_DIR).is_dir();
             deletes.extend(carried.iter().map(|(p, _)| p.clone()));
             deletes.extend(pending.iter().map(|(p, _)| p.clone()));
         }
@@ -326,29 +330,6 @@ fn plan(
     })
 }
 
-/// #137 R4: carried entries, after refusing a `.changelogs/prerelease` that exists but is
-/// not a directory, so the error names the path rather than a bare `Not a directory`. A
-/// dangling symlink reads as no carried entries; `ensure_dir_or_absent` refuses it before
-/// a prerelease moves anything.
-fn carried_entries() -> Result<Vec<(PathBuf, Entry)>, ChangelogError> {
-    let dir = Path::new(PRERELEASE_DIR);
-    if dir.exists() && !dir.is_dir() {
-        return Err(not_a_directory(dir));
-    }
-    load_carried_entries()
-}
-
-/// Moves create `path` when it is absent, so anything there must be a directory: a file or
-/// a dangling symlink would only fail after the changelog and version files were written.
-fn ensure_dir_or_absent(path: &Path) -> Result<(), ChangelogError> {
-    match std::fs::symlink_metadata(path) {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(err.into()),
-        Ok(_) if path.is_dir() => Ok(()),
-        Ok(_) => Err(not_a_directory(path)),
-    }
-}
-
 /// #137 R4: everything `bundle` writes must stay out of `.changelogs/prerelease/`, compared
 /// by where the paths resolve, whether or not the directory exists. A file there is read
 /// back as a carried entry, so the release succeeds and the next `check` or `bundle` fails.
@@ -357,15 +338,6 @@ fn ensure_writes_outside_prerelease_dir(
     version_files: &[String],
 ) -> Result<(), ChangelogError> {
     let prerelease_dir = resolved(Path::new(PRERELEASE_DIR))?;
-    if prerelease_dir == resolved(Path::new(CHANGELOGS_DIR))? {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!(
-                "{PRERELEASE_DIR}/ must not point to {CHANGELOGS_DIR}/, where pending entries live"
-            ),
-        )
-        .into());
-    }
     let inside = |path: &Path| -> std::io::Result<bool> {
         let location = resolved(path)?;
         Ok(location != prerelease_dir && location.starts_with(&prerelease_dir))
@@ -438,16 +410,6 @@ fn ensure_regular_file(from: &Path) -> Result<(), ChangelogError> {
             from.display()
         ),
     )))
-}
-
-fn not_a_directory(path: &Path) -> ChangelogError {
-    ChangelogError::Io(std::io::Error::new(
-        std::io::ErrorKind::NotADirectory,
-        format!(
-            "{} is not a directory; move or delete it, then run this again",
-            path.display()
-        ),
-    ))
 }
 
 /// Symlinks `resolved` follows before it gives up, as Linux's `MAXSYMLINKS` does.

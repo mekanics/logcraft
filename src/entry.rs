@@ -269,9 +269,37 @@ pub fn load_entries(dir: &Path) -> Result<Vec<(PathBuf, Entry)>, ChangelogError>
 /// Where entries shipped in a prerelease wait for the final release.
 pub const PRERELEASE_DIR: &str = ".changelogs/prerelease";
 
-/// Every carried entry. A missing directory is empty. Same fail-closed parsing as
-/// `load_entries` (ADR-016).
+/// Why a `.changelogs/prerelease` that exists cannot hold carried entries, after its path.
+pub const PRERELEASE_DIR_NOT_REAL: &str = "must be a real directory, not a symbolic link or a \
+     file; replace it with a directory, then run this again";
+
+/// #137 R4: true when `.changelogs/prerelease` exists and is a symlink, a file, or anything
+/// else that is not a real directory. Git tracks a symlink, not the entries behind it, so a
+/// release commit would miss their moves and deletes.
+pub fn prerelease_dir_is_not_real() -> std::io::Result<bool> {
+    match std::fs::symlink_metadata(PRERELEASE_DIR) {
+        Ok(meta) => Ok(!meta.is_dir()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
+/// Refuses a `.changelogs/prerelease` that exists but is not a real directory. An absent
+/// one is fine.
+pub fn ensure_prerelease_dir_is_real() -> Result<(), ChangelogError> {
+    if prerelease_dir_is_not_real()? {
+        return Err(ChangelogError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{PRERELEASE_DIR} {PRERELEASE_DIR_NOT_REAL}"),
+        )));
+    }
+    Ok(())
+}
+
+/// Every carried entry. A missing directory is empty; one that is not a real directory is
+/// refused. Same fail-closed parsing as `load_entries` (ADR-016).
 pub fn load_carried_entries() -> Result<Vec<(PathBuf, Entry)>, ChangelogError> {
+    ensure_prerelease_dir_is_real()?;
     load_entries(Path::new(PRERELEASE_DIR))
 }
 

@@ -370,7 +370,14 @@ atomic (for example, a read-only version file fails after `CHANGELOG.md` is
 updated).
 
 1. `load_config()`, then `Config::changelog_path()` (invalid path is an error
-   even on `--dry-run` / JSON), then `load_entries(CHANGELOGS_DIR)`.
+   even on `--dry-run` / JSON). Then `ensure_prerelease_dir_is_real()`: a
+   `.changelogs/prerelease` that exists must be a real directory, never a
+   symlink or a file, or `bundle` exits 1 before reading any entry or writing
+   anything (`IO error: .changelogs/prerelease must be a real directory, not a
+   symbolic link or a file; replace it with a directory, then run this again`).
+   Git tracks a symlink, not the entries behind it, so a release commit would
+   miss their moves and deletes. An absent directory is fine. Then
+   `load_entries(CHANGELOGS_DIR)`.
    If nothing is pending (and either `--pre` is set or `.changelogs/prerelease/`
    has no carried entries), return `NoEntries` before opening version files.
 2. `VersionFiles::open(config.version_files)` — fail closed before any write.
@@ -392,9 +399,8 @@ updated).
        `--keep`);
      - final release without carried entries: lists pending entries and deletes
        them (unless `--keep`).
-   - Pre-write checks: reject a non-directory at `.changelogs/prerelease`,
-     a prerelease directory that points back to `.changelogs/`, and an
-     existing move target. Following symlinks, reject an output inside
+   - Pre-write checks: reject an existing move target. Following symlinks,
+     reject an output inside
      `.changelogs/prerelease/`, an output that names a pending entry, and
      any remaining move-target collision. Reject any version file format
      that cannot write a prerelease yet
@@ -441,8 +447,11 @@ empty, and an infrastructure failure is `CannotCheck` (exit 2) before any print.
 
 1. `load_config()`, then `PathPolicy::new(entry_required.paths)`. An invalid,
    absolute, or `..` pattern is exit 2 and names the pattern.
-2. `scan_entries(CHANGELOGS_DIR)` and, when `.changelogs/prerelease/` exists,
-   `scan_entries(PRERELEASE_DIR)`. Every file is validated: a parse failure or
+2. `scan_entries(CHANGELOGS_DIR)` and, when `.changelogs/prerelease/` is a
+   real directory, `scan_entries(PRERELEASE_DIR)`. When that path exists but is
+   a symlink or a file, it is not scanned; it is one `unparseable` problem
+   named `.changelogs/prerelease` (`must be a real directory, not a symbolic
+   link or a file; …`). Every file is validated: a parse failure or
    a `config.yaml` (`misnamed_config`) is a problem; a parsed entry goes through `entry_problems`.
 3. Without `--base`, the requirement is `NotEvaluated` and git never runs.
    With it, `git::range_changes(base)` runs even when `entry_required` is
@@ -457,7 +466,9 @@ Both write nothing. Each computes one value, then prints it once, so a failure
 leaves stdout empty in text and JSON alike.
 
 1. `load_config()`, then `load_entries` (and carried entries in
-   `.changelogs/prerelease/`).
+   `.changelogs/prerelease/` through `load_carried_entries`, which exits 1
+   with the `bundle` message when that path exists but is not a real
+   directory; `list` reads them the same way).
 2. `version` returns `NoEntries` when nothing is pending (with `--pre`, before
    reading carried entries) or when both pending and carried are empty, before
    it opens version files or parses a version — the same order as `bundle`. An
