@@ -114,7 +114,7 @@ pub fn ensure_ready_to_commit(touch: &[PathBuf]) -> Result<(), ChangelogError> {
         )));
     }
     let touch_set: HashSet<PathBuf> = touch.iter().cloned().collect();
-    let dirty: Vec<PathBuf> = parse_porcelain_z(&status.stdout)
+    let dirty: Vec<PathBuf> = porcelain_changed_paths(&status.stdout)
         .into_iter()
         .filter(|path| !touch_set.contains(path))
         .collect();
@@ -276,6 +276,11 @@ fn parse_porcelain_z(raw: &[u8]) -> Vec<PathBuf> {
     paths
 }
 
+/// Every path a `git status --porcelain -z` output reports as changed.
+fn porcelain_changed_paths(raw: &[u8]) -> Vec<PathBuf> {
+    parse_porcelain_z(raw)
+}
+
 /// `log` output is the `Changelog` trailer values of each commit, NUL-terminated.
 fn has_skip_trailer(log: &str) -> bool {
     log.split('\0')
@@ -296,6 +301,21 @@ mod tests {
                 PathBuf::from(".CHANGELOG.md"),
                 PathBuf::from("new name.yml"),
                 PathBuf::from("notes.txt"),
+            ]
+        );
+    }
+
+    /// #137 R4: a rename deletes its source, so a commit that stages the destination
+    /// also records the deletion. A copy leaves its source as it was.
+    #[test]
+    fn test_porcelain_changed_paths_reports_a_rename_source_but_not_a_copy_source() {
+        let raw = b"R  CHANGE LOG.md\0old with spaces.txt\0C  copy.yml\0kept.yml\0";
+        assert_eq!(
+            porcelain_changed_paths(raw),
+            vec![
+                PathBuf::from("CHANGE LOG.md"),
+                PathBuf::from("copy.yml"),
+                PathBuf::from("old with spaces.txt"),
             ]
         );
     }
