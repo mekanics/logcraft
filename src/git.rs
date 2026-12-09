@@ -348,6 +348,27 @@ mod tests {
         );
     }
 
+    /// #137 R4: git paths are bytes; decoding them lossily would make raw `\xff.txt`
+    /// compare equal to a configured `\u{FFFD}.txt`.
+    #[cfg(unix)]
+    #[test]
+    fn test_porcelain_changed_paths_keeps_raw_bytes_distinct_from_replacement_chars() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let raw = b"R  package.json\0\xff.txt\0?? \xfe.md\0";
+        let paths = porcelain_changed_paths(raw);
+        assert_eq!(
+            paths,
+            vec![
+                PathBuf::from("package.json"),
+                PathBuf::from(OsStr::from_bytes(b"\xfe.md")),
+                PathBuf::from(OsStr::from_bytes(b"\xff.txt")),
+            ]
+        );
+        assert!(!paths.contains(&PathBuf::from("\u{FFFD}.txt")));
+    }
+
     #[test]
     fn test_parse_name_status_keeps_spaces_and_non_ascii() {
         let raw = b"A\0src/a b.rs\0M\0src/\xc3\xa9.rs\0D\0Cargo.toml\0T\0x\0";

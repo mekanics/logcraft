@@ -161,3 +161,73 @@ fn bundle_commit_refuses_a_staged_rename_whose_source_is_unrelated() {
     );
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
 }
+
+/// #137 R4 (T137-10): git paths are bytes. A rename source of raw `\xff.txt` is not the
+/// configured changelog `\u{FFFD}.txt`, so the release commit must not carry its deletion.
+#[cfg(unix)]
+#[test]
+fn bundle_commit_refuses_a_rename_source_that_only_decodes_to_the_changelog_path() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".changelogs")).unwrap();
+    fs::write(
+        root.join(".changelogs/config.yml"),
+        "commit: true\nversion_files: [package.json]\nchangelog_path: \"\u{FFFD}.txt\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".changelogs/20260101000001-a.yml"),
+        "title: Add feature A\ntype: feat\nbump: minor\n",
+    )
+    .unwrap();
+    let raw = root.join(OsStr::from_bytes(b"\xff.txt"));
+    fs::write(&raw, "{\n  \"name\": \"x\",\n  \"version\": \"0.9.0\"\n}\n").unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["config", "user.email", "test@example.com"]);
+    git(root, &["config", "user.name", "Test"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+    git(root, &["config", "core.hooksPath", "/dev/null"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "init"]);
+    let moved = Command::new("git")
+        .arg("mv")
+        .arg(&raw)
+        .arg("package.json")
+        .current_dir(root)
+        .status()
+        .expect("spawn git");
+    assert!(moved.success());
+    let status = git(root, &["status", "--porcelain"]);
+    assert!(status.starts_with("R  "), "a staged rename, got: {status}");
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle"]);
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unrelated dirty files"),
+        "got: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        git(root, &["rev-parse", "HEAD"]),
+        head,
+        "nothing is committed"
+    );
+    assert_eq!(
+        git(root, &["status", "--porcelain"]),
+        status,
+        "the index is unchanged"
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}

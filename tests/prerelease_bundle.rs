@@ -678,6 +678,77 @@ fn bundle_pre_refuses_a_changelog_path_through_a_symlinked_alias() {
     assert_pre_refused_unchanged(root, &[".changelogs/prerelease/a.yml", ".changelogs/a.yml"]);
 }
 
+/// #137 R4 (T137-15): the same-location error names the configured changelog path, the
+/// one the user has to change, not only the move target it resolves to.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_names_the_configured_changelog_path_of_an_aliased_clash() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [package.json]\nchangelog_path: alias/a.yml\n",
+    );
+    write_package_json(root, "0.9.0");
+    write_entry(root, "a.yml", &feat("Add feature A"));
+    fs::create_dir_all(root.join(".changelogs/prerelease")).unwrap();
+    std::os::unix::fs::symlink(".changelogs/prerelease", root.join("alias")).unwrap();
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "alias/a.yml",
+            ".changelogs/prerelease/a.yml",
+            ".changelogs/a.yml",
+        ],
+    );
+}
+
+/// #137 R4 (T137-15): a changelog path that is a dangling symlink to a move target is
+/// written through the link, so the move would overwrite the changelog it just wrote.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_refuses_a_dangling_changelog_symlink_to_a_move_target() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [package.json]\nchangelog_path: NOTES.md\n",
+    );
+    write_package_json(root, "0.9.0");
+    write_entry(root, "a.yml", &feat("Add feature A"));
+    fs::create_dir_all(root.join(".changelogs/prerelease")).unwrap();
+    std::os::unix::fs::symlink(".changelogs/prerelease/a.yml", root.join("NOTES.md")).unwrap();
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "NOTES.md",
+            ".changelogs/prerelease/a.yml",
+            ".changelogs/a.yml",
+        ],
+    );
+}
+
+/// #137 R4: a changelog path in a symlink cycle cannot resolve; the error names it rather
+/// than a bare `Too many levels of symbolic links`, and nothing is written.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_names_a_changelog_path_in_a_symlink_cycle() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [package.json]\nchangelog_path: NOTES.md\n",
+    );
+    write_package_json(root, "0.9.0");
+    write_entry(root, "a.yml", &feat("Add feature A"));
+    std::os::unix::fs::symlink("LOOP.md", root.join("NOTES.md")).unwrap();
+    std::os::unix::fs::symlink("NOTES.md", root.join("LOOP.md")).unwrap();
+
+    assert_pre_refused_unchanged(root, &["NOTES.md"]);
+}
+
 /// #137 R4 (T137-15): a move target under the changelog path needs the changelog to be a
 /// directory, so the move fails after the changelog was written as a file.
 #[test]
