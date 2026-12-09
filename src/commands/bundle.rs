@@ -62,7 +62,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     // something new, so `--pre` with nothing pending fails before `.changelogs/prerelease/`
     // is read.
     let pending = load_entries(Path::new(CHANGELOGS_DIR))?;
-    if pending.is_empty() && (args.pre.is_some() || load_carried_entries()?.is_empty()) {
+    if pending.is_empty() && (args.pre.is_some() || carried_entries()?.is_empty()) {
         return Err(ChangelogError::NoEntries);
     }
 
@@ -210,7 +210,7 @@ fn plan(
     if args.pre.is_some() && pending.is_empty() {
         return Err(ChangelogError::NoEntries);
     }
-    let carried = load_carried_entries()?;
+    let carried = carried_entries()?;
     if pending.is_empty() && carried.is_empty() {
         return Err(ChangelogError::NoEntries);
     }
@@ -248,7 +248,13 @@ fn plan(
     let listed: Vec<(PathBuf, Entry, bool)> = if is_prerelease {
         if !args.keep {
             ensure_dir_or_absent(Path::new(PRERELEASE_DIR))?;
-            let changelog = normalised(Path::new(config.changelog_path()?));
+            let changelog_path = config.changelog_path()?;
+            let changelog = resolved(Path::new(changelog_path))?;
+            let version_files = files
+                .paths()
+                .iter()
+                .map(|p| Ok((p, resolved(p)?)))
+                .collect::<Result<Vec<_>, std::io::Error>>()?;
             for (from, _) in &pending {
                 let name = from.file_name().unwrap_or_default();
                 let to = Path::new(PRERELEASE_DIR).join(name);
@@ -259,18 +265,17 @@ fn plan(
                         to: to.display().to_string(),
                     });
                 }
-                // Nor a file this bundle writes before it moves anything.
-                let target = normalised(&to);
-                let clash = format!(
-                    "{}: bundle would move {} onto it",
-                    to.display(),
-                    from.display()
-                );
-                if target == changelog {
+                // #137 R4: nor a file this bundle writes before it moves anything, compared
+                // by where the paths resolve, so a symlinked directory cannot hide a clash.
+                let target = resolved(&to)?;
+                if let Some(clash) = clash(&target, &changelog, changelog_path, from, &to) {
                     return Err(ChangelogError::InvalidChangelogPath(clash));
                 }
-                if files.paths().iter().any(|p| normalised(p) == target) {
-                    return Err(ChangelogError::InvalidVersionFile(clash));
+                for (path, location) in &version_files {
+                    let shown = path.display().to_string();
+                    if let Some(clash) = clash(&target, location, &shown, from, &to) {
+                        return Err(ChangelogError::InvalidVersionFile(clash));
+                    }
                 }
                 moves.push((from.clone(), to));
             }
@@ -302,6 +307,18 @@ fn plan(
     })
 }
 
+/// #137 R4: carried entries, after refusing a `.changelogs/prerelease` that exists but is
+/// not a directory, so the error names the path rather than a bare `Not a directory`. A
+/// dangling symlink reads as no carried entries; `ensure_dir_or_absent` refuses it before
+/// a prerelease moves anything.
+fn carried_entries() -> Result<Vec<(PathBuf, Entry)>, ChangelogError> {
+    let dir = Path::new(PRERELEASE_DIR);
+    if dir.exists() && !dir.is_dir() {
+        return Err(not_a_directory(dir));
+    }
+    load_carried_entries()
+}
+
 /// Moves create `path` when it is absent, so anything there must be a directory: a file or
 /// a dangling symlink would only fail after the changelog and version files were written.
 fn ensure_dir_or_absent(path: &Path) -> Result<(), ChangelogError> {
@@ -309,21 +326,65 @@ fn ensure_dir_or_absent(path: &Path) -> Result<(), ChangelogError> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(err) => Err(err.into()),
         Ok(_) if path.is_dir() => Ok(()),
-        Ok(_) => Err(ChangelogError::Io(std::io::Error::new(
-            std::io::ErrorKind::NotADirectory,
-            format!(
-                "{} is not a directory; move or delete it, then run this again",
-                path.display()
-            ),
-        ))),
+        Ok(_) => Err(not_a_directory(path)),
     }
 }
 
-/// `path` without `.` components, so `./a` and `a` compare equal.
-fn normalised(path: &Path) -> PathBuf {
-    path.components()
-        .filter(|c| !matches!(c, std::path::Component::CurDir))
-        .collect()
+fn not_a_directory(path: &Path) -> ChangelogError {
+    ChangelogError::Io(std::io::Error::new(
+        std::io::ErrorKind::NotADirectory,
+        format!(
+            "{} is not a directory; move or delete it, then run this again",
+            path.display()
+        ),
+    ))
+}
+
+/// #137 R4: where `path` lands once symlinks, `.` and `..` resolve. The deepest existing
+/// ancestor is canonicalized and the components that do not exist yet are appended, so a
+/// path the bundle has yet to create still compares with one that exists.
+fn resolved(path: &Path) -> std::io::Result<PathBuf> {
+    use std::path::Component;
+
+    let absolute = std::env::current_dir()?.join(path);
+    let components: Vec<Component> = absolute.components().collect();
+    for existing in (1..=components.len()).rev() {
+        let Ok(mut location) =
+            std::fs::canonicalize(components[..existing].iter().collect::<PathBuf>())
+        else {
+            continue;
+        };
+        for component in &components[existing..] {
+            match component {
+                Component::ParentDir => {
+                    location.pop();
+                }
+                Component::Normal(name) => location.push(name),
+                Component::CurDir | Component::RootDir | Component::Prefix(_) => {}
+            }
+        }
+        return Ok(location);
+    }
+    Ok(absolute)
+}
+
+/// #137 R4: why moving `from` to `to` (resolved as `target`) clashes with `written`, a file
+/// the bundle writes before it moves anything (resolved as `location`), if it does.
+fn clash(target: &Path, location: &Path, written: &str, from: &Path, to: &Path) -> Option<String> {
+    let (from, to) = (from.display(), to.display());
+    if target == location {
+        Some(format!("{to}: bundle would move {from} onto it"))
+    } else if location.starts_with(target) {
+        Some(format!(
+            "{written}: bundle would move {from} to {to}, which contains it"
+        ))
+    } else if target.starts_with(location) {
+        Some(format!(
+            "{written}: bundle would move {from} to {to}, inside it, but writes it as a file"
+        ))
+    } else {
+        None
+    }
 }
 
 fn is_empty_dir(path: &Path) -> Result<bool, ChangelogError> {
