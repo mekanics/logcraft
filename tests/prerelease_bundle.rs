@@ -1037,6 +1037,78 @@ fn bundle_pre_refuses_a_changelog_path_that_is_a_pending_entry() {
     );
 }
 
+/// #137 R4: a hard link is a second path to the same file, so a changelog hard-linked to a
+/// pending entry would rewrite that entry and carry the corrupted bytes.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_refuses_a_changelog_hard_linked_to_a_pending_entry() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "1.0.0");
+    write_entry(root, "e1.yml", &fix("Fix crash"));
+    fs::hard_link(root.join(".changelogs/e1.yml"), root.join("CHANGELOG.md")).unwrap();
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "Invalid changelog_path",
+            "CHANGELOG.md: must not overwrite the pending entry",
+            "e1.yml",
+        ],
+    );
+}
+
+/// #137 R4: a version file hard-linked to a pending entry would rewrite that entry. JSON is
+/// YAML, so the one file is both a valid `package.json` and a valid entry.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_refuses_a_version_file_hard_linked_to_a_pending_entry() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_entry(
+        root,
+        "e1.yml",
+        "{\"title\": \"Fix crash\", \"type\": \"fix\", \"bump\": \"patch\", \"version\": \"1.0.0\"}\n",
+    );
+    fs::hard_link(root.join(".changelogs/e1.yml"), root.join("package.json")).unwrap();
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "Invalid version file",
+            "package.json: must not overwrite the pending entry",
+            "e1.yml",
+        ],
+    );
+}
+
+/// #137 R4: outputs are compared with pending entries by file identity, not by content, so
+/// a separate changelog that happens to hold an entry's bytes is still written.
+#[test]
+fn bundle_pre_writes_a_separate_changelog_with_the_same_content_as_an_entry() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "1.0.0");
+    write_entry(root, "e1.yml", &fix("Fix crash"));
+    fs::write(root.join("CHANGELOG.md"), fix("Fix crash")).unwrap();
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert_exit(&output, 0);
+    assert_eq!(
+        listed(&read(root, "CHANGELOG.md"), "1.0.1-rc.1"),
+        names(&["Fix crash"])
+    );
+    assert_eq!(
+        read(root, ".changelogs/prerelease/e1.yml"),
+        fix("Fix crash"),
+        "the entry is carried unchanged"
+    );
+}
+
 /// #137 R4: a `.changelogs/prerelease` symlink back to `.changelogs/` would make both entry
 /// sets the same files, so a final bundle would delete each twice and fail after writing
 /// the release. Like any symlink there, it is refused before anything is written.
