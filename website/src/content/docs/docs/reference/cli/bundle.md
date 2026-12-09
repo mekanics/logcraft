@@ -53,20 +53,27 @@ Options:
 
 ## What it does
 
-1. Reads `.changelogs/config.yml`, if it exists, and every pending entry. If an entry file cannot be read, or `.changelogs/config.yaml` exists, it stops before writing anything. If nothing is pending, it exits 1.
+1. Reads `.changelogs/config.yml`, if it exists, every pending entry in `.changelogs/`, and any carried entries in `.changelogs/prerelease/`. If an entry file cannot be read, or `.changelogs/config.yaml` exists, it stops before writing anything. If nothing is pending (and either `--pre` is set or nothing is carried), it exits 1.
 2. Opens every file in `version_files`. A missing or unsupported file stops it before writing anything.
-3. Resolves the version: the `[VERSION]` argument if given; otherwise the current version, from the first version file or `current_version`, bumped by the highest bump level among the pending entries. A prerelease current version graduates: from `1.0.0-rc.1`, any bump gives `1.0.0` (see [Prerelease current versions](../../version-files/#prerelease-current-versions)).
-4. Renders the release section: `## [<version>] - <date>`, with the date in local time as `YYYY-MM-DD`, then one `### <heading>` section per entry type, in type order.
-5. Prepends the section to the changelog file (`CHANGELOG.md`, or `changelog_path`), after the file heading and any preamble. A file without a level-1 heading gets `# Changelog` first; a missing file is created, with any missing parent directories.
-6. Writes the version into every file in `version_files`.
-7. Deletes the bundled entry files, unless `--keep` is passed.
-8. With `commit: true` in the config, creates one git commit of the files it touched.
+3. Resolves the version: the `[VERSION]` argument if given; otherwise the current version, from the first version file or `current_version`, bumped by the highest bump level among pending and carried entries. With `--pre <ID>`, computes the next prerelease `T-ID.k`. Without `--pre`, a prerelease current version graduates: from `1.0.0-rc.1`, any bump gives `1.0.0` (see [Prerelease current versions](../../version-files/#prerelease-current-versions)).
+4. Validates every write and move before touching disk (including non-directory `.changelogs/prerelease`, existing move targets, path collisions with `changelog_path` or version files, and `commit: true` preconditions).
+5. Renders the release section: `## [<version>] - <date>`, with the date in local time as `YYYY-MM-DD`, then one `### <heading>` section per entry type, in type order. A prerelease lists pending entries only; a final release lists carried plus pending entries.
+6. Prepends the section to the changelog file (`CHANGELOG.md`, or `changelog_path`), after the file heading and any preamble. A file without a level-1 heading gets `# Changelog` first; a missing file is created, with any missing parent directories.
+7. Writes the version into every file in `version_files`.
+8. Unless `--keep` is passed: a prerelease moves the pending entries byte-identical into `.changelogs/prerelease/`; a final release deletes the bundled entries (pending and carried) and removes `.changelogs/prerelease/`.
+9. With `commit: true` in the config, creates one git commit of the files it touched.
 
 `bundle` never rewrites an older release. It does not change `current_version` in the config.
 
 ### The `[VERSION]` argument
 
-A version passed to `bundle` replaces the computed one. It must be `X.Y.Z`, with one optional leading `v`, or `X.Y.Z.B` when every file in `version_files` is an MSBuild file. A prerelease such as `1.0.0-rc.2`, build metadata such as `1.0.0+sha.1`, or anything that is not a version exits 1 and writes nothing. Bundling a prerelease is planned in [#137](https://github.com/mekanics/logcraft/issues/137). A project with no version configured needs the argument.
+A version passed to `bundle` replaces the computed one. It accepts `X.Y.Z` (with one optional leading `v`), `X.Y.Z.B` when every file in `version_files` is an MSBuild file, or a prerelease such as `1.0.0-rc.1`. Build metadata such as `1.0.0+sha.1`, or anything that is not a version, exits 1 and writes nothing. `[VERSION]` cannot be combined with `--pre` (exit 2). A project with no version configured needs the argument.
+
+### Prereleases (`--pre`)
+
+Pass `--pre <ID>` to cut a prerelease, where `<ID>` starts with a letter and uses only letters, digits, and hyphens (`^[A-Za-z][0-9A-Za-z-]*$`, otherwise exit 2). A prerelease bundle lists only pending entries and moves them into `.changelogs/prerelease/`, where they wait as **carried** entries. The next plain `bundle` lists carried plus pending entries, deletes both, and removes `.changelogs/prerelease/`.
+
+Carried entries with a stable current version is an error on a computed `bundle`; pass an explicit `bundle X.Y.Z` to bundle the final release. With an empty `version_files`, `bundle` allows prereleases and prints `Set current_version: "<v>" in .changelogs/config.yml` so you can update `current_version` by hand. Until [#138](https://github.com/mekanics/logcraft/issues/138), writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in this format yet`).
 
 ### How an entry renders
 
@@ -128,6 +135,24 @@ Deleted 3 entry file(s) from .changelogs/
 
 With `--keep`, the last line is `Kept <n> entry file(s) (--keep flag set)`. With `commit: true`, a last line `Committed chore: release <version>` follows.
 
+`bundle --pre rc`:
+
+```console
+$ logcraft bundle --pre rc
+Updated CHANGELOG.md
+Updated package.json
+Moved 1 entry file(s) to .changelogs/prerelease/
+```
+
+With an empty `version_files`, a prerelease bundle also prints a reminder to update `current_version`:
+
+```console
+$ logcraft bundle --pre rc
+Updated CHANGELOG.md
+Moved 1 entry file(s) to .changelogs/prerelease/
+Set current_version: "0.10.0-rc.1" in .changelogs/config.yml
+```
+
 ### JSON
 
 `--format json` prints `{version, date, entries}`, with every entry in the same shape as `logcraft list`:
@@ -175,8 +200,8 @@ With `--keep`, the last line is `Kept <n> entry file(s) (--keep flag set)`. With
 | Code | Cause |
 | --- | --- |
 | 0 | The release was written, previewed, or printed as JSON |
-| 1 | Nothing is pending; an entry file cannot be read; a version file is missing, unsupported, or rejected; the version is invalid or missing; `changelog_path` is invalid; a `commit: true` precondition failed. Nothing is written |
-| 2 | A usage error, such as an unknown `--format` value |
+| 1 | Nothing is pending (or carried for a final release); an entry file cannot be read; a version file is missing, unsupported, or rejected; the version is invalid, missing, or not newer than current; carried entries exist on a stable current version; a move target exists or collides with `changelog_path` or a version file; `.changelogs/prerelease` is not a directory; `changelog_path` is invalid; a `commit: true` precondition failed. Nothing is written |
+| 2 | A usage error, such as an unknown `--format` value, an invalid `--pre` identifier, or `--pre` combined with `[VERSION]` |
 
 ```console
 $ logcraft bundle
@@ -184,8 +209,13 @@ Error: No unreleased entries found in .changelogs
 ```
 
 ```console
-$ logcraft bundle 1.0.0-rc.2
-Error: Invalid version string: 1.0.0-rc.2: bundling a prerelease is not supported yet
+$ logcraft bundle --pre beta
+Error: 1.0.0-beta.1 would not be newer than 1.0.0-rc.1; use a later identifier or bundle the final release
+```
+
+```console
+$ logcraft bundle --pre 1x
+error: invalid value '1x' for '--pre <ID>': --pre must start with a letter and use only letters, digits and hyphens
 ```
 
 ## Examples
@@ -194,6 +224,13 @@ Preview, then release the computed version:
 
 ```sh
 logcraft bundle --dry-run
+logcraft bundle
+```
+
+Cut a release candidate, then roll up into the final release:
+
+```sh
+logcraft bundle --pre rc
 logcraft bundle
 ```
 

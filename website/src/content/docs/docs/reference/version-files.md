@@ -43,7 +43,7 @@ A fourth number, `X.Y.Z.B`, is accepted only when every file in `version_files` 
 | `bundle v3.0.0` | Releases `3.0.0` |
 | `bundle 2.0.0.7`, with only MSBuild version files | Releases `2.0.0.7` |
 | `bundle 1.2.3.4`, with `package.json` | `Error: Invalid version string: 1.2.3.4: four-part versions are only accepted in MSBuild version files` |
-| `bundle 1.0.0-rc.2` | `Error: Invalid version string: 1.0.0-rc.2: bundling a prerelease is not supported yet` |
+| `bundle 1.0.0-rc.1` | Releases `1.0.0-rc.1` and moves pending entries to `.changelogs/prerelease/` |
 | `bundle 1.0.0+sha.1` | `Error: Invalid version string: 1.0.0+sha.1: build metadata (+…) is not supported` |
 | `bundle banana` | `Error: Invalid version string: banana` |
 
@@ -61,9 +61,21 @@ An automatic bump graduates a prerelease: it drops the prerelease and keeps the 
 | `1.2.3-rc.1` | `patch` | `1.2.3` |
 | `1.2.3-rc.1` | `minor` | `1.3.0` |
 
-logcraft does not release a prerelease yet: `bundle 1.0.0-rc.2` exits 1 and writes nothing. Computing and bundling a prerelease, and rolling the release candidates' entries up into the final release, are planned in [#137](https://github.com/mekanics/logcraft/issues/137).
+To compute and release a prerelease, pass `--pre <ID>` to `version` or `bundle`, or pass an explicit prerelease such as `bundle 1.0.0-rc.1`. `<ID>` must start with a letter and use only letters, digits, and hyphens. Let `T` be the graduated base version from the highest bump across pending and carried entries: when the current version has base `T` and prerelease `ID.n`, `--pre <ID>` yields `T-ID.(n+1)`; otherwise it yields `T-ID.1`. If the result is not newer than the current version, logcraft exits 1.
 
-Until [#138](https://github.com/mekanics/logcraft/issues/138), a `pyproject.toml` that holds the current version must use the semver form `1.0.0-rc.1`; the PEP 440 form `1.0.0rc1` is an error. An MSBuild `<VersionSuffix>` is rejected (see below).
+| Current | Max bump | Command | Next |
+| --- | --- | --- | --- |
+| `0.9.0` | `minor` | `--pre rc` | `0.10.0-rc.1` |
+| `0.10.0-rc.1` | `minor` | `--pre rc` | `0.10.0-rc.2` |
+| `0.10.0-rc.2` | `major` | `--pre rc` | `1.0.0-rc.1` |
+| `1.0.0-beta.3` | `major` | `--pre rc` | `1.0.0-rc.1` |
+| `1.0.0-rc.1` | `major` | `--pre beta` | exit 1 |
+| `1.0.0-alpha` | `major` | `--pre alpha` | `1.0.0-alpha.1` |
+| `1.0.0-rc.2` | `major` | (none) | `1.0.0` |
+
+A prerelease bundle lists pending entries only and moves them byte-identical into `.changelogs/prerelease/` (**carried** entries). The final `bundle` lists carried plus pending entries, deletes both, and removes `.changelogs/prerelease/`.
+
+Until [#138](https://github.com/mekanics/logcraft/issues/138), a `pyproject.toml` that holds the current version must use the semver form `1.0.0-rc.1` (the PEP 440 form `1.0.0rc1` is an error), an MSBuild `<VersionSuffix>` is rejected, and writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in this format yet`).
 
 ## Rejected on purpose
 
@@ -84,7 +96,9 @@ logcraft does not guess. Each of these is an error, exits 1, and writes nothing.
 | A `pyproject.toml` whose two versions disagree | `Invalid version file: pyproject.toml: project.version is 1.0.0 but tool.poetry.version is 1.1.0` |
 | A `pyproject.toml` with no version | `Invalid version file: pyproject.toml: no project.version or tool.poetry.version` |
 | A `pyproject.toml` current version in PEP 440 prerelease form, such as `1.0.0rc1`, until [#138](https://github.com/mekanics/logcraft/issues/138) | `Invalid version string: 1.0.0rc1` |
+| Writing a prerelease to `pyproject.toml`, until [#138](https://github.com/mekanics/logcraft/issues/138) | `pyproject.toml: prerelease versions are not supported in this format yet` |
 | An MSBuild file with `<VersionSuffix>`, until [#138](https://github.com/mekanics/logcraft/issues/138) | `Invalid version file: App.csproj: VersionSuffix is present; prerelease versions are not supported` |
+| Writing a prerelease to an MSBuild file, until [#138](https://github.com/mekanics/logcraft/issues/138) | `App.csproj: prerelease versions are not supported in this format yet` |
 | An MSBuild file whose `<Version>` and `<VersionPrefix>` disagree | `Invalid version file: App.csproj: Version is 1.0.0 but VersionPrefix is 1.1.0` |
 | An MSBuild file that sets `<PackageVersion>` | `Invalid version file: App.csproj: PackageVersion is set; declare Version instead` |
 | An MSBuild file whose version is only in a conditional `PropertyGroup` | `Invalid version file: App.csproj: Version is only declared in a conditional PropertyGroup` |

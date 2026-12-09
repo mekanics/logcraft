@@ -37,12 +37,22 @@ to `0`. Cargo, npm, and Python manifests stay three-part. See
 [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md).
 
 **Bundle** _(CLI: `logcraft bundle`)_ — the release operation: read every
-[pending entry](#m--r), determine the [next version](#m--r), render a CHANGELOG
-section, [prepend](#m--r) it after the [file heading](#d--f) of the
+[pending entry](#m--r) (and any [carried entries](#a--c) for a final release),
+determine the [next version](#m--r), render a CHANGELOG section,
+[prepend](#m--r) it after the [file heading](#d--f) of the
 [changelog file](#a--c), write that version into every [version file](#s--z),
-and delete the entry files. The verb and the noun (the rendered section) are
-used interchangeably. See
-[ADR-008](./adr/ADR-008-bidirectional-version-files.md).
+and either move pending entries into `.changelogs/prerelease/` (for a
+[prerelease](#m--r)) or delete the bundled entries and remove
+`.changelogs/prerelease/` (for a final release). The verb and the noun (the
+rendered section) are used interchangeably. See
+[ADR-008](./adr/ADR-008-bidirectional-version-files.md) and
+[ADR-021](./adr/ADR-021-prerelease-versions.md).
+
+**Carried entry** _(code: `PRERELEASE_DIR`)_ — an [entry](#d--f) already
+shipped in a [prerelease](#m--r). It waits in `.changelogs/prerelease/` for
+the final release, which lists carried plus [pending entries](#m--r), deletes
+both, and removes `.changelogs/prerelease/`. See
+[ADR-021](./adr/ADR-021-prerelease-versions.md).
 
 **Changelog file** _(config: `changelog_path`)_ — the repo's one canonical
 changelog. Omit the key (or set `null`) to use `CHANGELOG.md` at the process
@@ -58,10 +68,10 @@ value is compared case-insensitively. Renovate sets it through `commitBody`.
 See [ADR-014](./adr/ADR-014-logcraft-check.md).
 
 **Check** _(CLI: `logcraft check`)_ — validates every [pending entry](#m--r)
-and, with `--base`, the [entry requirement](#d--f). Exit 0 when release-ready,
-1 when a rule fails, 2 when it could not check. Fails closed: it never passes
-when it cannot compute the diff. `--allow-missing` skips only the entry
-requirement. See [ADR-014](./adr/ADR-014-logcraft-check.md).
+and [carried entry](#a--c) and, with `--base`, the [entry requirement](#d--f).
+Exit 0 when release-ready, 1 when a rule fails, 2 when it could not check.
+Fails closed: it never passes when it cannot compute the diff. `--allow-missing`
+skips only the entry requirement. See [ADR-014](./adr/ADR-014-logcraft-check.md).
 
 **Commit** _(config: `commit`)_ — when true, markdown [bundle](#a--c) creates
 one git commit of the files it touched (changelog, [version files](#s--z),
@@ -179,15 +189,17 @@ rendered after the title. Auto-detected from the current git branch
 ## M — R
 
 **Next version** _(CLI: `logcraft version`; code: `NextRelease`)_ — the
-[current version](#a--c) incremented by the resolved [bump level](#a--c).
-`next_release` returns the current version, the bump, and the next version.
-The bump is absent when nothing is pending, and the next version is present
-only when both the current version and the bump are. Computable at any time,
-not just at release, which is what makes it usable in CI. Three numeric parts
-(`X.Y.Z`) unless every listed [version file](#s--z) is MSBuild, in which case
-a [build component](#a--c) is preserved. A [prerelease](#m--r) current
-version [graduates](#g--l). Explicit `bundle <VERSION>` is validated the same
-way — a non-version is an error, and so is a prerelease until #137. See
+[current version](#a--c) incremented by the resolved [bump level](#a--c) over
+pending plus [carried entries](#a--c). `next_release` returns the current
+version, the bump, and the next version. The bump is absent when nothing is
+pending or carried, and the next version is present only when both the current
+version and the bump are. Computable at any time, not just at release, which is
+what makes it usable in CI. Three numeric parts (`X.Y.Z`) unless every listed
+[version file](#s--z) is MSBuild, in which case a [build component](#a--c) is
+preserved. A [prerelease](#m--r) current version [graduates](#g--l) on a plain
+bump; `--pre <ID>` computes the next prerelease `T-ID.k`. Explicit
+`bundle <VERSION>` is validated the same way and accepts a prerelease such as
+`1.0.0-rc.1`; a non-version or build metadata (`+…`) is an error. See
 [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md) and
 [ADR-021](./adr/ADR-021-prerelease-versions.md).
 
@@ -201,9 +213,9 @@ markdown section) or `json` (the stdout contract in
 an alias of `text`. `list`, `status`, `version`, `check`, and `bundle` share it. An
 unknown value exits 2 and names the accepted values.
 
-**Pending entry** — an entry that exists in the [entry directory](#d--f) and has
-not yet been bundled. What `logcraft list` and `logcraft status` report on.
-Called "unreleased" in CLI output.
+**Pending entry** — an [entry](#d--f) directly in `.changelogs/`, not shipped
+in any release. Distinct from a [carried entry](#a--c) in
+`.changelogs/prerelease/`. Called "unreleased" in CLI output.
 
 **Prepend** — how bundling writes: the new release (`## [version] - date` and
 its [sections](#s--z)) goes immediately after the [file heading](#d--f) (and
@@ -213,11 +225,13 @@ releases follow unchanged and are never rewritten. See
 
 **Prerelease** _(code: `Version.pre`)_ — a version with a `-<identifiers>`
 suffix, such as `1.0.0-rc.1`. It sorts below the stable version of the same
-base. logcraft reads a prerelease current version and [graduates](#g--l) it on
-an automatic bump. Until #138, pyproject needs the `1.0.0-rc.1` form and
-MSBuild `<VersionSuffix>` is refused. Bundling a prerelease is not supported
-yet (#137). See
-[ADR-021](./adr/ADR-021-prerelease-versions.md).
+base. logcraft reads a prerelease current version, [graduates](#g--l) it on
+an automatic bump, computes the next prerelease with `--pre <ID>`, and bundles
+a prerelease by moving pending entries into `.changelogs/prerelease/` as
+[carried entries](#a--c) until the final release rolls them up. Until #138,
+pyproject needs the `1.0.0-rc.1` form for reading, MSBuild `<VersionSuffix>` is
+refused, and writing a prerelease to `pyproject.toml` or an MSBuild file is not
+supported yet. See [ADR-021](./adr/ADR-021-prerelease-versions.md).
 
 **Bump resolution** _(code: `resolve_bump`)_ — deriving one release [bump
 level](#a--c) from a set of entries by taking the maximum.

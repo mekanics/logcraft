@@ -87,11 +87,12 @@ them.
                        └───────────┘
 
   Filesystem (CWD-relative):
-    .changelogs/config.yml   — configuration
-    .changelogs/*.yml|*.yaml — pending entries
-    changelog file           — output, prepend after file heading (default CHANGELOG.md)
+    .changelogs/config.yml              — configuration
+    .changelogs/*.yml|*.yaml            — pending entries
+    .changelogs/prerelease/*.yml|*.yaml — carried entries (from prior prereleases)
+    changelog file                      — output, prepend after file heading (default CHANGELOG.md)
     Cargo.toml · Cargo.lock · package.json · pyproject.toml · *.csproj · Directory.Build.props
-                             — exact-set version files (read on open, write on markdown bundle)
+                                        — exact-set version files (read on open, write on markdown bundle)
 ```
 
 ## Technology Stack
@@ -356,41 +357,70 @@ them.
 
 ### `logcraft bundle` — cutting a release
 
+Every check runs before the first file write (validate-before-write): `plan()`
+builds a `BundlePlan` holding the target version, the listed entries, any
+pending-to-carried moves, any deletes, whether to remove
+`.changelogs/prerelease/`, and the rendered version-file images before any
+filesystem mutation happens.
+
 1. `load_config()`, then `Config::changelog_path()` (invalid path is an error
    even on `--dry-run` / JSON), then `load_entries(CHANGELOGS_DIR)`.
-   No entries is an error (`NoEntries`), not a silent no-op.
+   If nothing is pending (and either `--pre` is set or `.changelogs/prerelease/`
+   has no carried entries), return `NoEntries` before opening version files.
 2. `VersionFiles::open(config.version_files)` — fail closed before any write.
-   Version: `files.parse_version` of the positional argument if given;
-   otherwise `release::next_release(config, files, entries).next`, the same
-   computation `status` and `version` use. Neither available is an error. An
-   invalid explicit version is an error and writes nothing. An explicit
-   prerelease (`1.0.0-rc.2`) is also an error and writes nothing until #137. A
-   prerelease current version is read, and the bump graduates it
-   (`1.0.0-rc.1` → `1.0.0`). Until #138, pyproject needs the `1.0.0-rc.1`
-   form and MSBuild `<VersionSuffix>` is refused. See
-   [ADR-021](./adr/ADR-021-prerelease-versions.md).
-3. Render. Markdown groups entries by type, sorts groups by `resolve_order`,
-   and titles sections with `resolve_heading`. JSON builds `EntryView`s in
-   filename order.
-4. `--format json` prints that payload and returns. It writes nothing and
-   deletes nothing, with or without `--dry-run` or `--keep`: no changelog, no
-   version files, no entry files, no commit. The steps below are the text path.
-5. If `commit` is true and this run will write, `ensure_ready_to_commit`
-   on the touch set (changelog, version files, entries unless `--keep`) runs
-   before any mutation. Dry-run skips this check.
-6. `--dry-run` prints the render (prefixed with `# Changelog` when that file
+3. Build `BundlePlan`:
+   - Version: `files.parse_version` of the positional argument if given
+     (explicit prereleases such as `1.0.0-rc.1` are accepted; `--pre` with
+     `VERSION` is exit 2); otherwise `release::next_release` over pending plus
+     carried entries, with optional `--pre <ID>`. Carried entries with a
+     stable current version is an error on computed `bundle`; an explicit
+     `bundle X.Y.Z` is the escape hatch. A prerelease current version
+     graduates on a plain bump (`1.0.0-rc.1` → `1.0.0`).
+   - Three release kinds:
+     - prerelease (`--pre` or explicit prerelease): lists pending entries only
+       and plans byte-identical moves into `.changelogs/prerelease/` (unless
+       `--keep`);
+     - final release with carried entries: lists carried plus pending entries,
+       plans deletes of both, and removes `.changelogs/prerelease/` once empty
+       (unless `--keep`);
+     - final release without carried entries: lists pending entries and deletes
+       them (unless `--keep`).
+   - Pre-write validation: reject a non-directory at `.changelogs/prerelease`,
+     an existing move target in `.changelogs/prerelease/`, a move target that
+     collides with or contains `changelog_path` or a version file (following
+     symlinks), and any version file format that cannot write a prerelease yet
+     (until #138, `pyproject.toml` and MSBuild exit 1 with
+     `<path>: prerelease versions are not supported in this format yet`).
+     Render every version file image in memory before writing. See
+     [ADR-021](./adr/ADR-021-prerelease-versions.md).
+4. Render. Markdown groups `plan.listed` entries by type, sorts groups by
+   `resolve_order`, and titles sections with `resolve_heading`. JSON builds
+   `EntryView`s in filename order with `carried` set on carried entries.
+5. `--format json` prints that payload and returns. It writes nothing and
+   deletes or moves nothing, with or without `--dry-run` or `--keep`: no
+   changelog, no version files, no entry files, no commit. The steps below are
+   the text path.
+6. If `commit` is true and this run will write, `ensure_ready_to_commit`
+   on `plan.touch_set` (changelog, version files, moved source/destination
+   paths, deleted entries) runs before any mutation. Dry-run skips this check.
+7. `--dry-run` prints the render (prefixed with `# Changelog` when that file
    heading would be injected), would-update lines for version files, the
-   deletion list, and a would-commit line when `commit` is true, then returns
-   before any write. It may read the existing changelog file; it does not write.
-7. Markdown is composed into the changelog file (`changelog_path`, created if
+   move or deletion list, and a would-commit line when `commit` is true, then
+   returns before any write. It may read the existing changelog file; it does
+   not write.
+8. Markdown is composed into the changelog file (`changelog_path`, created if
    absent, parent directories created if missing): inject `# Changelog` when
    there is no opening ATX H1, then insert the new release after the heading
    block (H1 + any preamble) and before the first `##`. Prior release bodies
-   are not rewritten. Then `VersionFiles::write` stamps every listed manifest.
+   are not rewritten. Then the pre-rendered version-file images are written.
    See [ADR-007](./adr/ADR-007-changelog-file-heading.md) and
    [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
-8. Entry files are deleted unless `--keep` is set.
-9. If `commit` is true, `commit_paths` stages the touch set and creates
+9. Entry files are moved into `.changelogs/prerelease/` (for a prerelease) or
+   deleted (with `.changelogs/prerelease/` removed when emptied, for a final
+   release), unless `--keep` is set. On a prerelease with empty
+   `version_files`, `bundle` prints
+   `Set current_version: "<v>" in .changelogs/config.yml`.
+10. If `commit` is true, `commit_paths` stages `plan.touch_set` and creates
    `chore: release {version}`.
 
 ### `logcraft check` — gating a change

@@ -114,6 +114,44 @@ Error: No unreleased entries found in .changelogs
 
 Both exit 1. For an unreadable entry file, the error lists every such file; `logcraft check` explains each one.
 
+## Cut a prerelease
+
+Pass `--pre <ID>` to cut a release candidate (or any identifier starting with a letter and using only letters, digits, and hyphens). Starting from `0.9.0` with a `feat` entry:
+
+```console
+$ logcraft version --pre rc
+0.10.0-rc.1
+$ logcraft bundle --pre rc
+Updated CHANGELOG.md
+Updated package.json
+Moved 1 entry file(s) to .changelogs/prerelease/
+```
+
+The prerelease lists only the pending entries and moves them into `.changelogs/prerelease/` as **carried** entries. Add another entry (`fix`) and cut the next candidate:
+
+```console
+$ logcraft status
+Unreleased entries: 1
+  fix: 1
+Carried from prereleases: 1
+Next version: 0.10.0 (minor bump)
+$ logcraft bundle --pre rc
+Updated CHANGELOG.md
+Updated package.json
+Moved 1 entry file(s) to .changelogs/prerelease/
+```
+
+When ready for the final release, run a plain `logcraft bundle`. It rolls up carried plus pending entries into `0.10.0`, deletes both, and removes `.changelogs/prerelease/`:
+
+```console
+$ logcraft bundle
+Updated CHANGELOG.md
+Updated package.json
+Deleted 2 entry file(s) from .changelogs/
+```
+
+With an empty `version_files`, `bundle --pre` prints `Set current_version: "<v>" in .changelogs/config.yml` so you can update `current_version` by hand. Until [#138](https://github.com/mekanics/logcraft/issues/138), writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in this format yet`).
+
 ## Choose the version yourself
 
 Pass a version to `bundle` to release that version instead of the computed one:
@@ -122,16 +160,14 @@ Pass a version to `bundle` to release that version instead of the computed one:
 logcraft bundle 1.0.0
 ```
 
-The version must be `X.Y.Z`. One leading `v` is accepted (`v1.0.0`). A fourth part, `X.Y.Z.B`, is accepted only when every file in `version_files` is an MSBuild file. A prerelease or build-metadata suffix is an error, exits 1, and writes nothing:
+The version accepts `X.Y.Z`, one leading `v` (`v1.0.0`), a fourth part `X.Y.Z.B` when every file in `version_files` is an MSBuild file, or a prerelease such as `1.0.0-rc.1`. A build-metadata suffix is an error, exits 1, and writes nothing:
 
 ```console
-$ logcraft bundle 1.0.0-rc.2
-Error: Invalid version string: 1.0.0-rc.2: bundling a prerelease is not supported yet
 $ logcraft bundle 1.0.0+sha.1
 Error: Invalid version string: 1.0.0+sha.1: build metadata (+…) is not supported
 ```
 
-Bundling a prerelease is planned in [#137](https://github.com/mekanics/logcraft/issues/137).
+Passing both `--pre` and an explicit version is an error (exit 2).
 
 A project with no version configured needs the explicit version. Without one, `bundle` exits 1:
 
