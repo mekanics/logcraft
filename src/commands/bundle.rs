@@ -29,11 +29,14 @@ struct BundlePlan {
     version: Version,
     /// The entries the new section lists, each with whether it was carried.
     listed: Vec<(PathBuf, Entry, bool /* carried */)>,
-    /// Pending entries a prerelease moves into `.changelogs/prerelease/`. Empty with `--keep`.
+    /// Pending entries a prerelease moves into `.changelogs/prerelease/`, or, with `--keep`,
+    /// carried entries a final release moves back to `.changelogs/`. Empty for a
+    /// prerelease with `--keep` and for a final release without it.
     moves: Vec<(PathBuf, PathBuf)>,
     /// Entries a final release deletes. Empty with `--keep`.
     deletes: Vec<PathBuf>,
-    /// A final release removes `.changelogs/prerelease/` once the deletes leave it empty.
+    /// A final release removes `.changelogs/prerelease/` once the deletes or the moves back
+    /// leave it empty.
     remove_prerelease_dir: bool,
     images: Rendered,
 }
@@ -130,10 +133,17 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
             println!("[dry-run] Would update {} to {version}", path.display());
         }
         if !plan.moves.is_empty() {
-            println!(
-                "\n[dry-run] Would move {} entry file(s) to {PRERELEASE_DIR}/",
-                plan.moves.len()
-            );
+            if plan.is_prerelease() {
+                println!(
+                    "\n[dry-run] Would move {} entry file(s) to {PRERELEASE_DIR}/",
+                    plan.moves.len()
+                );
+            } else {
+                println!(
+                    "\n[dry-run] Would move {} carried entry file(s) back to {CHANGELOGS_DIR}/",
+                    plan.moves.len()
+                );
+            }
             for (from, _) in &plan.moves {
                 println!("  {}", from.display());
             }
@@ -174,6 +184,19 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
 
     if args.keep {
         println!("Kept {listed} entry file(s) (--keep flag set)");
+        // A final release moves carried entries back, so they stay unreleased.
+        if !moves.is_empty() {
+            for (from, to) in &moves {
+                std::fs::rename(from, to)?;
+            }
+            if remove_prerelease_dir && is_empty_dir(Path::new(PRERELEASE_DIR))? {
+                std::fs::remove_dir(PRERELEASE_DIR)?;
+            }
+            println!(
+                "Moved {} carried entry file(s) back to {CHANGELOGS_DIR}/",
+                moves.len()
+            );
+        }
     } else if is_prerelease {
         std::fs::create_dir_all(PRERELEASE_DIR)?;
         for (from, to) in &moves {
@@ -262,50 +285,40 @@ fn plan(
     let mut moves = Vec::new();
     let mut deletes = Vec::new();
     let mut remove_prerelease_dir = false;
+    let direction = if is_prerelease {
+        Direction::Carry
+    } else {
+        Direction::Back
+    };
     let listed: Vec<(PathBuf, Entry, bool)> = if is_prerelease {
         if !args.keep {
             for (from, _) in &pending {
-                ensure_regular_file(from)?;
-                let name = from.file_name().unwrap_or_default();
-                let to = Path::new(PRERELEASE_DIR).join(name);
-                // R6: never overwrite an entry that is already carried.
-                if to.exists() {
-                    return Err(ChangelogError::MoveTargetExists {
-                        from: from.display().to_string(),
-                        to: to.display().to_string(),
-                    });
-                }
-                // #137 R4: nor a file this bundle writes before it moves anything, compared
-                // by where the paths resolve, so a symlinked directory cannot hide a clash.
-                let target = resolved(&to)?;
-                if let Some(clash) = clash(&target, &changelog, changelog_path, from, &to) {
-                    return Err(ChangelogError::InvalidChangelogPath(clash));
-                }
-                for (path, location) in &version_files {
-                    let shown = path.display().to_string();
-                    if let Some(clash) = clash(&target, location, &shown, from, &to) {
-                        return Err(ChangelogError::InvalidVersionFile(clash));
-                    }
-                }
-                moves.push((from.clone(), to));
-            }
-            // #137 R4: `git add` refuses an ignored destination, but only after the
-            // changelog and version files were written and the entries moved.
-            let will_commit = config.commit && !args.dry_run && args.format != OutputFormat::Json;
-            if will_commit {
-                let destinations: Vec<PathBuf> = moves.iter().map(|(_, to)| to.clone()).collect();
-                if let Some(ignored) = git::first_ignored(&destinations)? {
-                    return Err(ChangelogError::Git(format!(
-                        "{} is ignored by git; remove the ignore rule for {PRERELEASE_DIR}/ \
-                         or set commit: false",
-                        ignored.display()
-                    )));
-                }
+                moves.push(planned_move(
+                    from,
+                    direction,
+                    &changelog,
+                    changelog_path,
+                    &version_files,
+                )?);
             }
         }
         pending.into_iter().map(|(p, e)| (p, e, false)).collect()
     } else {
-        if !args.keep {
+        if args.keep {
+            // `--keep` keeps every listed entry unreleased, so the next bundle releases
+            // them again. A carried entry left in `.changelogs/prerelease/` on a stable
+            // version would block it, so each moves back to `.changelogs/`.
+            for (from, _) in &carried {
+                moves.push(planned_move(
+                    from,
+                    direction,
+                    &changelog,
+                    changelog_path,
+                    &version_files,
+                )?);
+            }
+            remove_prerelease_dir = !moves.is_empty();
+        } else {
             // E22: an empty directory is no carried entries, and it is removed too; `run`
             // keeps a directory that still holds a non-entry file. `run` has refused
             // anything at the path that is not a real directory.
@@ -319,6 +332,20 @@ fn plan(
             .chain(pending.into_iter().map(|(p, e)| (p, e, false)))
             .collect()
     };
+
+    // #137 R4: `git add` refuses an ignored destination, but only after the changelog and
+    // version files were written and the entries moved.
+    let will_commit = config.commit && !args.dry_run && args.format != OutputFormat::Json;
+    if will_commit && !moves.is_empty() {
+        let destinations: Vec<PathBuf> = moves.iter().map(|(_, to)| to.clone()).collect();
+        if let Some(ignored) = git::first_ignored(&destinations)? {
+            return Err(ChangelogError::Git(format!(
+                "{} is ignored by git; remove the ignore rule for {}/ or set commit: false",
+                ignored.display(),
+                direction.dir()
+            )));
+        }
+    }
 
     // The move check already names both paths when a destination needs this directory.
     // Without moves, a changelog here would still block every future bundle.
@@ -415,11 +442,65 @@ fn same_file(a: &Path, b: &Path) -> bool {
     false
 }
 
-/// #137 R6: a moved entry that is not a regular file can break in `.changelogs/prerelease/`:
-/// a symlink by a relative target or by pointing at another moved entry, a FIFO or other
-/// special file by not holding its entry at all. The prerelease would succeed and the final
-/// bundle fail, so moved entries must be regular files.
-fn ensure_regular_file(from: &Path) -> Result<(), ChangelogError> {
+/// Which way a bundle moves entries.
+#[derive(Clone, Copy)]
+enum Direction {
+    /// A prerelease carries pending entries into `.changelogs/prerelease/`.
+    Carry,
+    /// A final `--keep` moves carried entries back to `.changelogs/`.
+    Back,
+}
+
+impl Direction {
+    /// The directory entries move into.
+    fn dir(self) -> &'static str {
+        match self {
+            Direction::Carry => PRERELEASE_DIR,
+            Direction::Back => CHANGELOGS_DIR,
+        }
+    }
+}
+
+/// Where `from` moves to, once every check a move needs has passed, before any write.
+fn planned_move(
+    from: &Path,
+    direction: Direction,
+    changelog: &Path,
+    changelog_path: &str,
+    version_files: &[(&PathBuf, PathBuf)],
+) -> Result<(PathBuf, PathBuf), ChangelogError> {
+    ensure_regular_file(from, direction)?;
+    let name = from.file_name().unwrap_or_default();
+    let to = Path::new(direction.dir()).join(name);
+    // R6: never overwrite an entry already there, a carried one or a pending one.
+    // `symlink_metadata` sees a dangling symlink too, which a rename would replace.
+    if std::fs::symlink_metadata(&to).is_ok() {
+        return Err(ChangelogError::MoveTargetExists {
+            from: from.display().to_string(),
+            to: to.display().to_string(),
+            dir: direction.dir().to_string(),
+        });
+    }
+    // #137 R4: nor a file this bundle writes before it moves anything, compared by where
+    // the paths resolve, so a symlinked directory cannot hide a clash.
+    let target = resolved(&to)?;
+    if let Some(clash) = clash(&target, changelog, changelog_path, from, &to) {
+        return Err(ChangelogError::InvalidChangelogPath(clash));
+    }
+    for (path, location) in version_files {
+        let shown = path.display().to_string();
+        if let Some(clash) = clash(&target, location, &shown, from, &to) {
+            return Err(ChangelogError::InvalidVersionFile(clash));
+        }
+    }
+    Ok((from.to_path_buf(), to))
+}
+
+/// #137 R6: a moved entry that is not a regular file can break where it lands: a symlink
+/// by a relative target or by pointing at another moved entry, a FIFO or other special file
+/// by not holding its entry at all. The bundle would succeed and the next one fail, so moved
+/// entries must be regular files.
+fn ensure_regular_file(from: &Path, direction: Direction) -> Result<(), ChangelogError> {
     let kind = std::fs::symlink_metadata(from)?.file_type();
     if kind.is_file() {
         return Ok(());
@@ -429,11 +510,18 @@ fn ensure_regular_file(from: &Path) -> Result<(), ChangelogError> {
     } else {
         ("not a regular file", "a regular file")
     };
+    let rule = match direction {
+        Direction::Carry => {
+            format!("pending entries must be regular files to be carried into {PRERELEASE_DIR}/")
+        }
+        Direction::Back => {
+            format!("carried entries must be regular files to be moved back to {CHANGELOGS_DIR}/")
+        }
+    };
     Err(ChangelogError::Io(std::io::Error::new(
         std::io::ErrorKind::InvalidInput,
         format!(
-            "{} is {what}; pending entries must be regular files to be carried into \
-             {PRERELEASE_DIR}/. Replace it with {remedy}, then run this again",
+            "{} is {what}; {rule}. Replace it with {remedy}, then run this again",
             from.display()
         ),
     )))

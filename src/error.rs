@@ -111,9 +111,15 @@ pub enum ChangelogError {
         origin: CurrentSource,
     },
 
-    /// A prerelease would move a pending entry onto a carried entry of the same name.
-    #[error("{to} already exists; cannot move {from} into .changelogs/prerelease/")]
-    MoveTargetExists { from: String, to: String },
+    /// A bundle would move an entry onto a file of the same name: a prerelease a pending
+    /// entry onto a carried one in `.changelogs/prerelease/`, a final `--keep` a carried
+    /// entry onto a pending one in `.changelogs/`. `dir` is the directory moved into.
+    #[error("{to} already exists; cannot move {from} into {dir}/")]
+    MoveTargetExists {
+        from: String,
+        to: String,
+        dir: String,
+    },
 
     /// A computed prerelease would not sort above the current version.
     #[error("{next} would not be newer than {current}; use a later identifier or bundle the final release")]
