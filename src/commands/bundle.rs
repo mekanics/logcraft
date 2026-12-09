@@ -277,7 +277,21 @@ fn plan(
                         return Err(ChangelogError::InvalidVersionFile(clash));
                     }
                 }
+                ensure_link_survives_move(from, &to)?;
                 moves.push((from.clone(), to));
+            }
+            // #137 R4: `git add` refuses an ignored destination, but only after the
+            // changelog and version files were written and the entries moved.
+            let will_commit = config.commit && !args.dry_run && args.format != OutputFormat::Json;
+            if will_commit {
+                let destinations: Vec<PathBuf> = moves.iter().map(|(_, to)| to.clone()).collect();
+                if let Some(ignored) = git::first_ignored(&destinations)? {
+                    return Err(ChangelogError::Git(format!(
+                        "{} is ignored by git; remove the ignore rule for {PRERELEASE_DIR}/ \
+                         or set commit: false",
+                        ignored.display()
+                    )));
+                }
             }
         }
         pending.into_iter().map(|(p, e)| (p, e, false)).collect()
@@ -328,6 +342,28 @@ fn ensure_dir_or_absent(path: &Path) -> Result<(), ChangelogError> {
         Ok(_) if path.is_dir() => Ok(()),
         Ok(_) => Err(not_a_directory(path)),
     }
+}
+
+/// #137 R4: a pending entry that is a symlink with a relative target is read from wherever
+/// the link sits. Moved to `to`, it must still land where it does from `from`, or the
+/// prerelease succeeds and the final bundle cannot read the carried entry.
+fn ensure_link_survives_move(from: &Path, to: &Path) -> Result<(), ChangelogError> {
+    if !std::fs::symlink_metadata(from).is_ok_and(|meta| meta.is_symlink()) {
+        return Ok(());
+    }
+    let target = std::fs::read_link(from)?;
+    let parent = |path: &Path| path.parent().map(Path::to_path_buf).unwrap_or_default();
+    if resolved(&parent(from).join(&target))? == resolved(&parent(to).join(&target))? {
+        return Ok(());
+    }
+    Err(ChangelogError::Io(std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        format!(
+            "{} is a symbolic link whose relative target would break in {PRERELEASE_DIR}/; \
+             replace it with a regular file, then run this again",
+            from.display()
+        ),
+    )))
 }
 
 fn not_a_directory(path: &Path) -> ChangelogError {

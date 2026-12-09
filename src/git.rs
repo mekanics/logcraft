@@ -136,6 +136,31 @@ pub fn ensure_ready_to_commit(touch: &[PathBuf]) -> Result<(), ChangelogError> {
     Ok(())
 }
 
+/// #137 R4: the first of `paths` that git ignores, which `git add` would refuse after the
+/// bundle already wrote. Tracked paths are never ignored, as for `git add`.
+pub fn first_ignored(paths: &[PathBuf]) -> Result<Option<PathBuf>, ChangelogError> {
+    for path in paths {
+        // `check-ignore` takes path names, not globs, and rejects `--literal-pathspecs`.
+        let output = git_output(&[
+            OsStr::new("check-ignore"),
+            OsStr::new("-q"),
+            OsStr::new("--"),
+            path.as_os_str(),
+        ])?;
+        match output.status.code() {
+            Some(0) => return Ok(Some(path.clone())),
+            Some(1) => {}
+            _ => {
+                return Err(ChangelogError::Git(format!(
+                    "git check-ignore failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                )))
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Stage `touch` paths that exist or are tracked, then create one commit.
 pub fn commit_paths(touch: &[PathBuf], message: &str) -> Result<(), ChangelogError> {
     // Keep path bytes intact from preflight through staging. These are filenames, not globs.
