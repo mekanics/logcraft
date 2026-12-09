@@ -177,6 +177,62 @@ fn bundle_commit_refuses_a_staged_rename_whose_source_is_unrelated() {
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
 }
 
+/// #137 AC10: the release commit records both sides of the move with the actual entry name.
+/// Converting the path to display text for `git add` would replace its non-UTF-8 byte.
+#[cfg(unix)]
+#[test]
+fn bundle_commit_records_a_prerelease_move_with_a_non_utf8_name() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join(".changelogs")).unwrap();
+    fs::write(
+        root.join(".changelogs/config.yml"),
+        "current_version: \"0.9.0\"\ncommit: true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".changelogs")
+            .join(OsStr::from_bytes(b"change-\xff.yml")),
+        "title: Add feature A\ntype: feat\nbump: minor\n",
+    )
+    .unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["config", "user.email", "test@example.com"]);
+    git(root, &["config", "user.name", "Test"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+    git(root, &["config", "core.hooksPath", "/dev/null"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "init"]);
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        git_bytes(
+            root,
+            &[
+                "diff-tree",
+                "--no-commit-id",
+                "--name-status",
+                "-r",
+                "-M",
+                "--diff-filter=R",
+                "-z",
+                "HEAD",
+            ]
+        ),
+        b"R100\0.changelogs/change-\xff.yml\0.changelogs/prerelease/change-\xff.yml\0"
+    );
+    assert_eq!(git_bytes(root, &["status", "--porcelain", "-z"]), b"");
+}
+
 /// #137 R4 (T137-10): git paths are bytes. A rename source of raw `\xff.txt` is not the
 /// configured changelog `\u{FFFD}.txt`, so the release commit must not carry its deletion.
 #[cfg(unix)]

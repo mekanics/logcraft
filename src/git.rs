@@ -1,23 +1,28 @@
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
 use crate::error::ChangelogError;
 
-fn git_output(args: &[&str]) -> Result<std::process::Output, ChangelogError> {
+fn git_output<S: AsRef<OsStr>>(args: &[S]) -> Result<std::process::Output, ChangelogError> {
     std::process::Command::new("git")
         .args(args)
         .output()
         .map_err(|e| ChangelogError::Git(format!("Failed to run git: {e}")))
 }
 
-fn git_ok(args: &[&str]) -> Result<String, ChangelogError> {
+fn git_ok<S: AsRef<OsStr>>(args: &[S]) -> Result<String, ChangelogError> {
     let output = git_output(args)?;
     if !output.status.success() {
+        let args = args
+            .iter()
+            .map(|arg| arg.as_ref().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(" ");
         return Err(ChangelogError::Git(format!(
-            "git {} failed: {}",
-            args.join(" "),
+            "git {args} failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
@@ -133,23 +138,27 @@ pub fn ensure_ready_to_commit(touch: &[PathBuf]) -> Result<(), ChangelogError> {
 
 /// Stage `touch` paths that exist or are tracked, then create one commit.
 pub fn commit_paths(touch: &[PathBuf], message: &str) -> Result<(), ChangelogError> {
-    let mut to_add: Vec<String> = Vec::new();
+    // Keep path bytes intact from preflight through staging. These are filenames, not globs.
+    let mut args = Vec::from(["--literal-pathspecs", "add", "--"].map(OsStr::new));
+    let prefix_len = args.len();
     for path in touch {
-        let displayed = path.display().to_string();
-        let exists = path.exists();
-        let tracked = git_output(&["ls-files", "--error-unmatch", &displayed])?
+        let name = path.as_os_str();
+        if path.exists()
+            || git_output(&[
+                OsStr::new("--literal-pathspecs"),
+                OsStr::new("ls-files"),
+                OsStr::new("--error-unmatch"),
+                OsStr::new("--"),
+                name,
+            ])?
             .status
-            .success();
-        if exists || tracked {
-            to_add.push(displayed);
+            .success()
+        {
+            args.push(name);
         }
     }
-    if to_add.is_empty() {
+    if args.len() == prefix_len {
         return Ok(());
-    }
-    let mut args: Vec<&str> = vec!["add", "--"];
-    for p in &to_add {
-        args.push(p);
     }
     git_ok(&args)?;
     git_ok(&["commit", "-m", message])?;

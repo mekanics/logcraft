@@ -117,7 +117,7 @@ This ADR also corrects one stale line in ADR-011. ADR-011 says "`status` stays t
 - A project whose version file holds `1.0.0-rc.1` now works with `version`, `bundle` and `status`.
 - An automatic bump from an rc releases the version the rc was a candidate for.
 - The final release section lists every change since the last stable release, including the ones already shown in rc sections.
-- Carried entries keep the entry format unchanged, so `gen`, `check` and the entry schema need no change.
+- Carried entries keep the entry format unchanged, so `gen` and the entry schema need no change. `check` validates carried entries using the same rules as pending entries.
 
 ### Negative / Trade-offs
 
