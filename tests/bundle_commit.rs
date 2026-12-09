@@ -32,6 +32,21 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+/// `git` output as bytes, for paths that need not be UTF-8.
+fn git_bytes(dir: &Path, args: &[&str]) -> Vec<u8> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("spawn git");
+    assert!(
+        output.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
 /// `git status --porcelain` prints an unstaged change as ` M <path>`. The leading space is
 /// part of the status, so `.CHANGELOG.md` must not be read as `CHANGELOG.md`, which bundle
 /// writes, and let an unrelated dirty file into the release commit.
@@ -190,6 +205,8 @@ fn bundle_commit_refuses_a_rename_source_that_only_decodes_to_the_changelog_path
     git(root, &["config", "user.name", "Test"]);
     git(root, &["config", "commit.gpgsign", "false"]);
     git(root, &["config", "core.hooksPath", "/dev/null"]);
+    // The fixture must not depend on the user's or system `core.quotePath`.
+    git(root, &["config", "core.quotePath", "true"]);
     git(root, &["add", "-A"]);
     git(root, &["commit", "-q", "-m", "init"]);
     let moved = Command::new("git")
@@ -200,8 +217,13 @@ fn bundle_commit_refuses_a_rename_source_that_only_decodes_to_the_changelog_path
         .status()
         .expect("spawn git");
     assert!(moved.success());
-    let status = git(root, &["status", "--porcelain"]);
-    assert!(status.starts_with("R  "), "a staged rename, got: {status}");
+    let status = git_bytes(root, &["status", "--porcelain", "-z"]);
+    assert_eq!(
+        status,
+        b"R  package.json\0\xff.txt\0",
+        "a staged rename of raw \\xff.txt, got: {}",
+        String::from_utf8_lossy(&status)
+    );
     let head = git(root, &["rev-parse", "HEAD"]);
     let before = snapshot(root);
 
@@ -225,7 +247,7 @@ fn bundle_commit_refuses_a_rename_source_that_only_decodes_to_the_changelog_path
         "nothing is committed"
     );
     assert_eq!(
-        git(root, &["status", "--porcelain"]),
+        git_bytes(root, &["status", "--porcelain", "-z"]),
         status,
         "the index is unchanged"
     );
