@@ -101,12 +101,12 @@ Bundled entry files are then deleted — `CHANGELOG.md` and your git history are
 | ------------------------------------------------- | --------------------------------------------------------- |
 | `logcraft init`                                   | Initialize `.changelogs/` + `config.yml`                  |
 | `logcraft gen`                                    | Create a new changelog entry (interactive or flags)       |
-| `logcraft list [--format text\|json]`             | Show all pending entries                                  |
-| `logcraft status [--format text\|json]`           | Summary of pending entries + next version preview         |
-| `logcraft version [--format text\|json]`          | Print next version string (CI-safe, no decorations)       |
-| `logcraft check [--base REF]`                     | Fail when an entry is invalid or a change lacks one       |
-| `logcraft agents [--command PREFIX] [--base REF]` | Print this project's changelog instructions for AGENTS.md |
-| `logcraft bundle [VERSION]`                       | Assemble entries into the changelog file                  |
+| `logcraft list [--format text\|json]`               | Show pending and carried entries                          |
+| `logcraft status [--format text\|json]`             | Summary of pending and carried entries + next version     |
+| `logcraft version [--pre ID] [--format text\|json]` | Print next version string (CI-safe, no decorations)       |
+| `logcraft check [--base REF]`                      | Fail when an entry is invalid or a change lacks one       |
+| `logcraft agents [--command PREFIX] [--base REF]`  | Print this project's changelog instructions for AGENTS.md |
+| `logcraft bundle [--pre ID] [VERSION]`             | Assemble entries into the changelog file                  |
 
 ### `logcraft gen` flags
 
@@ -150,11 +150,12 @@ logcraft agents --command "cargo run --" --base origin/develop
 
 ### `logcraft bundle` flags
 
-| Flag            | Effect                                                               |
-| --------------- | -------------------------------------------------------------------- |
-| `--dry-run`     | Print the section, version-file writes, and deletions; write nothing |
-| `--keep`        | Write the changelog file but leave entry files in place              |
-| `--format json` | Print the release as JSON and write nothing                          |
+| Flag            | Effect                                                                                                    |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| `--pre <ID>`    | Bundle a prerelease with this identifier (e.g. `rc`); pending entries move to `.changelogs/prerelease/`   |
+| `--dry-run`     | Print the section, version-file writes, and moves or deletions; write nothing                             |
+| `--keep`        | Write the changelog file but leave entry files in place                                                   |
+| `--format json` | Print the release as JSON and write nothing                                                               |
 
 `text` is the default. `markdown` is an alias of `text`, so `bundle --format markdown` still prints the markdown section. `--format json` on `bundle` prints the payload and returns: it does not write the changelog, does not update version files, and does not delete entry files, with or without `--dry-run` or `--keep`.
 
@@ -162,12 +163,12 @@ logcraft agents --command "cargo run --" --base origin/develop
 
 `list`, `status`, `version`, `check`, and `bundle` take `--format text|json`. The values are lowercase. Anything else exits 2 and names `text` and `json`. JSON is one object, or empty stdout when the command fails (the error goes to stderr, exit 1). `check` is the exception: on exit 1 it still prints its report, because a failed rule is its result.
 
-An entry has the same shape in every payload: `file` (`.changelogs/<name>.yml` or `.yaml`), `title`, `type`, `bump`, `heading`, `author`, `issue_ref`. `author` and `issue_ref` are always present: a string, or `null` when the entry has none.
+An entry has the same shape in every payload: `file` (`.changelogs/<name>.yml` or `.yaml`, or under `.changelogs/prerelease/`), `title`, `type`, `bump`, `heading`, `author`, `issue_ref`, `carried`. `author` and `issue_ref` are always present: a string, or `null` when the entry has none. `carried` is `true` for entries in `.changelogs/prerelease/` and `false` for pending entries.
 
 | Command   | Object                                                                 |
 | --------- | ---------------------------------------------------------------------- |
 | `list`    | `{entries}`                                                            |
-| `status`  | `{pending, by_type, bump, current_version, next_version}`              |
+| `status`  | `{pending, by_type, carried, bump, current_version, next_version}`     |
 | `version` | `{current_version, next_version, bump}`                                |
 | `bundle`  | `{version, date, entries}`                                             |
 
@@ -236,9 +237,13 @@ All fields are optional with sensible defaults — an empty config works.
 
 `version_files` is an exact set of manifests logcraft may read and write. List only files this project has — a missing file, or a path outside the supported set, is an error on `bundle`, `version`, and `status`. The first file supplies the current version; markdown `bundle` writes the next version into every listed file. An empty list falls back to `current_version` and writes no manifest.
 
-`bundle <VERSION>` must be `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild. A non-version is an error and writes nothing. Bundling a prerelease such as `1.0.0-rc.2` is not supported yet (#137): it is an error and writes nothing.
+`bundle <VERSION>` accepts `X.Y.Z`, `X.Y.Z.B` when every listed file is MSBuild, or a prerelease such as `1.0.0-rc.1`. A non-version or build metadata (`+…`) is an error and writes nothing. `--pre` and `<VERSION>` cannot be combined (exit 2).
 
-A current version can be a prerelease, such as `1.0.0-rc.1`. An automatic bump graduates it: it releases the base version when the bump fits, so `1.0.0-rc.1` with any bump gives `1.0.0`, and `1.2.3-rc.1` with a minor bump gives `1.3.0`. Until #138, a `pyproject.toml` must use the `1.0.0-rc.1` form (`1.0.0rc1` is an error), and an MSBuild `<VersionSuffix>` is refused. See [ADR-021](docs/adr/ADR-021-prerelease-versions.md).
+A current version can be a prerelease, such as `1.0.0-rc.1`. An automatic bump graduates it: it releases the base version when the bump fits, so `1.0.0-rc.1` with any bump gives `1.0.0`, and `1.2.3-rc.1` with a minor bump gives `1.3.0`.
+
+To cut a prerelease, run `logcraft bundle --pre <ID>` (or `logcraft version --pre <ID>` to preview), where `<ID>` starts with a letter and uses only letters, digits, and hyphens. From `0.9.0` with a minor bump, `--pre rc` gives `0.10.0-rc.1`; after adding a new pending entry (for example a `fix`), a second `--pre rc` gives `0.10.0-rc.2` (repeating `--pre rc` with no new pending entry exits 1 with `No unreleased entries found in .changelogs`), and a plain `logcraft bundle` releases `0.10.0`.
+
+A prerelease bundle lists pending entries only and, unless `--keep` is passed, moves them into `.changelogs/prerelease/` (**carried** entries). The final `bundle` lists carried plus pending entries and, unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/` if empty. Carried entries with a stable current version is an error for `status`, `version`, and computed `bundle` (pass an explicit `bundle X.Y.Z` to recover). With an empty `version_files`, `bundle` prints `Set current_version: "<v>" in .changelogs/config.yml` so you can update `current_version` by hand. Until #138, a `pyproject.toml` must use the `1.0.0-rc.1` form when reading (`1.0.0rc1` is an error), an MSBuild `<VersionSuffix>` is refused, and writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in this format yet`). See [ADR-021](docs/adr/ADR-021-prerelease-versions.md).
 
 | Path                               | Version field                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------- |

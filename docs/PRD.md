@@ -125,21 +125,27 @@ marked with its issue.
 
 ### Inspection
 
-- `logcraft list [--format json]` — table of pending entries with type, bump,
-  resolved heading, title, author, and issue reference. JSON is `{entries}`.
+- `logcraft list [--format json]` — table of pending entries and
+  [carried entries](./glossary.md) (in `.changelogs/prerelease/`), with type,
+  bump, resolved heading, title, author, and issue reference. JSON is
+  `{entries}` with `carried` on each entry.
 - `logcraft status [--format json]` — count of pending entries, a per-type
-  breakdown, and the resulting next version. With nothing pending, `bump` and
-  `next_version` are null. An unparseable current version exits non-zero and
-  prints nothing.
-- `logcraft version [--format json]` — text prints the next version string
-  alone, for use in CI expressions. JSON prints `current_version`,
-  `next_version`, and `bump`. Nothing pending, or an unparseable current
+  breakdown, count of carried entries (`carried`), and the resulting next
+  version. With nothing pending or carried, `bump` and `next_version` are
+  null. An unparseable current version, or carried entries on a stable current
   version, exits non-zero and prints nothing.
+- `logcraft version [--pre <ID>] [--format json]` — text prints the next
+  version string alone, for use in CI expressions. `--pre <ID>` computes the
+  next prerelease version. JSON prints `current_version`, `next_version`, and
+  `bump`. Nothing pending (or carried for a final release), an unparseable
+  current version, carried entries on a stable current version, or a computed
+  prerelease not newer than the current version exits non-zero and prints
+  nothing.
 
 ### Policy
 
 - `logcraft check [--base <ref>] [--allow-missing] [--format text|json]`
-  validates every pending entry: it must parse, have a non-empty title, have
+  validates every pending and carried entry: it must parse, have a non-empty title, have
   an author when `require_author` is true, have a built-in or defined type,
   and have a bump no lower than its type's default. With `--base`, and an
   `entry_required.paths` config, it fails a change that touches those paths
@@ -155,21 +161,32 @@ marked with its issue.
 
 ### Release bundling
 
-- `logcraft bundle [VERSION]` — groups entries by type, orders and titles the
+- `logcraft bundle [--pre <ID>] [VERSION]` — groups entries by type, orders and titles the
   sections from configuration, ensures the changelog file opens with
   `# Changelog`, prepends the result after that [file
   heading](./glossary.md) (`changelog_path`, default `CHANGELOG.md`), and
   writes the next version into every listed [version
   file](./glossary.md).
 - Version resolution: explicit argument, otherwise the current version bumped
-  by the highest bump level among pending entries. The explicit argument is
-  parsed as `X.Y.Z`, or `X.Y.Z.B` when every listed file is MSBuild; a
-  non-version is an error. A prerelease current version such as `1.0.0-rc.1`
-  is read, and the bump graduates it: `1.0.0-rc.1` + any bump → `1.0.0`.
-  Until #138, pyproject needs the `1.0.0-rc.1` form and MSBuild
-  `<VersionSuffix>` is refused.
-  Bundling a prerelease is coming in #137; until then an explicit prerelease
-  is an error. See [ADR-021](./adr/ADR-021-prerelease-versions.md). A
+  by the highest bump level among pending plus carried entries. The explicit
+  argument is parsed as `X.Y.Z`, `X.Y.Z.B` when every listed file is MSBuild,
+  or a prerelease such as `1.0.0-rc.1`; a non-version or build metadata (`+…`)
+  is an error. `--pre <ID>` computes the next prerelease `T-ID.k` (`ID` must
+  match `^[A-Za-z][0-9A-Za-z-]*$`, else exit 2; combining `--pre` with an
+  explicit `VERSION` also exits 2). A prerelease current version such as
+  `1.0.0-rc.1` is read, and a plain bump graduates it: `1.0.0-rc.1` + any bump
+  → `1.0.0`. A prerelease bundle lists pending entries only and, unless
+  `--keep` is passed, moves them byte-identical into `.changelogs/prerelease/`
+  as carried entries; the final `bundle` lists carried plus pending entries
+  and, unless `--keep` is passed, deletes both and removes
+  `.changelogs/prerelease/` if empty. Carried entries with a stable current
+  version is an error for `status`, `version`, and computed `bundle` (an
+  explicit `bundle X.Y.Z` is the escape hatch). With empty `version_files`, a
+  prerelease bundle prints `Set current_version: "<v>" in .changelogs/config.yml`.
+  Until #138, pyproject needs the `1.0.0-rc.1` form for reading, MSBuild
+  `<VersionSuffix>` is refused, and writing a prerelease to `pyproject.toml`
+  or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in
+  this format yet`). See [ADR-021](./adr/ADR-021-prerelease-versions.md). A
   non-empty `version_files` list
   is an exact set: every path must be a known filename or MSBuild extension
   (`Cargo.toml`, `Cargo.lock`, `package.json`, `pyproject.toml`,
@@ -184,12 +201,15 @@ marked with its issue.
   [ADR-012](./adr/ADR-012-msbuild-version-files.md).
 - `--dry-run` prints the section (prefixed with `# Changelog` when that file
   heading would be injected), the version-file writes, and the files that
-  would be deleted, and writes nothing.
+  would be moved or deleted, and writes nothing.
 - `commit: true` in config makes markdown `bundle` create one git commit of
-  the files it touched. Default false; no tag, no push.
-- `--keep` writes the CHANGELOG but leaves the entry files in place.
+  the files it touched (including both sides of each move on a prerelease).
+  Default false; no tag, no push.
+- `--keep` writes the CHANGELOG and version files but leaves the entry files
+  in place (no moves or deletions).
 - `--format json` emits the structured release payload instead of markdown
-  and writes nothing: no changelog, no version files, no entry deletion.
+  and writes nothing: no changelog, no version files, no entry moves or
+  deletions.
 
 ### Project setup
 

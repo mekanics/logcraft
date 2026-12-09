@@ -41,9 +41,9 @@ Options:
 
 ## What it does
 
-1. Reads `.changelogs/config.yml`, if it exists, and every pending entry in `.changelogs/`.
+1. Reads `.changelogs/config.yml`, if it exists, every pending entry in `.changelogs/`, and any carried entries in `.changelogs/prerelease/`.
 2. Reads the current version from the first file in `version_files`, or from `current_version` when `version_files` is empty.
-3. Counts the entries by type, takes the highest bump level among them, and computes the next version.
+3. Counts pending entries by type and carried entries, takes the highest bump level across both, and computes the next version.
 
 `logcraft status` writes nothing. Unlike `logcraft version`, it exits 0 when nothing is pending and when no version is configured.
 
@@ -77,30 +77,40 @@ Unreleased entries: 0
   (none)
 ```
 
+With a carried entry from `0.10.0-rc.1` and one pending `fix` entry:
+
+```console
+$ logcraft status
+Unreleased entries: 1
+  fix: 1
+Carried from prereleases: 1
+Next version: 0.10.0 (minor bump)
+```
+
 ### JSON
 
-`--format json` prints `{pending, by_type, bump, current_version, next_version}`:
+`--format json` prints `{pending, by_type, carried, bump, current_version, next_version}`:
 
 ```json
 {
-  "pending": 3,
+  "pending": 1,
   "by_type": {
-    "breaking": 1,
-    "feat": 1,
     "fix": 1
   },
-  "bump": "major",
-  "current_version": "1.4.2",
-  "next_version": "2.0.0"
+  "carried": 1,
+  "bump": "minor",
+  "current_version": "0.10.0-rc.1",
+  "next_version": "0.10.0"
 }
 ```
 
-With nothing pending, after a release to `2.0.0`:
+With nothing pending and nothing carried, after a release to `2.0.0`:
 
 ```json
 {
   "pending": 0,
   "by_type": {},
+  "carried": 0,
   "bump": null,
   "current_version": "2.0.0",
   "next_version": null
@@ -111,18 +121,18 @@ With nothing pending, after a release to `2.0.0`:
 
 | Field | `null` when |
 | --- | --- |
-| `bump` | Nothing is pending |
+| `bump` | Nothing is pending and nothing is carried |
 | `current_version` | No version is configured: `version_files` is empty and `current_version` is not set |
-| `next_version` | Nothing is pending, or no version is configured |
+| `next_version` | Nothing is pending or carried, or no version is configured |
 
-A current version that cannot be parsed is an error (exit 1, empty stdout), not `null`. See [JSON output](../../json-output/#logcraft-status).
+A current version that cannot be parsed, or carried entries on a stable current version, is an error (exit 1, empty stdout), not `null`. See [JSON output](../../json-output/#logcraft-status).
 
 ## Exit codes
 
 | Code | Cause |
 | --- | --- |
 | 0 | The summary was printed, including with nothing pending or no version configured |
-| 1 | An entry file cannot be read, `.changelogs/config.yaml` exists, a version file is missing or not supported, the current version cannot be parsed, or the config is invalid |
+| 1 | An entry file cannot be read, `.changelogs/config.yaml` exists, a version file is missing or not supported, the current version cannot be parsed, carried entries exist on a stable current version, or the config is invalid |
 | 2 | A usage error, such as an unknown `--format` value |
 
 A prerelease current version, such as `1.0.0-rc.1`, is read. An automatic bump graduates it: with one `feat` entry pending, `next_version` is `1.0.0`. See [Prerelease current versions](../../version-files/#prerelease-current-versions).

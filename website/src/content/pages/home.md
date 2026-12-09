@@ -365,16 +365,21 @@ faq:
       link: { label: Monorepos and workspaces, href: /docs/concepts/monorepos }
     - q: Does it support prereleases like `1.0.0-rc.1`?
       a: |
-        Partly. logcraft reads a prerelease current version, such as `1.0.0-rc.1`
-        in a version file or in `current_version`, and graduates it: with any
-        pending bump, `version` and `bundle` give `1.0.0`. It
-        cannot release a prerelease yet: `bundle 1.0.0-rc.2` is an error and writes
-        nothing. Releasing prereleases is planned in
-        [#137](https://github.com/mekanics/logcraft/issues/137).
+        Yes. Run `logcraft bundle --pre rc` (or `logcraft version --pre rc` to
+        preview) to cut a prerelease, or pass an explicit version such as
+        `bundle 1.0.0-rc.1`. Unless `--keep` is passed, a prerelease moves its
+        pending entries into `.changelogs/prerelease/` as carried entries, and
+        the next plain `logcraft bundle` graduates to the final version, rolls
+        up carried plus pending entries, deletes both, and removes
+        `.changelogs/prerelease/` if empty. Writing prereleases to
+        `pyproject.toml` and MSBuild files is tracked in
+        [#138](https://github.com/mekanics/logcraft/issues/138).
     - q: What happens to the entry files after a release?
       a: |
-        `bundle` deletes them. `CHANGELOG.md` and git history are the record. Pass
-        `--keep` to leave them in place.
+        A final `bundle` deletes them (both pending and carried entries);
+        `CHANGELOG.md` and git history are the record. A prerelease `bundle`
+        moves pending entries into `.changelogs/prerelease/` so the final
+        release can roll them up. Pass `--keep` to leave entry files in place.
     - q: What does it cost?
       a: |
         Nothing. logcraft is MIT-licensed.
