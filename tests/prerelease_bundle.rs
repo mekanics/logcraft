@@ -1306,3 +1306,198 @@ fn bundle_pre_refuses_a_symlinked_prerelease_directory() {
 
     assert_pre_refused_unchanged(root, &[NOT_A_REAL_DIRECTORY]);
 }
+
+/// The JSON `status` reports, parsed.
+fn status_json(dir: &Path) -> Value {
+    let output = run(dir, &["status", "--format", "json"]);
+    assert_exit(&output, 0);
+    serde_json::from_str(&stdout(&output)).expect("status prints JSON")
+}
+
+/// #137 T137-16: a final `--keep` keeps every listed entry unreleased. Carried entries move
+/// back to `.changelogs/`, so `status`, `version` and the next `bundle` treat them as
+/// pending; left in `.changelogs/prerelease/` on a stable version, every one of them failed
+/// with carried entries on a stable version.
+#[test]
+fn bundle_final_keep_moves_carried_entries_back_so_the_next_bundle_releases_them() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "0.9.0");
+    let gen_feat = run(
+        root,
+        &[
+            "gen",
+            "--title",
+            "Add feature A",
+            "--type",
+            "feat",
+            "--author",
+            "a",
+        ],
+    );
+    assert_exit(&gen_feat, 0);
+    assert_exit(&run(root, &["bundle", "--pre", "rc"]), 0);
+    let carried = carried_names(root);
+    assert_eq!(carried.len(), 1, "got: {carried:?}");
+    let name = &carried[0];
+    let bytes = fs::read(root.join(".changelogs/prerelease").join(name)).unwrap();
+
+    let keep = run(root, &["bundle", "--keep"]);
+
+    assert_exit(&keep, 0);
+    assert!(read(root, "package.json").contains("\"version\": \"0.10.0\""));
+    assert_eq!(
+        listed(&read(root, "CHANGELOG.md"), "0.10.0"),
+        names(&["Add feature A (a)"])
+    );
+    assert_eq!(
+        fs::read(root.join(".changelogs").join(name)).unwrap(),
+        bytes,
+        "the carried entry is back in .changelogs/, byte-identical"
+    );
+    assert!(
+        !root.join(".changelogs/prerelease").exists(),
+        "the emptied prerelease directory is removed"
+    );
+    assert!(
+        stdout(&keep).contains("Moved 1 carried entry file(s) back to .changelogs/"),
+        "got: {}",
+        stdout(&keep)
+    );
+    let status = status_json(root);
+    assert_eq!(status["pending"], 1, "got: {status}");
+    assert_eq!(status["carried"], 0, "got: {status}");
+
+    let gen_fix = run(
+        root,
+        &[
+            "gen",
+            "--title",
+            "Fix crash B",
+            "--type",
+            "fix",
+            "--author",
+            "a",
+        ],
+    );
+    assert_exit(&gen_fix, 0);
+    let next = run(root, &["bundle"]);
+    assert_exit(&next, 0);
+    assert_eq!(
+        sorted(listed(&read(root, "CHANGELOG.md"), "0.11.0")),
+        names(&["Add feature A (a)", "Fix crash B (a)"])
+    );
+}
+
+/// #137 T137-16: `--dry-run` with a final `--keep` names each carried entry it would move
+/// back and changes nothing.
+#[test]
+fn bundle_final_keep_dry_run_lists_the_move_back_and_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"0.10.0-rc.1\"\n");
+    write_carried(root, "20260101000001-a.yml", &feat("Add feature A"));
+    write_carried(root, "20260101000002-b.yml", &fix("Fix crash B"));
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--keep", "--dry-run"]);
+
+    assert_exit(&output, 0);
+    assert!(
+        stdout(&output).contains(
+            "[dry-run] Would move 2 carried entry file(s) back to .changelogs/\n  \
+             .changelogs/prerelease/20260101000001-a.yml\n  \
+             .changelogs/prerelease/20260101000002-b.yml\n"
+        ),
+        "got: {}",
+        stdout(&output)
+    );
+    assert_eq!(snapshot(root), before, "a dry run changes nothing");
+}
+
+/// #137 T137-16 (R6): moving a carried entry back never overwrites a pending entry of the
+/// same name; the final `--keep` is refused, naming both paths, before anything is written.
+#[test]
+fn bundle_final_keep_refuses_to_move_a_carried_entry_onto_a_pending_entry() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"0.10.0-rc.1\"\n");
+    write_carried(root, "20260101000001-a.yml", &feat("Add feature A"));
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A again"));
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--keep"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(
+            ".changelogs/20260101000001-a.yml already exists; cannot move \
+             .changelogs/prerelease/20260101000001-a.yml into .changelogs/"
+        ),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
+/// #137 T137-16 (R4): a changelog path at a move-back target would be written, then
+/// replaced by the carried entry moved onto it, so it is refused before anything is written.
+#[test]
+fn bundle_final_keep_refuses_to_move_a_carried_entry_onto_the_changelog_path() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "current_version: \"0.10.0-rc.1\"\nchangelog_path: .changelogs/20260101000001-a.yml\n",
+    );
+    write_carried(root, "20260101000001-a.yml", &feat("Add feature A"));
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--keep"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(
+            "Invalid changelog_path: .changelogs/20260101000001-a.yml: bundle would move \
+             .changelogs/prerelease/20260101000001-a.yml onto it"
+        ),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
+/// #137 T137-16 (R6): a carried entry that is a symlink with a relative target would
+/// dangle once moved back to `.changelogs/`, since the target is then resolved from there.
+/// Moved entries must be regular files, so the final `--keep` is refused before any write.
+#[cfg(unix)]
+#[test]
+fn bundle_final_keep_refuses_a_carried_entry_symlink() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "current_version: \"0.10.0-rc.1\"\n");
+    fs::create_dir_all(root.join("shared")).unwrap();
+    fs::write(root.join("shared/a.yml"), feat("Add feature A")).unwrap();
+    fs::create_dir_all(root.join(".changelogs/prerelease")).unwrap();
+    std::os::unix::fs::symlink(
+        "../../shared/a.yml",
+        root.join(".changelogs/prerelease/20260101000001-a.yml"),
+    )
+    .unwrap();
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--keep"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(
+            ".changelogs/prerelease/20260101000001-a.yml is a symbolic link; carried entries \
+             must be regular files to be moved back to .changelogs/. Replace it with a copy \
+             of its target, then run this again"
+        ),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}

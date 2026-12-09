@@ -369,3 +369,113 @@ fn bundle_commit_refuses_a_prerelease_move_into_an_ignored_directory() {
     );
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
 }
+
+/// A git repository with every file under `dir` committed, and a fixed `core.quotePath`.
+fn commit_all(root: &Path) {
+    git(root, &["init", "-q"]);
+    git(root, &["config", "user.email", "test@example.com"]);
+    git(root, &["config", "user.name", "Test"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+    git(root, &["config", "core.hooksPath", "/dev/null"]);
+    git(root, &["config", "core.quotePath", "true"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "init"]);
+}
+
+/// #137 T137-16 (T137-10): a final `--keep` moves carried entries back to `.changelogs/`,
+/// and the release commit records each move as a rename.
+#[test]
+fn bundle_commit_records_a_final_keep_move_back_as_a_rename() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".changelogs/prerelease")).unwrap();
+    fs::write(
+        root.join(".changelogs/config.yml"),
+        "current_version: \"0.10.0-rc.1\"\ncommit: true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".changelogs/prerelease/20260101000001-a.yml"),
+        "title: Add feature A\ntype: feat\nbump: minor\n",
+    )
+    .unwrap();
+    commit_all(root);
+
+    let output = run(root, &["bundle", "--keep"]);
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        git(root, &["log", "-1", "--format=%s"]).trim(),
+        "chore: release 0.10.0"
+    );
+    let stat = git(root, &["show", "--stat", "--format=", "-M", "HEAD"]);
+    assert!(
+        stat.lines()
+            .any(|line| line.contains("=>") && line.contains("20260101000001-a.yml")),
+        "the move back must be recorded as a rename, got:\n{stat}"
+    );
+    assert_eq!(git(root, &["status", "--porcelain"]), "", "nothing left");
+}
+
+/// #137 T137-16 (R4): `git add` refuses an ignored destination only after the release was
+/// written and the entries moved, so a final `--keep` whose move-back target git ignores is
+/// refused before any write.
+#[test]
+fn bundle_commit_refuses_a_final_keep_move_back_into_an_ignored_path() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".changelogs/prerelease")).unwrap();
+    fs::write(
+        root.join(".changelogs/config.yml"),
+        "current_version: \"0.10.0-rc.1\"\ncommit: true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".changelogs/prerelease/20260101000001-a.yml"),
+        "title: Add feature A\ntype: feat\nbump: minor\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".gitignore"),
+        ".changelogs/*.yml\n!.changelogs/config.yml\n",
+    )
+    .unwrap();
+    commit_all(root);
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--keep"]);
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(
+            "Git error: .changelogs/20260101000001-a.yml is ignored by git; \
+             remove the ignore rule for .changelogs/ or set commit: false"
+        ),
+        "got: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        git(root, &["rev-parse", "HEAD"]),
+        head,
+        "nothing is committed"
+    );
+    assert_eq!(
+        git(root, &["status", "--porcelain"]),
+        "",
+        "the index is unchanged"
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
