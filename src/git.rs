@@ -265,7 +265,7 @@ fn parse_porcelain_z(raw: &[u8]) -> Vec<PathBuf> {
         let Some(path) = record.get(3..) else {
             continue;
         };
-        paths.push(PathBuf::from(String::from_utf8_lossy(path).into_owned()));
+        paths.push(path_from_bytes(path));
         if record[..2]
             .iter()
             .any(|status| matches!(status, b'R' | b'C'))
@@ -303,10 +303,24 @@ fn porcelain_rename_sources(raw: &[u8]) -> Vec<PathBuf> {
         }
         let source = fields.next();
         if let (true, Some(source)) = (status.contains(&b'R'), source) {
-            sources.push(PathBuf::from(String::from_utf8_lossy(source).into_owned()));
+            sources.push(path_from_bytes(source));
         }
     }
     sources
+}
+
+/// #137 R4: a path field of `git ... -z` output. On Unix a path is bytes, so it is kept
+/// as git printed it: decoding lossily would make two distinct names compare equal. Git
+/// elsewhere prints UTF-8.
+#[cfg(unix)]
+fn path_from_bytes(raw: &[u8]) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    PathBuf::from(std::ffi::OsStr::from_bytes(raw))
+}
+
+#[cfg(not(unix))]
+fn path_from_bytes(raw: &[u8]) -> PathBuf {
+    PathBuf::from(String::from_utf8_lossy(raw).into_owned())
 }
 
 /// `log` output is the `Changelog` trailer values of each commit, NUL-terminated.
