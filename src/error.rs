@@ -111,6 +111,10 @@ pub enum ChangelogError {
         origin: CurrentSource,
     },
 
+    /// A prerelease would move a pending entry onto a carried entry of the same name.
+    #[error("{to} already exists; cannot move {from} into .changelogs/prerelease/")]
+    MoveTargetExists { from: String, to: String },
+
     /// A computed prerelease would not sort above the current version.
     #[error("{next} would not be newer than {current}; use a later identifier or bundle the final release")]
     NotNewer { next: String, current: String },

@@ -167,6 +167,7 @@ impl VersionFiles {
 
     /// Parse `next`, then write it into every listed file. An empty set writes nothing
     /// once `next` parses.
+    #[cfg(test)]
     pub fn write(&self, next: &str) -> Result<(), ChangelogError> {
         self.render(&self.parse_version(next)?)?.apply()
     }

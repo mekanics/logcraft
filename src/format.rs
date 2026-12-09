@@ -22,6 +22,8 @@ pub struct EntryView {
     pub heading: String,
     pub author: Option<String>,
     pub issue_ref: Option<String>,
+    /// Shipped in a prerelease and waiting in `.changelogs/prerelease/`.
+    pub carried: bool,
 }
 
 impl EntryView {
@@ -34,7 +36,14 @@ impl EntryView {
             heading: resolve_heading(&entry.entry_type, config).into_owned(),
             author: entry.author.clone(),
             issue_ref: entry.issue_ref.clone(),
+            carried: false,
         }
+    }
+
+    /// The same view, marked as a carried entry.
+    pub fn carried(mut self) -> Self {
+        self.carried = true;
+        self
     }
 }
 
