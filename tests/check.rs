@@ -810,3 +810,38 @@ fn moving_an_entry_into_prerelease_is_not_a_missing_entry() {
     assert!(!text.contains("need a changelog entry"), "{text}");
     assert!(text.contains("OK: 1 entries checked"), "{text}");
 }
+
+/// #137 R4: a symlinked `.changelogs/prerelease` is a problem `check` names, with the
+/// message `bundle` refuses it with, so CI catches it before a release is attempted.
+#[cfg(unix)]
+#[test]
+fn symlinked_prerelease_directory_is_a_problem_naming_the_path() {
+    let sandbox = Sandbox::bare();
+    sandbox.write(".changelogs/20260101000000-a.yml", VALID_ENTRY);
+    sandbox.write("carried/20260101000001-b.yml", VALID_ENTRY);
+    std::os::unix::fs::symlink("../carried", sandbox.repo().join(".changelogs/prerelease"))
+        .unwrap();
+    let rule = "must be a real directory, not a symbolic link or a file; replace it with a \
+                directory, then run this again";
+
+    let output = sandbox.logcraft(&["check", "--format", "json"]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let report = json(&output);
+    assert_eq!(report["ok"], false);
+    let entries = report["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{report}");
+    assert_eq!(entries[0]["file"], ".changelogs/prerelease");
+    let message = entries[0]["problems"][0]["message"].as_str().unwrap();
+    assert!(message.contains(rule), "{message}");
+
+    let output = sandbox.logcraft(&["check"]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with(".changelogs/prerelease: ") && line.contains(rule)),
+        "{text}"
+    );
+}

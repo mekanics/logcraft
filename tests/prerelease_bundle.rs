@@ -1147,3 +1147,70 @@ fn bundle_pre_refuses_a_version_file_inside_an_absent_prerelease_directory() {
         ],
     );
 }
+
+/// The refusal every command gives for a `.changelogs/prerelease` that is not a real directory.
+const NOT_A_REAL_DIRECTORY: &str = "IO error: .changelogs/prerelease must be a real directory, \
+     not a symbolic link or a file; replace it with a directory, then run this again";
+
+/// #137 R4 (T137-10): with `commit: true`, a symlinked `.changelogs/prerelease` made the
+/// final bundle commit the changelog and version bump but leave the carried entry's
+/// deletion unstaged, since git tracks the link, not the entries behind it. It is
+/// refused before anything is read or written.
+#[cfg(unix)]
+#[test]
+fn bundle_final_with_commit_refuses_a_symlinked_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\ncommit: true\n");
+    write_package_json(root, "0.10.0-rc.1");
+    write_entry(root, "20260101000002-b.yml", &fix("Fix crash B"));
+    fs::create_dir_all(root.join("carried")).unwrap();
+    fs::write(
+        root.join("carried/20260101000001-a.yml"),
+        feat("Add feature A"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("../carried", root.join(".changelogs/prerelease")).unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["config", "user.email", "test@example.com"]);
+    git(root, &["config", "user.name", "Test"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+    git(root, &["config", "core.hooksPath", "/dev/null"]);
+    git(root, &["config", "core.quotePath", "true"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "init"]);
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(NOT_A_REAL_DIRECTORY),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+    assert_eq!(
+        git(root, &["rev-parse", "HEAD"]),
+        head,
+        "nothing is committed"
+    );
+    assert_eq!(git(root, &["status", "--porcelain"]), "", "nothing is left");
+}
+
+/// #137 R4: a prerelease would move entries through a symlinked `.changelogs/prerelease`,
+/// where git sees only the link, so `bundle --pre` refuses it before any write.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_refuses_a_symlinked_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "0.9.0");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+    fs::create_dir_all(root.join("carried")).unwrap();
+    std::os::unix::fs::symlink("../carried", root.join(".changelogs/prerelease")).unwrap();
+
+    assert_pre_refused_unchanged(root, &[NOT_A_REAL_DIRECTORY]);
+}

@@ -388,3 +388,36 @@ fn list_includes_carried_entries_after_pending_ones() {
     assert!(pending_at < heading_at && heading_at < carried_at, "{text}");
     assert!(text.contains("Drop the old flag"), "{text}");
 }
+
+/// #137 R4: `status`, `list` and `version` read carried entries the way `bundle` does, so
+/// a symlinked `.changelogs/prerelease` fails them with the same message rather than
+/// reporting entries that the final bundle refuses to release.
+#[cfg(unix)]
+#[test]
+fn status_list_and_version_refuse_a_symlinked_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    write_config(dir.path(), "current_version: \"0.10.0-rc.1\"\n");
+    write_entry(dir.path(), "20260101000002-fix.yml", FIX);
+    fs::create_dir_all(dir.path().join("carried")).unwrap();
+    fs::write(dir.path().join("carried/20260101000001-feat.yml"), FEAT).unwrap();
+    std::os::unix::fs::symlink("../carried", dir.path().join(".changelogs/prerelease")).unwrap();
+
+    for command in ["status", "list", "version"] {
+        let output = run(dir.path(), &[command]);
+
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{command}: {}",
+            stdout(&output)
+        );
+        assert!(
+            stderr(&output).contains(
+                "IO error: .changelogs/prerelease must be a real directory, not a symbolic \
+                 link or a file; replace it with a directory, then run this again"
+            ),
+            "{command}: {}",
+            stderr(&output)
+        );
+    }
+}
