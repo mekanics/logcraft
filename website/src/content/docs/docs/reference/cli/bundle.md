@@ -75,6 +75,8 @@ Pass `--pre <ID>` to cut a prerelease, where `<ID>` starts with a letter and use
 
 Carried entries with a stable current version is an error on a computed `bundle`; pass an explicit `bundle X.Y.Z` to bundle the final release. With an empty `version_files`, `bundle` allows prereleases and prints `Set current_version: "<v>" in .changelogs/config.yml` so you can update `current_version` by hand. Until [#138](https://github.com/mekanics/logcraft/issues/138), writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in this format yet`).
 
+Two rules keep a prerelease from succeeding only for the final `bundle` to fail. Both are checked before the first write, for every `bundle`, and exit 1 with the tree unchanged. First, a pending entry that a prerelease moves must be a regular file: a symbolic link is refused whatever its target, so replace it with a copy of its target. Second, nothing `bundle` writes may live inside `.changelogs/prerelease/`: `changelog_path` and every listed version file are compared after following symbolic links, whether or not the directory exists. Symbolic links elsewhere, including a symlinked `.changelogs/prerelease` directory, keep working.
+
 ### How an entry renders
 
 Each entry is one line under its type's section: `- <title> (<issue_ref>) (<author>)`. The issue reference and author are left out when the entry has none. Sections are ordered by `type_definitions.<type>.order`, else the built-in order (`breaking`, `feat`, `fix`, `chore`, `docs`), with custom types last; within a section, entries keep bundle order (in a final release, carried entries in file-name order before pending entries in file-name order).
@@ -203,7 +205,7 @@ In a final release, `entries` lists carried entries first (in file-name order, w
 | Code | Cause |
 | --- | --- |
 | 0 | The release was written, previewed, or printed as JSON |
-| 1 | Nothing is pending (or carried for a final release); an entry file cannot be read; a version file is missing, unsupported, or rejected; the version is invalid or missing, or a computed `--pre` version is not newer than current; carried entries exist on a stable current version; a move target exists or collides with `changelog_path` or a version file; `.changelogs/prerelease` is not a directory; `changelog_path` is invalid; a `commit: true` precondition failed. |
+| 1 | Nothing is pending (or carried for a final release); an entry file cannot be read; a version file is missing, unsupported, or rejected; the version is invalid or missing, or a computed `--pre` version is not newer than current; carried entries exist on a stable current version; a move target exists or collides with `changelog_path` or a version file; a pending entry a prerelease would move is a symbolic link; `changelog_path` or a version file lies inside `.changelogs/prerelease/`; `.changelogs/prerelease` is not a directory; `changelog_path` is invalid; a `commit: true` precondition failed. |
 | 2 | A usage error, such as an unknown `--format` value, an invalid `--pre` identifier, or `--pre` combined with `[VERSION]` |
 
 ```console

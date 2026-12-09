@@ -206,6 +206,7 @@ fn plan(
     config: &Config,
     files: &VersionFiles,
 ) -> Result<BundlePlan, ChangelogError> {
+    ensure_writes_outside_prerelease_dir(config, files)?;
     let pending = load_entries(Path::new(CHANGELOGS_DIR))?;
     if args.pre.is_some() && pending.is_empty() {
         return Err(ChangelogError::NoEntries);
@@ -256,6 +257,7 @@ fn plan(
                 .map(|p| Ok((p, resolved(p)?)))
                 .collect::<Result<Vec<_>, std::io::Error>>()?;
             for (from, _) in &pending {
+                ensure_regular_file(from)?;
                 let name = from.file_name().unwrap_or_default();
                 let to = Path::new(PRERELEASE_DIR).join(name);
                 // R6: never overwrite an entry that is already carried.
@@ -277,7 +279,6 @@ fn plan(
                         return Err(ChangelogError::InvalidVersionFile(clash));
                     }
                 }
-                ensure_link_survives_move(from, &to)?;
                 moves.push((from.clone(), to));
             }
             // #137 R4: `git add` refuses an ignored destination, but only after the
@@ -344,23 +345,48 @@ fn ensure_dir_or_absent(path: &Path) -> Result<(), ChangelogError> {
     }
 }
 
-/// #137 R4: a pending entry that is a symlink with a relative target is read from wherever
-/// the link sits. Moved to `to`, it must still land where it does from `from`, or the
-/// prerelease succeeds and the final bundle cannot read the carried entry.
-fn ensure_link_survives_move(from: &Path, to: &Path) -> Result<(), ChangelogError> {
-    if !std::fs::symlink_metadata(from).is_ok_and(|meta| meta.is_symlink()) {
-        return Ok(());
+/// #137 R4: everything `bundle` writes must stay out of `.changelogs/prerelease/`, compared
+/// by where the paths resolve, whether or not the directory exists. A file there is read
+/// back as a carried entry, so the release succeeds and the next `check` or `bundle` fails.
+fn ensure_writes_outside_prerelease_dir(
+    config: &Config,
+    files: &VersionFiles,
+) -> Result<(), ChangelogError> {
+    let prerelease_dir = resolved(Path::new(PRERELEASE_DIR))?;
+    let inside = |path: &Path| -> std::io::Result<bool> {
+        let location = resolved(path)?;
+        Ok(location != prerelease_dir && location.starts_with(&prerelease_dir))
+    };
+    let reason = format!("must not be inside {PRERELEASE_DIR}/, where carried entries live");
+    let changelog_path = config.changelog_path()?;
+    if inside(Path::new(changelog_path))? {
+        return Err(ChangelogError::InvalidChangelogPath(format!(
+            "{changelog_path}: {reason}"
+        )));
     }
-    let target = std::fs::read_link(from)?;
-    let parent = |path: &Path| path.parent().map(Path::to_path_buf).unwrap_or_default();
-    if resolved(&parent(from).join(&target))? == resolved(&parent(to).join(&target))? {
+    for path in files.paths() {
+        if inside(path)? {
+            return Err(ChangelogError::InvalidVersionFile(format!(
+                "{}: {reason}",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// #137 R6: a moved entry that is a symlink can dangle in `.changelogs/prerelease/`, by a
+/// relative target or by pointing at another moved entry, so the prerelease succeeds and
+/// the final bundle cannot read it. Moved entries must be regular files.
+fn ensure_regular_file(from: &Path) -> Result<(), ChangelogError> {
+    if !std::fs::symlink_metadata(from)?.file_type().is_symlink() {
         return Ok(());
     }
     Err(ChangelogError::Io(std::io::Error::new(
         std::io::ErrorKind::InvalidInput,
         format!(
-            "{} is a symbolic link whose relative target would break in {PRERELEASE_DIR}/; \
-             replace it with a regular file, then run this again",
+            "{} is a symbolic link; pending entries must be regular files to be carried \
+             into {PRERELEASE_DIR}/. Replace it with a copy of its target, then run this again",
             from.display()
         ),
     )))
