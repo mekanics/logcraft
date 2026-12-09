@@ -367,6 +367,8 @@ fn ensure_writes_outside_prerelease_dir(
 }
 
 /// Writing to a pending entry would alter the very file the bundle moves, deletes, or keeps.
+/// An output and an entry are the same file when their paths resolve alike or, through a
+/// hard link, when they share one inode.
 fn ensure_outputs_are_not_entries(
     changelog: &Path,
     changelog_path: &str,
@@ -376,7 +378,7 @@ fn ensure_outputs_are_not_entries(
     for (path, _) in pending {
         let entry = resolved(path)?;
         let reason = || format!("must not overwrite the pending entry {}", path.display());
-        if entry == changelog {
+        if same_file(&entry, changelog) {
             return Err(ChangelogError::InvalidChangelogPath(format!(
                 "{changelog_path}: {}",
                 reason()
@@ -384,7 +386,7 @@ fn ensure_outputs_are_not_entries(
         }
         if let Some((file, _)) = version_files
             .iter()
-            .find(|(_, location)| location == &entry)
+            .find(|(_, location)| same_file(location, &entry))
         {
             return Err(ChangelogError::InvalidVersionFile(format!(
                 "{}: {}",
@@ -394,6 +396,23 @@ fn ensure_outputs_are_not_entries(
         }
     }
     Ok(())
+}
+
+/// Whether two resolved paths name one file: the same path, or, on Unix, two existing
+/// paths with the same device and inode, as a hard link gives. Elsewhere only the path is
+/// compared, so a hard link there is not detected.
+fn same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+            return a.dev() == b.dev() && a.ino() == b.ino();
+        }
+    }
+    false
 }
 
 /// #137 R6: a moved entry that is not a regular file can break in `.changelogs/prerelease/`:
