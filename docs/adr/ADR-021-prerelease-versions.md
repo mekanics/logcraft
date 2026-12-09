@@ -87,6 +87,7 @@ This ADR also corrects one stale line in ADR-011. ADR-011 says "`status` stays t
   - a prerelease lists the pending entries and moves them to `.changelogs/prerelease/`;
   - a final release with carried entries lists carried plus pending entries and deletes both;
   - a final release without carried entries behaves as before.
+- `--keep` keeps every listed entry unreleased, so the next `bundle` releases it again. A prerelease with `--keep` moves nothing. A final release with `--keep` moves each carried entry back to `.changelogs/`, byte-identical, and removes `.changelogs/prerelease/` once empty; a pending entry of the same name refuses the bundle, naming both paths. Amended 2026-12-09: a final `--keep` used to leave carried entries in place on a stable version, so `status`, `version` and every later `bundle` failed until they were moved by hand.
 - Every check runs before any file is written.
 - With an empty `version_files`, a prerelease bundle is allowed. The user updates `current_version` in `.changelogs/config.yml` by hand, as for stable releases. `bundle` prints `Set current_version: "<v>" in .changelogs/config.yml`, and the carried-entries error names `current_version`.
 

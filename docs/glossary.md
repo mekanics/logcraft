@@ -44,6 +44,7 @@ determine the [next version](#m--r), render a CHANGELOG section,
 and, unless `--keep` is passed, either move pending entries into
 `.changelogs/prerelease/` (for a [prerelease](#m--r)) or delete the bundled
 entries and remove `.changelogs/prerelease/` if empty (for a final release).
+With `--keep`, a final release moves carried entries back to `.changelogs/`.
 The verb and the noun (the rendered section) are used interchangeably. See
 [ADR-008](./adr/ADR-008-bidirectional-version-files.md) and
 [ADR-021](./adr/ADR-021-prerelease-versions.md).
@@ -52,7 +53,8 @@ The verb and the noun (the rendered section) are used interchangeably. See
 shipped in a [prerelease](#m--r). It waits in `.changelogs/prerelease/` for
 the final release, which lists carried plus [pending entries](#m--r) and,
 unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/`
-if empty. See [ADR-021](./adr/ADR-021-prerelease-versions.md).
+if empty. With `--keep`, it moves them back to `.changelogs/` as pending
+entries. See [ADR-021](./adr/ADR-021-prerelease-versions.md).
 
 **Changelog file** _(config: `changelog_path`)_ — the repo's one canonical
 changelog. Omit the key (or set `null`) to use `CHANGELOG.md` at the process

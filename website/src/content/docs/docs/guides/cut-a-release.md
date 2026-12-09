@@ -141,7 +141,7 @@ Updated package.json
 Moved 1 entry file(s) to .changelogs/prerelease/
 ```
 
-When ready for the final release, run a plain `logcraft bundle`. It rolls up carried plus pending entries into `0.10.0` and, unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/` if empty:
+When ready for the final release, run a plain `logcraft bundle`. It rolls up carried plus pending entries into `0.10.0` and, unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/` if empty. With `--keep`, it moves the carried entries back to `.changelogs/` instead (see [Keep the entry files](#keep-the-entry-files)):
 
 ```console
 $ logcraft bundle
@@ -213,6 +213,18 @@ Kept 1 entry file(s) (--keep flag set)
 ```
 
 A later `bundle` releases the kept entries again. Delete them yourself once you no longer need them.
+
+A final release with `--keep` also moves the carried entries back from `.changelogs/prerelease/` to `.changelogs/`, byte-identical, and removes the emptied directory, so `status` counts them as pending and the next `bundle` releases them with any new entries:
+
+```console
+$ logcraft bundle --keep
+Updated CHANGELOG.md
+Updated package.json
+Kept 2 entry file(s) (--keep flag set)
+Moved 1 carried entry file(s) back to .changelogs/
+```
+
+If a pending entry has the same file name as a carried one, `bundle --keep` exits 1, naming both files, and changes nothing. A prerelease with `--keep` moves nothing.
 
 ## Get the release as JSON
 
