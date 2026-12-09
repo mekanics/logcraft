@@ -340,14 +340,57 @@ fn not_a_directory(path: &Path) -> ChangelogError {
     ))
 }
 
-/// #137 R4: where `path` lands once symlinks, `.` and `..` resolve. The deepest existing
-/// ancestor is canonicalized and the components that do not exist yet are appended, so a
-/// path the bundle has yet to create still compares with one that exists.
+/// Symlinks `resolved` follows before it gives up, as Linux's `MAXSYMLINKS` does.
+const MAX_SYMLINK_HOPS: usize = 40;
+
+/// #137 R4: where `path` lands once symlinks, `.` and `..` resolve. Every symlink on the
+/// way is followed, the leaf included, whether or not its target exists, since a write
+/// follows it too. The deepest existing ancestor is then canonicalized and the components
+/// that do not exist yet are appended, so a path the bundle has yet to create still
+/// compares with one that exists.
 fn resolved(path: &Path) -> std::io::Result<PathBuf> {
+    use std::collections::VecDeque;
     use std::path::Component;
 
-    let absolute = std::env::current_dir()?.join(path);
-    let components: Vec<Component> = absolute.components().collect();
+    let mut remaining: VecDeque<PathBuf> = std::env::current_dir()?
+        .join(path)
+        .components()
+        .map(|component| PathBuf::from(component.as_os_str()))
+        .collect();
+    let mut walked = PathBuf::new();
+    let mut hops = 0;
+    while let Some(next) = remaining.pop_front() {
+        match next.components().next() {
+            Some(Component::Normal(name)) => {
+                let candidate = walked.join(name);
+                if !std::fs::symlink_metadata(&candidate).is_ok_and(|meta| meta.is_symlink()) {
+                    walked = candidate;
+                    continue;
+                }
+                hops += 1;
+                if hops > MAX_SYMLINK_HOPS {
+                    return Err(std::io::Error::other(format!(
+                        "{}: more than {MAX_SYMLINK_HOPS} symbolic links to follow; fix the link, then run this again",
+                        path.display()
+                    )));
+                }
+                // A relative target is taken from the link's parent, which `walked` is;
+                // an absolute one starts again from its root.
+                let target = std::fs::read_link(&candidate)?;
+                for component in target.components().rev() {
+                    remaining.push_front(PathBuf::from(component.as_os_str()));
+                }
+            }
+            // `walked` holds no symlink, so `..` is its lexical parent.
+            Some(Component::ParentDir) => {
+                walked.pop();
+            }
+            Some(Component::RootDir | Component::Prefix(_)) => walked.push(&next),
+            Some(Component::CurDir) | None => {}
+        }
+    }
+
+    let components: Vec<Component> = walked.components().collect();
     for existing in (1..=components.len()).rev() {
         let Ok(mut location) =
             std::fs::canonicalize(components[..existing].iter().collect::<PathBuf>())
@@ -365,15 +408,20 @@ fn resolved(path: &Path) -> std::io::Result<PathBuf> {
         }
         return Ok(location);
     }
-    Ok(absolute)
+    Ok(walked)
 }
 
 /// #137 R4: why moving `from` to `to` (resolved as `target`) clashes with `written`, a file
 /// the bundle writes before it moves anything (resolved as `location`), if it does.
 fn clash(target: &Path, location: &Path, written: &str, from: &Path, to: &Path) -> Option<String> {
+    let spelled_as_target = Path::new(written) == to;
     let (from, to) = (from.display(), to.display());
-    if target == location {
+    if target == location && spelled_as_target {
         Some(format!("{to}: bundle would move {from} onto it"))
+    } else if target == location {
+        Some(format!(
+            "{written}: bundle would move {from} to {to}, which is the same file"
+        ))
     } else if location.starts_with(target) {
         Some(format!(
             "{written}: bundle would move {from} to {to}, which contains it"
