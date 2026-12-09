@@ -62,8 +62,12 @@ pub struct ListOutput {
 
 #[derive(Debug, Serialize)]
 pub struct StatusOutput {
+    /// Pending entries only; carried entries are counted in `carried`.
     pub pending: usize,
     pub by_type: BTreeMap<String, usize>,
+    /// Entries in `.changelogs/prerelease/`, waiting for the final release.
+    pub carried: usize,
+    /// Over pending and carried entries.
     pub bump: Option<BumpLevel>,
     pub current_version: Option<String>,
     pub next_version: Option<String>,

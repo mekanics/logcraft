@@ -411,15 +411,19 @@ fn rules_name_the_configured_changelog_and_version_files() {
 fn version_rule_without_version_files() {
     let with_current = Isolated::with_config("current_version: \"1.2.0\"\n").agents(&[]);
     assert!(
-        with_current
-            .contains("- Never change `current_version` in `.changelogs/config.yml` by hand."),
+        with_current.contains(
+            "- `logcraft bundle` computes the next version from `current_version` in \
+             `.changelogs/config.yml` but does not write it. Change `current_version` only to the \
+             version `logcraft bundle` prints after it runs."
+        ),
         "{with_current}"
     );
 
     let neither = Isolated::new().agents(&[]);
     assert!(
         neither.contains(
-            "- This project lists no version files, so `logcraft bundle` only writes `CHANGELOG.md`."
+            "- This project lists no version files and no `current_version`, so `logcraft bundle` \
+             needs the version and only writes `CHANGELOG.md`."
         ),
         "{neither}"
     );
@@ -473,4 +477,42 @@ fn init_points_at_the_agents_command() {
         "{}",
         stdout(&output)
     );
+}
+
+/// #137 T137-18: every version rule tells an agent how to cut a release candidate and
+/// how the final release follows, in terms that work with that project's version source.
+#[test]
+fn version_rule_names_the_release_candidate_command() {
+    let final_release =
+        "releases the final version with every entry since the last stable release.";
+    for (config, release_candidate) in [
+        (
+            Some("version_files: [package.json]\n"),
+            "For a release candidate, run `logcraft bundle --pre rc`; a plain `logcraft bundle` \
+             then releases",
+        ),
+        (
+            Some("current_version: \"1.0.0\"\n"),
+            "For a release candidate, run `logcraft bundle --pre rc` and record that version; a \
+             plain `logcraft bundle` then releases",
+        ),
+        (
+            None,
+            "For a release candidate, run `logcraft bundle 1.0.0-rc.1`; a later \
+             `logcraft bundle <VERSION>` releases",
+        ),
+    ] {
+        let sandbox = match config {
+            Some(config) => Isolated::with_config(config),
+            None => Isolated::new(),
+        };
+
+        let markdown = sandbox.agents(&[]);
+
+        assert!(
+            markdown.contains(release_candidate),
+            "{config:?}: {markdown}"
+        );
+        assert!(markdown.contains(final_release), "{config:?}: {markdown}");
+    }
 }

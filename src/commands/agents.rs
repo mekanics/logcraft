@@ -149,16 +149,26 @@ fn version_rule(config: &Config, cmd: &str, changelog_path: &str) -> String {
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "Never change the version in {files} by hand. `{cmd} bundle` writes it at release time."
+            "Never change the version in {files} by hand. `{cmd} bundle` writes it at release time. \
+             For a release candidate, run `{cmd} bundle --pre rc`; a plain `{cmd} bundle` then \
+             releases the final version with every entry since the last stable release."
         )
     } else if config.current_version.is_some() {
+        // `bundle` never writes `current_version`: it prints the value to set.
         format!(
-            "Never change `current_version` in `{CHANGELOGS_DIR}/config.yml` by hand. \
-             `{cmd} bundle` computes the next version at release time."
+            "`{cmd} bundle` computes the next version from `current_version` in \
+             `{CHANGELOGS_DIR}/config.yml` but does not write it. Change `current_version` only to \
+             the version `{cmd} bundle` prints after it runs. For a release candidate, run \
+             `{cmd} bundle --pre rc` and record that version; a plain `{cmd} bundle` then releases \
+             the final version with every entry since the last stable release."
         )
     } else {
+        // With no version source, neither `--pre` nor a plain bundle can infer a version.
         format!(
-            "This project lists no version files, so `{cmd} bundle` only writes `{changelog_path}`."
+            "This project lists no version files and no `current_version`, so `{cmd} bundle` \
+             needs the version and only writes `{changelog_path}`. For a release candidate, run \
+             `{cmd} bundle 1.0.0-rc.1`; a later `{cmd} bundle <VERSION>` releases the final \
+             version with every entry since the last stable release."
         )
     }
 }
