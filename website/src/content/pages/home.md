@@ -367,16 +367,19 @@ faq:
       a: |
         Yes. Run `logcraft bundle --pre rc` (or `logcraft version --pre rc` to
         preview) to cut a prerelease, or pass an explicit version such as
-        `bundle 1.0.0-rc.1`. A prerelease moves its pending entries into
-        `.changelogs/prerelease/` as carried entries, and the next plain
-        `logcraft bundle` graduates to the final version, rolls up carried plus
-        pending entries, and deletes both. Writing prereleases to `pyproject.toml`
-        and MSBuild files is tracked in
+        `bundle 1.0.0-rc.1`. Unless `--keep` is passed, a prerelease moves its
+        pending entries into `.changelogs/prerelease/` as carried entries, and
+        the next plain `logcraft bundle` graduates to the final version, rolls
+        up carried plus pending entries, deletes both, and removes
+        `.changelogs/prerelease/` if empty. Writing prereleases to
+        `pyproject.toml` and MSBuild files is tracked in
         [#138](https://github.com/mekanics/logcraft/issues/138).
     - q: What happens to the entry files after a release?
       a: |
-        `bundle` deletes them. `CHANGELOG.md` and git history are the record. Pass
-        `--keep` to leave them in place.
+        A final `bundle` deletes them (both pending and carried entries);
+        `CHANGELOG.md` and git history are the record. A prerelease `bundle`
+        moves pending entries into `.changelogs/prerelease/` so the final
+        release can roll them up. Pass `--keep` to leave entry files in place.
     - q: What does it cost?
       a: |
         Nothing. logcraft is MIT-licensed.

@@ -27,7 +27,7 @@ $ logcraft version
 2.0.0
 ```
 
-The next version is the current version bumped by the highest bump level among the pending entries. One `breaking` entry makes it a major release.
+The next version is the current version bumped by the highest bump level among the pending and carried entries. One `breaking` entry makes it a major release.
 
 A prerelease current version graduates to its final version when every number below the bump level is zero. With `package.json` at `1.0.0-rc.1` and one `feat` entry, the next version is `1.0.0`, not `1.1.0`:
 
@@ -127,7 +127,7 @@ Updated package.json
 Moved 1 entry file(s) to .changelogs/prerelease/
 ```
 
-The prerelease lists only the pending entries and moves them into `.changelogs/prerelease/` as **carried** entries. Add another entry (`fix`) and cut the next candidate:
+The prerelease lists only the pending entries and, unless `--keep` is passed, moves them into `.changelogs/prerelease/` as **carried** entries. Add another entry (`fix`) and cut the next candidate:
 
 ```console
 $ logcraft status
@@ -141,7 +141,7 @@ Updated package.json
 Moved 1 entry file(s) to .changelogs/prerelease/
 ```
 
-When ready for the final release, run a plain `logcraft bundle`. It rolls up carried plus pending entries into `0.10.0`, deletes both, and removes `.changelogs/prerelease/`:
+When ready for the final release, run a plain `logcraft bundle`. It rolls up carried plus pending entries into `0.10.0` and, unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/` if empty:
 
 ```console
 $ logcraft bundle

@@ -56,40 +56,40 @@ Options:
 1. Reads `.changelogs/config.yml`, if it exists, every pending entry in `.changelogs/`, and any carried entries in `.changelogs/prerelease/`. If an entry file cannot be read, or `.changelogs/config.yaml` exists, it stops before writing anything. If nothing is pending (and either `--pre` is set or nothing is carried), it exits 1.
 2. Opens every file in `version_files`. A missing or unsupported file stops it before writing anything.
 3. Resolves the version: the `[VERSION]` argument if given; otherwise the current version, from the first version file or `current_version`, bumped by the highest bump level among pending and carried entries. With `--pre <ID>`, computes the next prerelease `T-ID.k`. Without `--pre`, a prerelease current version graduates: from `1.0.0-rc.1`, any bump gives `1.0.0` (see [Prerelease current versions](../../version-files/#prerelease-current-versions)).
-4. Validates every write and move before touching disk (including non-directory `.changelogs/prerelease`, existing move targets, path collisions with `changelog_path` or version files, and `commit: true` preconditions).
+4. Before the first write, computes the version, renders every version file in memory (refusing formats that do not support writing prereleases yet), checks move targets and path collisions, checks `.changelogs/prerelease`, and (with `commit: true`) checks for unrelated dirty files. Writes themselves are not atomic: for example, a read-only version file fails after `CHANGELOG.md` is updated.
 5. Renders the release section: `## [<version>] - <date>`, with the date in local time as `YYYY-MM-DD`, then one `### <heading>` section per entry type, in type order. A prerelease lists pending entries only; a final release lists carried plus pending entries.
 6. Prepends the section to the changelog file (`CHANGELOG.md`, or `changelog_path`), after the file heading and any preamble. A file without a level-1 heading gets `# Changelog` first; a missing file is created, with any missing parent directories.
 7. Writes the version into every file in `version_files`.
-8. Unless `--keep` is passed: a prerelease moves the pending entries byte-identical into `.changelogs/prerelease/`; a final release deletes the bundled entries (pending and carried) and removes `.changelogs/prerelease/`.
+8. Unless `--keep` is passed: a prerelease moves the pending entries byte-identical into `.changelogs/prerelease/`; a final release deletes the bundled entries (pending and carried) and removes `.changelogs/prerelease/` if empty.
 9. With `commit: true` in the config, creates one git commit of the files it touched.
 
 `bundle` never rewrites an older release. It does not change `current_version` in the config.
 
 ### The `[VERSION]` argument
 
-A version passed to `bundle` replaces the computed one. It accepts `X.Y.Z` (with one optional leading `v`), `X.Y.Z.B` when every file in `version_files` is an MSBuild file, or a prerelease such as `1.0.0-rc.1`. Build metadata such as `1.0.0+sha.1`, or anything that is not a version, exits 1 and writes nothing. `[VERSION]` cannot be combined with `--pre` (exit 2). A project with no version configured needs the argument.
+A version passed to `bundle` replaces the computed one. It accepts `X.Y.Z` (with one optional leading `v`), `X.Y.Z.B` when every file in `version_files` is an MSBuild file, or a prerelease such as `1.0.0-rc.1`. An explicit version is not compared against the current version, so `bundle 1.0.0-beta.1` over `1.0.0-rc.1` succeeds. Build metadata such as `1.0.0+sha.1`, or anything that is not a version, exits 1 and writes nothing. `[VERSION]` cannot be combined with `--pre` (exit 2). A project with no version configured needs the argument.
 
 ### Prereleases (`--pre`)
 
-Pass `--pre <ID>` to cut a prerelease, where `<ID>` starts with a letter and uses only letters, digits, and hyphens (`^[A-Za-z][0-9A-Za-z-]*$`, otherwise exit 2). A prerelease bundle lists only pending entries and moves them into `.changelogs/prerelease/`, where they wait as **carried** entries. The next plain `bundle` lists carried plus pending entries, deletes both, and removes `.changelogs/prerelease/`.
+Pass `--pre <ID>` to cut a prerelease, where `<ID>` starts with a letter and uses only letters, digits, and hyphens (`^[A-Za-z][0-9A-Za-z-]*$`, otherwise exit 2). A prerelease bundle lists only pending entries and, unless `--keep` is passed, moves them into `.changelogs/prerelease/`, where they wait as **carried** entries. The next plain `bundle` lists carried plus pending entries and, unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/` if empty.
 
 Carried entries with a stable current version is an error on a computed `bundle`; pass an explicit `bundle X.Y.Z` to bundle the final release. With an empty `version_files`, `bundle` allows prereleases and prints `Set current_version: "<v>" in .changelogs/config.yml` so you can update `current_version` by hand. Until [#138](https://github.com/mekanics/logcraft/issues/138), writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in this format yet`).
 
 ### How an entry renders
 
-Each entry is one line under its type's section: `- <title> (<issue_ref>) (<author>)`. The issue reference and author are left out when the entry has none. Sections are ordered by `type_definitions.<type>.order`, else the built-in order (`breaking`, `feat`, `fix`, `chore`, `docs`), with custom types last; within a section, entries are in file-name order.
+Each entry is one line under its type's section: `- <title> (<issue_ref>) (<author>)`. The issue reference and author are left out when the entry has none. Sections are ordered by `type_definitions.<type>.order`, else the built-in order (`breaking`, `feat`, `fix`, `chore`, `docs`), with custom types last; within a section, entries keep bundle order (in a final release, carried entries in file-name order before pending entries in file-name order).
 
 ### `--dry-run`
 
-`--dry-run` prints the section, the version files it would update, the entry files it would delete, and the commit it would create, and writes nothing.
+`--dry-run` prints the section, the version files it would update, the entry files it would move or delete, and the commit it would create, and writes nothing.
 
 ### `--format json`
 
-`--format json` prints the release as one JSON object and writes nothing: no changelog, no version files, no deletions, no commit, with or without `--dry-run` or `--keep`.
+`--format json` prints the release as one JSON object and writes nothing: no changelog, no version files, no moves or deletions, no commit, with or without `--dry-run` or `--keep`.
 
 ### `commit: true`
 
-With `commit: true` in `.changelogs/config.yml`, a text `bundle` (not `--dry-run`, not `--format json`) commits the changelog file, the version files, and the deleted entries in one commit with the message `chore: release <version>`. Before writing anything, it checks that git runs, that the current directory is the root of the work tree, and that no other file has uncommitted changes; otherwise it exits 1.
+With `commit: true` in `.changelogs/config.yml`, a text `bundle` (not `--dry-run`, not `--format json`) commits the changelog file, the version files, and the moved (both source and destination) or deleted entries in one commit with the message `chore: release <version>`. Before writing anything, it checks that git runs, that the current directory is the root of the work tree, and that no other file has uncommitted changes; otherwise it exits 1.
 
 ## Output
 
@@ -169,7 +169,8 @@ Set current_version: "0.10.0-rc.1" in .changelogs/config.yml
       "bump": "minor",
       "heading": "Features",
       "author": "Dana Reyes",
-      "issue_ref": "#123"
+      "issue_ref": "#123",
+      "carried": false
     },
     {
       "file": ".changelogs/20261207142949-124-fix-the-login-redirect-loop-after-a-sess.yml",
@@ -178,7 +179,8 @@ Set current_version: "0.10.0-rc.1" in .changelogs/config.yml
       "bump": "patch",
       "heading": "Fixes",
       "author": "Sam Okafor",
-      "issue_ref": "#124"
+      "issue_ref": "#124",
+      "carried": false
     },
     {
       "file": ".changelogs/20261207142949-PROJ-101-require-node-js-20-or-newer.yml",
@@ -187,20 +189,21 @@ Set current_version: "0.10.0-rc.1" in .changelogs/config.yml
       "bump": "major",
       "heading": "Breaking Changes",
       "author": "coding-agent",
-      "issue_ref": "PROJ-101"
+      "issue_ref": "PROJ-101",
+      "carried": false
     }
   ]
 }
 ```
 
-`entries` is in file-name order, not grouped by section. See [JSON output](../../json-output/#logcraft-bundle).
+In a final release, `entries` lists carried entries first (in file-name order, with `"carried": true`) followed by pending entries (in file-name order, with `"carried": false`), not grouped by section; `logcraft list` shows pending entries first. See [JSON output](../../json-output/#logcraft-bundle).
 
 ## Exit codes
 
 | Code | Cause |
 | --- | --- |
 | 0 | The release was written, previewed, or printed as JSON |
-| 1 | Nothing is pending (or carried for a final release); an entry file cannot be read; a version file is missing, unsupported, or rejected; the version is invalid, missing, or not newer than current; carried entries exist on a stable current version; a move target exists or collides with `changelog_path` or a version file; `.changelogs/prerelease` is not a directory; `changelog_path` is invalid; a `commit: true` precondition failed. Nothing is written |
+| 1 | Nothing is pending (or carried for a final release); an entry file cannot be read; a version file is missing, unsupported, or rejected; the version is invalid or missing, or a computed `--pre` version is not newer than current; carried entries exist on a stable current version; a move target exists or collides with `changelog_path` or a version file; `.changelogs/prerelease` is not a directory; `changelog_path` is invalid; a `commit: true` precondition failed. |
 | 2 | A usage error, such as an unknown `--format` value, an invalid `--pre` identifier, or `--pre` combined with `[VERSION]` |
 
 ```console
@@ -216,6 +219,8 @@ Error: 1.0.0-beta.1 would not be newer than 1.0.0-rc.1; use a later identifier o
 ```console
 $ logcraft bundle --pre 1x
 error: invalid value '1x' for '--pre <ID>': --pre must start with a letter and use only letters, digits and hyphens
+
+For more information, try '--help'.
 ```
 
 ## Examples

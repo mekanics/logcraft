@@ -73,7 +73,7 @@ To compute and release a prerelease, pass `--pre <ID>` to `version` or `bundle`,
 | `1.0.0-alpha` | `major` | `--pre alpha` | `1.0.0-alpha.1` |
 | `1.0.0-rc.2` | `major` | (none) | `1.0.0` |
 
-A prerelease bundle lists pending entries only and moves them byte-identical into `.changelogs/prerelease/` (**carried** entries). The final `bundle` lists carried plus pending entries, deletes both, and removes `.changelogs/prerelease/`.
+A prerelease bundle lists pending entries only and, unless `--keep` is passed, moves them byte-identical into `.changelogs/prerelease/` (**carried** entries). The final `bundle` lists carried plus pending entries and, unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/` if empty.
 
 Until [#138](https://github.com/mekanics/logcraft/issues/138), a `pyproject.toml` that holds the current version must use the semver form `1.0.0-rc.1` (the PEP 440 form `1.0.0rc1` is an error), an MSBuild `<VersionSuffix>` is rejected, and writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in this format yet`).
 

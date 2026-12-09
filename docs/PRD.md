@@ -145,14 +145,14 @@ marked with its issue.
 ### Policy
 
 - `logcraft check [--base <ref>] [--allow-missing] [--format text|json]`
-  validates every pending and carried entry: it must parse, have a non-empty
-  title, have an author when `require_author` is true, have a built-in or
-  defined type, and have a bump no lower than its type's default. With
-  `--base`, and an `entry_required.paths` config, it fails a change that
-  touches those paths without adding an entry, lists the matching paths, and
-  prints the `logcraft gen` command to run. Opt out with a `Changelog: skip`
-  commit trailer, or `--allow-missing` (entries are still validated). Exit 0
-  when release-ready, 1 when a rule fails, 2 when it could not check; it never
+  validates every pending and carried entry: it must parse, have a non-empty title, have
+  an author when `require_author` is true, have a built-in or defined type,
+  and have a bump no lower than its type's default. With `--base`, and an
+  `entry_required.paths` config, it fails a change that touches those paths
+  without adding an entry, lists the matching paths, and prints the
+  `logcraft gen` command to run. Opt out with a `Changelog: skip` commit
+  trailer, or `--allow-missing` (entries are still validated). Exit 0 when
+  release-ready, 1 when a rule fails, 2 when it could not check; it never
   passes when it cannot compute the diff. JSON is `{ok, entries,
   entry_required, remedy}`. See
   [ADR-014](./adr/ADR-014-logcraft-check.md).
@@ -161,9 +161,9 @@ marked with its issue.
 
 ### Release bundling
 
-- `logcraft bundle [--pre <ID>] [VERSION]` — groups entries by type, orders
-  and titles the sections from configuration, ensures the changelog file opens
-  with `# Changelog`, prepends the result after that [file
+- `logcraft bundle [--pre <ID>] [VERSION]` — groups entries by type, orders and titles the
+  sections from configuration, ensures the changelog file opens with
+  `# Changelog`, prepends the result after that [file
   heading](./glossary.md) (`changelog_path`, default `CHANGELOG.md`), and
   writes the next version into every listed [version
   file](./glossary.md).
@@ -175,13 +175,14 @@ marked with its issue.
   match `^[A-Za-z][0-9A-Za-z-]*$`, else exit 2; combining `--pre` with an
   explicit `VERSION` also exits 2). A prerelease current version such as
   `1.0.0-rc.1` is read, and a plain bump graduates it: `1.0.0-rc.1` + any bump
-  → `1.0.0`. A prerelease bundle lists pending entries only and moves them
-  byte-identical into `.changelogs/prerelease/` as carried entries; the final
-  `bundle` lists carried plus pending entries, deletes both, and removes
-  `.changelogs/prerelease/`. Carried entries with a stable current version is
-  an error for `status`, `version`, and computed `bundle` (an explicit
-  `bundle X.Y.Z` is the escape hatch). With empty `version_files`, a prerelease
-  bundle prints `Set current_version: "<v>" in .changelogs/config.yml`.
+  → `1.0.0`. A prerelease bundle lists pending entries only and, unless
+  `--keep` is passed, moves them byte-identical into `.changelogs/prerelease/`
+  as carried entries; the final `bundle` lists carried plus pending entries
+  and, unless `--keep` is passed, deletes both and removes
+  `.changelogs/prerelease/` if empty. Carried entries with a stable current
+  version is an error for `status`, `version`, and computed `bundle` (an
+  explicit `bundle X.Y.Z` is the escape hatch). With empty `version_files`, a
+  prerelease bundle prints `Set current_version: "<v>" in .changelogs/config.yml`.
   Until #138, pyproject needs the `1.0.0-rc.1` form for reading, MSBuild
   `<VersionSuffix>` is refused, and writing a prerelease to `pyproject.toml`
   or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in
@@ -200,12 +201,15 @@ marked with its issue.
   [ADR-012](./adr/ADR-012-msbuild-version-files.md).
 - `--dry-run` prints the section (prefixed with `# Changelog` when that file
   heading would be injected), the version-file writes, and the files that
-  would be deleted, and writes nothing.
+  would be moved or deleted, and writes nothing.
 - `commit: true` in config makes markdown `bundle` create one git commit of
-  the files it touched. Default false; no tag, no push.
-- `--keep` writes the CHANGELOG but leaves the entry files in place.
+  the files it touched (including both sides of each move on a prerelease).
+  Default false; no tag, no push.
+- `--keep` writes the CHANGELOG and version files but leaves the entry files
+  in place (no moves or deletions).
 - `--format json` emits the structured release payload instead of markdown
-  and writes nothing: no changelog, no version files, no entry deletion.
+  and writes nothing: no changelog, no version files, no entry moves or
+  deletions.
 
 ### Project setup
 

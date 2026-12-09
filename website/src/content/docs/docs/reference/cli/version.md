@@ -45,12 +45,11 @@ Options:
 
 ## What it does
 
-1. Reads `.changelogs/config.yml`, if it exists, every pending entry in `.changelogs/`, and any carried entries in `.changelogs/prerelease/`.
-2. Fails with exit 1 if nothing is pending (or carried, when `--pre` is not passed).
-3. Reads the current version from the first file in `version_files`, or from `current_version` when `version_files` is empty, and fails if there is none. Carried entries with a stable current version is an error (exit 1).
-4. Prints the current version bumped by the highest bump level among pending and carried entries. With `--pre <ID>`, computes the next prerelease `T-ID.k` (`<ID>` must start with a letter and use only letters, digits, and hyphens, else exit 2); if the result is not newer than the current version, exits 1. Without `--pre`, a prerelease current version graduates: from `1.0.0-rc.1`, any bump gives `1.0.0` (see [Prerelease current versions](../../version-files/#prerelease-current-versions)).
+1. Reads `.changelogs/config.yml`, if it exists, and every pending entry in `.changelogs/`. With `--pre`, if nothing is pending, it exits 1 before reading `.changelogs/prerelease/`. Otherwise it also reads any carried entries in `.changelogs/prerelease/` and exits 1 if both are empty.
+2. Reads the current version from the first file in `version_files`, or from `current_version` when `version_files` is empty, and fails if there is none. Carried entries with a stable current version is an error (exit 1).
+3. Prints the current version bumped by the highest bump level among pending and carried entries. With `--pre <ID>`, computes the next prerelease `T-ID.k` (`<ID>` must start with a letter and use only letters, digits, and hyphens, else exit 2); if the result is not newer than the current version, exits 1. Without `--pre`, a prerelease current version graduates: from `1.0.0-rc.1`, any bump gives `1.0.0` (see [Prerelease current versions](../../version-files/#prerelease-current-versions)).
 
-`logcraft version` writes nothing. It computes the same version `logcraft bundle` would release.
+`logcraft version` writes nothing. It computes the next version even for formats where `logcraft bundle --pre` refuses to write a prerelease yet (`pyproject.toml` and MSBuild, until [#138](https://github.com/mekanics/logcraft/issues/138)): `version` computes, and `bundle` validates the write.
 
 ## Output
 
