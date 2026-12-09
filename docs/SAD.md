@@ -238,8 +238,8 @@ them.
 
 - **Responsibility**: combine the current version and bump resolution into one
   `NextRelease` for `status`, `version`, and an automatic `bundle`.
-- **Interfaces**: `NextRelease { current, bump, next }`,
-  `next_release(&Config, &VersionFiles, &[Entry], usize, Option<&PreTag>) -> Result<NextRelease, ChangelogError>`.
+- **Interfaces**: `NextRelease { current, source, bump, next }`,
+  `next_release(&Config, &VersionFiles, &[Entry], &[Entry], Option<&PreTag>) -> Result<NextRelease, ChangelogError>`.
 - **Data ownership**: none. It does not print and it does not open files;
   the caller passes the `VersionFiles` it already opened.
 - **Rule**: `bump` is `None` iff there are no pending or carried entries, and

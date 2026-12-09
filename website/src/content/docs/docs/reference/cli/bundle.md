@@ -89,7 +89,7 @@ Each entry is one line under its type's section: `- <title> (<issue_ref>) (<auth
 
 ### `commit: true`
 
-With `commit: true` in `.changelogs/config.yml`, a text `bundle` (not `--dry-run`, not `--format json`) commits the changelog file, the version files, and the moved (both source and destination) or deleted entries in one commit with the message `chore: release <version>`. Before writing anything, it checks that git runs, that the current directory is the root of the work tree, and that no other file has uncommitted changes; otherwise it exits 1.
+With `commit: true` in `.changelogs/config.yml`, a text `bundle` (not `--dry-run`, not `--format json`) commits the changelog file, the version files, and the moved (both sides of each move when the entry was tracked) or deleted entries in one commit with the message `chore: release <version>`. Before writing anything, it checks that git runs, that the current directory is the root of the work tree, and that no other file has uncommitted changes; otherwise it exits 1.
 
 ## Output
 
