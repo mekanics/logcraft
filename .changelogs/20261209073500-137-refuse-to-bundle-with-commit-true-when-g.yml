@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.3.0/schemas/entry.schema.json
+title: 'Refuse to bundle with commit: true when git lists an unrelated change first or as a rename source'
+type: fix
+bump: patch
+author: Alexandre Joly
+issue_ref: '#137'
