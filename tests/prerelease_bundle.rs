@@ -770,6 +770,33 @@ fn bundle_pre_refuses_a_move_target_under_the_changelog_path() {
     assert_pre_refused_unchanged(root, &[".changelogs/prerelease", ".changelogs/a.yml"]);
 }
 
+/// #137 R4: even without any moves, the prerelease directory path is reserved.
+#[test]
+fn bundle_final_refuses_to_write_the_changelog_as_the_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [package.json]\nchangelog_path: .changelogs/prerelease\n",
+    );
+    write_package_json(root, "0.9.0");
+    write_entry(root, "a.yml", &feat("Add feature A"));
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(
+            "Invalid changelog_path: .changelogs/prerelease: \
+             must not replace the directory where carried entries live"
+        ),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
 /// #137 R4 (T137-7): a regular file at `.changelogs/prerelease` is refused before carried
 /// entries are read, with a message that names the path and the remedy.
 #[test]

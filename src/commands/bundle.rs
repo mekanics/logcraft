@@ -320,6 +320,14 @@ fn plan(
             .collect()
     };
 
+    // The move check already names both paths when a destination needs this directory.
+    // Without moves, a changelog here would still block every future bundle.
+    if changelog == resolved(Path::new(PRERELEASE_DIR))? {
+        return Err(ChangelogError::InvalidChangelogPath(format!(
+            "{changelog_path}: must not replace the directory where carried entries live"
+        )));
+    }
+
     Ok(BundlePlan {
         version,
         listed,
