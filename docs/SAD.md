@@ -89,6 +89,7 @@ them.
   Filesystem (CWD-relative):
     .changelogs/config.yml   — configuration
     .changelogs/*.yml|*.yaml — pending entries
+    .changelogs/prerelease/*.yml|*.yaml — carried entries (from prior prereleases)
     changelog file           — output, prepend after file heading (default CHANGELOG.md)
     Cargo.toml · Cargo.lock · package.json · pyproject.toml · *.csproj · Directory.Build.props
                              — exact-set version files (read on open, write on markdown bundle)
@@ -237,12 +238,14 @@ them.
 
 - **Responsibility**: combine the current version and bump resolution into one
   `NextRelease` for `status`, `version`, and an automatic `bundle`.
-- **Interfaces**: `NextRelease { current, bump, next }`,
-  `next_release(&Config, &VersionFiles, &[Entry]) -> Result<NextRelease, ChangelogError>`.
+- **Interfaces**: `NextRelease { current, source, bump, next }`,
+  `next_release(&Config, &VersionFiles, &[Entry], &[Entry], Option<&PreTag>) -> Result<NextRelease, ChangelogError>`.
 - **Data ownership**: none. It does not print and it does not open files;
   the caller passes the `VersionFiles` it already opened.
-- **Rule**: `bump` is `None` iff there are no pending entries, and `next` is
-  `Some` iff `current` and `bump` are both `Some`. A version source that
+- **Rule**: `bump` is `None` iff there are no pending or carried entries, and
+  `next` is `Some` iff `current` and `bump` are both `Some`. Carried entries
+  count toward the bump, and carried entries with a stable current version is
+  an error. A version source that
   exists but does not parse is `InvalidVersion`. `resolve_bump` still returns
   `Patch` for an empty slice; this module does not pass that through.
   Precedence of the version source is unchanged: `files.current()`, then
@@ -356,41 +359,87 @@ them.
 
 ### `logcraft bundle` — cutting a release
 
+Before the first write, `plan()` builds a `BundlePlan` holding the target
+version, the listed entries, any entry moves or deletes,
+whether to remove `.changelogs/prerelease/` if empty, and the rendered
+version-file images. Before writing to disk, `bundle` computes the version,
+renders version files (failing on unsupported prerelease formats), checks move
+targets and path collisions, checks `.changelogs/prerelease`, and (when
+`commit: true`) checks for unrelated dirty files. Writes themselves are not
+atomic (for example, a read-only version file fails after `CHANGELOG.md` is
+updated).
+
 1. `load_config()`, then `Config::changelog_path()` (invalid path is an error
-   even on `--dry-run` / JSON), then `load_entries(CHANGELOGS_DIR)`.
-   No entries is an error (`NoEntries`), not a silent no-op.
+   even on `--dry-run` / JSON). Then `ensure_prerelease_dir_is_real()`: a
+   `.changelogs/prerelease` that exists must be a real directory, never a
+   symlink or a file, or `bundle` exits 1 before reading any entry or writing
+   anything (`IO error: .changelogs/prerelease must be a real directory, not a
+   symbolic link or a file; replace it with a directory, then run this again`).
+   Git tracks a symlink, not the entries behind it, so a release commit would
+   miss their moves and deletes. An absent directory is fine. Then
+   `load_entries(CHANGELOGS_DIR)`.
+   If nothing is pending (and either `--pre` is set or `.changelogs/prerelease/`
+   has no carried entries), return `NoEntries` before opening version files.
 2. `VersionFiles::open(config.version_files)` — fail closed before any write.
-   Version: `files.parse_version` of the positional argument if given;
-   otherwise `release::next_release(config, files, entries).next`, the same
-   computation `status` and `version` use. Neither available is an error. An
-   invalid explicit version is an error and writes nothing. An explicit
-   prerelease (`1.0.0-rc.2`) is also an error and writes nothing until #137. A
-   prerelease current version is read, and the bump graduates it
-   (`1.0.0-rc.1` → `1.0.0`). Until #138, pyproject needs the `1.0.0-rc.1`
-   form and MSBuild `<VersionSuffix>` is refused. See
-   [ADR-021](./adr/ADR-021-prerelease-versions.md).
-3. Render. Markdown groups entries by type, sorts groups by `resolve_order`,
-   and titles sections with `resolve_heading`. JSON builds `EntryView`s in
-   filename order.
-4. `--format json` prints that payload and returns. It writes nothing and
-   deletes nothing, with or without `--dry-run` or `--keep`: no changelog, no
-   version files, no entry files, no commit. The steps below are the text path.
-5. If `commit` is true and this run will write, `ensure_ready_to_commit`
-   on the touch set (changelog, version files, entries unless `--keep`) runs
-   before any mutation. Dry-run skips this check.
-6. `--dry-run` prints the render (prefixed with `# Changelog` when that file
+3. Build `BundlePlan`:
+   - Version: `files.parse_version` of the positional argument if given
+     (explicit prereleases such as `1.0.0-rc.1` are accepted; `--pre` with
+     `VERSION` is exit 2); otherwise `release::next_release` over pending plus
+     carried entries, with optional `--pre <ID>`. Carried entries with a
+     stable current version is an error on computed `bundle`; an explicit
+     `bundle X.Y.Z` is the escape hatch. A prerelease current version
+     graduates on a plain bump (`1.0.0-rc.1` → `1.0.0`).
+   - Three release kinds:
+     - prerelease (`--pre` or explicit prerelease): lists pending entries only
+       and plans byte-identical moves into `.changelogs/prerelease/` (unless
+       `--keep`);
+     - final release with carried entries: lists carried entries first (in
+       filename order) followed by pending entries (in filename order), plans
+       deletes of both (or moves carried entries back to `.changelogs/` with
+       `--keep`), and removes `.changelogs/prerelease/` if empty;
+     - final release without carried entries: lists pending entries and deletes
+       them (unless `--keep`).
+   - Pre-write checks: reject an existing move target. Following symlinks,
+     reject an output inside
+     `.changelogs/prerelease/`, an output that names a pending entry, and
+     any remaining move-target collision. Reject any version file format
+     that cannot write a prerelease yet
+     (until #138, `pyproject.toml` and MSBuild exit 1 with
+     `<path>: prerelease versions are not supported in this format yet`).
+     Render every version file image in memory before writing. See
+     [ADR-021](./adr/ADR-021-prerelease-versions.md).
+4. Render. Markdown groups `plan.listed` entries by type (preserving bundle
+   order — carried entries before pending entries — within each section), sorts
+   groups by `resolve_order`, and titles sections with `resolve_heading`. JSON
+   builds `EntryView`s in that same bundle order with `carried` set on carried
+   entries (in contrast, `list` shows pending entries before carried entries).
+5. `--format json` prints that payload and returns. It writes nothing and
+   deletes or moves nothing, with or without `--dry-run` or `--keep`: no
+   changelog, no version files, no entry files, no commit. The steps below are
+   the text path.
+6. If `commit` is true and this run will write, `ensure_ready_to_commit`
+   on `plan.touch_set` (changelog, version files, moved source/destination
+   paths, deleted entries) runs before any mutation. Dry-run skips this check.
+7. `--dry-run` prints the render (prefixed with `# Changelog` when that file
    heading would be injected), would-update lines for version files, the
-   deletion list, and a would-commit line when `commit` is true, then returns
-   before any write. It may read the existing changelog file; it does not write.
-7. Markdown is composed into the changelog file (`changelog_path`, created if
+   move or deletion list, and a would-commit line when `commit` is true, then
+   returns before any write. It may read the existing changelog file; it does
+   not write.
+8. Markdown is composed into the changelog file (`changelog_path`, created if
    absent, parent directories created if missing): inject `# Changelog` when
    there is no opening ATX H1, then insert the new release after the heading
    block (H1 + any preamble) and before the first `##`. Prior release bodies
-   are not rewritten. Then `VersionFiles::write` stamps every listed manifest.
+   are not rewritten. Then the pre-rendered version-file images are written.
    See [ADR-007](./adr/ADR-007-changelog-file-heading.md) and
    [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
-8. Entry files are deleted unless `--keep` is set.
-9. If `commit` is true, `commit_paths` stages the touch set and creates
+9. Entry files are moved into `.changelogs/prerelease/` (for a prerelease) or
+   deleted (with `.changelogs/prerelease/` removed if empty, for a final
+   release), unless `--keep` is set. With `--keep`, a prerelease leaves entries
+   in place; a final release moves carried entries back to `.changelogs/` and
+   removes `.changelogs/prerelease/` if those moves leave it empty. With empty
+   `version_files`, `bundle` prints
+   `Set current_version: "<v>" in .changelogs/config.yml`.
+10. If `commit` is true, `commit_paths` stages `plan.touch_set` and creates
    `chore: release {version}`.
 
 ### `logcraft check` — gating a change
@@ -400,7 +449,11 @@ empty, and an infrastructure failure is `CannotCheck` (exit 2) before any print.
 
 1. `load_config()`, then `PathPolicy::new(entry_required.paths)`. An invalid,
    absolute, or `..` pattern is exit 2 and names the pattern.
-2. `scan_entries(CHANGELOGS_DIR)`. Every file is validated: a parse failure or
+2. `scan_entries(CHANGELOGS_DIR)` and, when `.changelogs/prerelease/` is a
+   real directory, `scan_entries(PRERELEASE_DIR)`. When that path exists but is
+   a symlink or a file, it is not scanned; it is one `unparseable` problem
+   named `.changelogs/prerelease` (`must be a real directory, not a symbolic
+   link or a file; …`). Every file is validated: a parse failure or
    a `config.yaml` (`misnamed_config`) is a problem; a parsed entry goes through `entry_problems`.
 3. Without `--base`, the requirement is `NotEvaluated` and git never runs.
    With it, `git::range_changes(base)` runs even when `entry_required` is
@@ -414,23 +467,30 @@ empty, and an infrastructure failure is `CannotCheck` (exit 2) before any print.
 Both write nothing. Each computes one value, then prints it once, so a failure
 leaves stdout empty in text and JSON alike.
 
-1. `load_config()`, then `load_entries`.
-2. `version` returns `NoEntries` when the set is empty, before it opens
-   version files or parses a version — the same order as `bundle`. An
+1. `load_config()`, then `load_entries` (and carried entries in
+   `.changelogs/prerelease/` through `load_carried_entries`, which exits 1
+   with the `bundle` message when that path exists but is not a real
+   directory; `list` reads them the same way).
+2. `version` returns `NoEntries` when nothing is pending (with `--pre`, before
+   reading carried entries) or when both pending and carried are empty, before
+   it opens version files or parses a version — the same order as `bundle`. An
    unparseable version does not win over an empty set.
 3. `VersionFiles::open`. `status` does this even when nothing is pending, so
    a listed file that is unknown, missing, or unreadable still fails, and
-   fails before any print. `version` reaches it only when an entry is pending.
-4. `release::next_release`. No pending entries makes `bump` and `next` `None`
-   (`status` still exits 0). A source that exists but does not parse is
-   `InvalidVersion` for both commands. No configured version leaves `current`
-   and `next` `None`; `status` reports that, and `version` returns the
-   existing "No current version found…" error.
+   fails before any print. `version` reaches it only when an entry is pending
+   (or carried, without `--pre`).
+4. `release::next_release` over pending plus carried entries (with `--pre` on
+   `version`). No pending or carried entries makes `bump` and `next` `None`
+   (`status` still exits 0). Carried entries count toward the bump; carried
+   entries with a stable current version is an error for both commands. A
+   source that exists but does not parse is `InvalidVersion` for both commands.
+   No configured version leaves `current` and `next` `None`; `status` reports
+   that, and `version` returns the existing "No current version found…" error.
 5. Render. Text `version` prints only the next version string. Text `status`
-   prints the count, the per-type breakdown, and either the next version or
-   the bump when no current version is configured; with nothing pending it
-   prints the count and `(none)`. JSON prints `VersionOutput` or
-   `StatusOutput` via `to_json`.
+   prints the pending count, the per-type breakdown, the carried count when
+   non-zero, and either the next version or the bump when no current version is
+   configured; with nothing pending and nothing carried it prints the count and
+   `(none)`. JSON prints `VersionOutput` or `StatusOutput` via `to_json`.
 
 ## External Integrations
 

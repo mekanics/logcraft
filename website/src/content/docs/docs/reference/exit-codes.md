@@ -81,9 +81,22 @@ The `--bump` error appears for a custom type with no default bump; the `--author
 
 | Message | Exit | Cause | Fix |
 | --- | --- | --- | --- |
-| `Error: No unreleased entries found in .changelogs` | 1 | `version` or `bundle` with no pending entries | Add an entry with `logcraft gen`, or skip the release |
-| `Error: <n> entry files cannot be read:` followed by one line per file | 1 | An entry file is not a valid entry, or `.changelogs/config.yaml` exists; from `list`, `status`, `version`, `bundle` | Fix or delete the files; `logcraft check` explains each |
-| `Error: Invalid version string: 1.0.0-rc.2: bundling a prerelease is not supported yet` | 1 | A prerelease version passed to `bundle` | Pass `X.Y.Z`, or omit the version to release the computed one |
+| `Error: No unreleased entries found in .changelogs` | 1 | `version` or `bundle` with nothing to release: no pending or carried entries for a final release, or no pending entries for any prerelease bundle (`--pre` or an explicit prerelease version) | Add an entry with `logcraft gen`, or skip the release |
+| `Error: <n> entry files cannot be read:` followed by one line per file | 1 | An entry file is not a valid entry, or is a FIFO or another special file (reported as `not a valid entry: not a regular file`, without reading it), or `.changelogs/config.yaml` exists; from `list`, `status`, `version`, `bundle`, and as a problem from `check` | Fix or delete the files; `logcraft check` explains each |
+| `Error: .changelogs/prerelease/ holds 1 entry but the current version 1.0.0 in package.json is not a prerelease; bundle the final release explicitly or move the entries back to .changelogs/` | 1 | Carried entries exist while the current version in a version file is stable (`status`, `version`, computed `bundle`) | Run `logcraft bundle <X.Y.Z>`, or move the entries back to `.changelogs/` |
+| `Error: .changelogs/prerelease/ holds 2 entries but current_version 1.0.0 in .changelogs/config.yml is not a prerelease; set it to the last prerelease you bundled, bundle the final release explicitly, or move the entries back to .changelogs/` | 1 | Carried entries exist while `current_version` in `.changelogs/config.yml` is stable | Set `current_version` to the last prerelease, run `logcraft bundle <X.Y.Z>`, or move the entries back to `.changelogs/` |
+| `Error: 1.0.0-beta.1 would not be newer than 1.0.0-rc.1; use a later identifier or bundle the final release` | 1 | Computed `--pre` version (`version --pre` or `bundle --pre`) is not greater than the current version (an explicit `bundle <VERSION>` is not compared) | Use a later `--pre` identifier, or bundle the final release |
+| `Error: pyproject.toml: prerelease versions are not supported in this format yet` | 1 | Writing a prerelease to `pyproject.toml` or an MSBuild file (until [#138](https://github.com/mekanics/logcraft/issues/138)) | Release a stable version, or wait for #138 |
+| `Error: IO error: .changelogs/prerelease must be a real directory, not a symbolic link or a file; replace it with a directory, then run this again` | 1 | `.changelogs/prerelease` exists but is a symbolic link (dangling or not), a regular file, or anything else that is not a real directory; from `bundle` (before reading any entry or writing anything), `status`, `list`, and `version` (except `version --pre` with nothing pending, which exits 1 with `No unreleased entries found in .changelogs` first), and as an `unparseable` problem on `.changelogs/prerelease` from `check`. An absent directory is fine | Replace it with a real directory (move the carried entries into it), or delete it, then run again |
+| `Error: .changelogs/prerelease/e1.yml already exists; cannot move .changelogs/e1.yml into .changelogs/prerelease/` | 1 | A prerelease bundle would overwrite an existing carried entry | Rename or remove the conflicting file |
+| `Error: .changelogs/e1.yml already exists; cannot move .changelogs/prerelease/e1.yml into .changelogs/` | 1 | A final `bundle --keep` would move a carried entry back onto a pending entry of the same name | Rename or remove the conflicting file |
+| `Error: IO error: .changelogs/e1.yml is a symbolic link; pending entries must be regular files to be carried into .changelogs/prerelease/. Replace it with a copy of its target, then run this again` | 1 | A prerelease bundle would move a pending entry that is a symbolic link, whatever its target | Replace the link with a copy of its target |
+| `Error: IO error: .changelogs/prerelease/e1.yml is a symbolic link; carried entries must be regular files to be moved back to .changelogs/. Replace it with a copy of its target, then run this again` | 1 | A final `bundle --keep` would move back a carried entry that is a symbolic link, whatever its target | Replace the link with a copy of its target |
+| `Error: IO error: .changelogs/e1.yml is not a regular file; pending entries must be regular files to be carried into .changelogs/prerelease/. Replace it with a regular file, then run this again` | 1 | A prerelease bundle would move a pending entry that stopped being a regular file after it was read. A FIFO or another special file is normally refused earlier, by every command that reads entries, as an entry file that cannot be read | Replace it with a regular file |
+| `Error: Invalid changelog_path: .changelogs/prerelease/history.yml: must not be inside .changelogs/prerelease/, where carried entries live` | 1 | `changelog_path` resolves inside `.changelogs/prerelease/`, following symbolic links; every `bundle` (prerelease or final, with or without `--keep`) checks this before reading any entry or version file | Set `changelog_path` to a path outside `.changelogs/prerelease/` |
+| `Error: Invalid version file: .changelogs/prerelease/package.json: must not be inside .changelogs/prerelease/, where carried entries live` | 1 | A path in `version_files` resolves inside `.changelogs/prerelease/`, following symbolic links; every `bundle` (prerelease or final, with or without `--keep`) checks this before reading any entry or version file | Move the version file outside `.changelogs/prerelease/` |
+| `Error: Invalid changelog_path: .changelogs/change.yml: must not overwrite the pending entry .changelogs/change.yml` | 1 | `changelog_path` (or a version file, with `Invalid version file:`) is the same file as a pending entry (following symbolic links, and including a hard link on Unix); every `bundle` checks this before writing | Set `changelog_path` (or the version file) to a path that is not an entry file |
+| `Error: Invalid changelog_path: .changelogs/prerelease: bundle would move .changelogs/e1.yml to .changelogs/prerelease/e1.yml, inside it, but writes it as a file` | 1 | A move target, of a prerelease or of a final `bundle --keep` moving carried entries back, is or lies under `changelog_path` (or a version file, with `Invalid version file:`) | Set `changelog_path` (or the version file) to a path outside `.changelogs/` |
 | `Error: Invalid version string: 1.0.0+sha.1: build metadata (+…) is not supported` | 1 | A version with build metadata passed to `bundle`, or found as the current version | Remove the `+…` suffix |
 | `Error: Invalid version string: No current version found. Set current_version in .changelogs/config.yml or add version_files.` | 1 | `version` with no version configured | Set `version_files` or `current_version` |
 | ``Error: Invalid version string: No current version found. Use `logcraft bundle <VERSION>` or set current_version in .changelogs/config.yml.`` | 1 | `bundle` with no version configured | Pass the version, or configure one |
@@ -91,7 +104,9 @@ The `--bump` error appears for a custom type with no default bump; the `--author
 | `Error: Invalid version file: setup.py: not a known version file` | 1 | An unsupported file in `version_files` | See [Supported version files](../version-files/) |
 | `Error: Invalid changelog_path: /tmp/x.md is not a CWD-relative path` | 1 | An absolute, empty, or `..` `changelog_path` | Use a relative path |
 | `Error: YAML parse error: …` | 1 | `.changelogs/config.yml` is not a valid config | Fix the YAML or the value's type |
-| `Error: Git error: unrelated dirty files: src/` | 1 | `bundle` with `commit: true` and other uncommitted changes | Commit or stash them first |
+| `Error: Git error: unrelated dirty files: src/main.rs` | 1 | `bundle` with `commit: true` and other uncommitted changes | Commit or stash them first |
+| `error: invalid value '1x' for '--pre <ID>': --pre must start with a letter and use only letters, digits and hyphens` | 2 | An invalid `--pre` identifier | Start with a letter and use only letters, digits, and hyphens (e.g. `rc`) |
+| `error: the argument '--pre <ID>' cannot be used with '[VERSION]'` | 2 | Both `--pre` and an explicit `[VERSION]` passed to `bundle` | Pass either `--pre <ID>` or `[VERSION]`, not both |
 | `error: invalid value 'yaml' for '--format <FORMAT>'` | 2 | An unknown `--format` value | Use `text` or `json` |
 | `error: invalid value 'huge' for '--bump <BUMP>': Invalid bump level: 'huge'. Use patch, minor, or major.` | 2 | An invalid `--bump` | Use `patch`, `minor`, or `major` |
 | `error: invalid value '  ' for '--author <AUTHOR>': author cannot be empty` | 2 | A blank `--author` | Pass a name, or leave the flag out |
@@ -123,6 +138,12 @@ The file is not a valid entry: the YAML does not parse, or `title`, `type`, or `
 ```
 
 Fix the YAML. See [Entry file format](../entry-file/).
+
+`.changelogs/prerelease` itself is reported with this code when it exists but is a symbolic link or a file, and nothing behind it is checked:
+
+```text
+.changelogs/prerelease: not a valid entry: must be a real directory, not a symbolic link or a file; replace it with a directory, then run this again
+```
 
 ### `misnamed_config`
 

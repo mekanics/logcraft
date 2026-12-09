@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.3.0/schemas/entry.schema.json
+title: Keep unrelated changes out of release commits, including staged rename sources and non-UTF-8 paths
+type: fix
+bump: patch
+author: Alexandre Joly
+issue_ref: '#137'

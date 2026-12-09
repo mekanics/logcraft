@@ -3,7 +3,9 @@ use std::path::Path;
 use crate::check::{entry_problems, requirement, PathPolicy, Problem, Requirement};
 use crate::commands::OutputFormat;
 use crate::config::{load_config, CHANGELOGS_DIR};
-use crate::entry::{scan_entries, Scanned};
+use crate::entry::{
+    prerelease_dir_is_not_real, scan_entries, Scanned, PRERELEASE_DIR, PRERELEASE_DIR_NOT_REAL,
+};
 use crate::error::ChangelogError;
 use crate::format::{to_json, CheckOutput};
 use crate::git::{is_shallow, range_changes};
@@ -41,7 +43,14 @@ fn compute(args: &CheckArgs) -> Result<CheckOutput, ChangelogError> {
         .unwrap_or_default();
     let policy = PathPolicy::new(paths).map_err(ChangelogError::CannotCheck)?;
 
-    let scanned = scan_entries(Path::new(CHANGELOGS_DIR))?;
+    // Carried entries go into the final release, so they meet the same rules now.
+    let mut scanned = scan_entries(Path::new(CHANGELOGS_DIR))?;
+    // #137 R4: a `.changelogs/prerelease` that is not a real directory is a problem, not a
+    // place to read carried entries from.
+    let prerelease_not_real = prerelease_dir_is_not_real()?;
+    if !prerelease_not_real {
+        scanned.extend(scan_entries(Path::new(PRERELEASE_DIR))?);
+    }
     let checked = scanned.len();
     let mut failing = vec![];
     for file in &scanned {
@@ -55,6 +64,14 @@ fn compute(args: &CheckArgs) -> Result<CheckOutput, ChangelogError> {
         if !problems.is_empty() {
             failing.push((file.path.as_path(), problems));
         }
+    }
+    if prerelease_not_real {
+        failing.push((
+            Path::new(PRERELEASE_DIR),
+            vec![Problem::Unparseable {
+                message: PRERELEASE_DIR_NOT_REAL.into(),
+            }],
+        ));
     }
 
     let requirement = match &args.base {

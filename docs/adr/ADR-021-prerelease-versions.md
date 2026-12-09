@@ -73,8 +73,8 @@ This ADR also corrects one stale line in ADR-011. ADR-011 says "`status` stays t
   | `1.0.1.0-rc.1` | patch | `1.0.1.0` |
   | `1.0.1.3-rc.1` | patch | `1.0.2.0` |
 
-- Until #137, an explicit `bundle X.Y.Z-…` exits 1 with `<version>: bundling a prerelease is not supported yet` and writes nothing.
-- Until #138, `1.0.0rc1` in `pyproject.toml` stays an error; `1.0.0-rc.1` parses. MSBuild `<Version>1.0.0-rc.1</Version>` reads; `<VersionSuffix>` stays refused.
+- In #136, an explicit `bundle X.Y.Z-…` exited 1 and wrote nothing; #137 shipped prerelease bundling, so explicit prereleases are now accepted.
+- Until #138, `1.0.0rc1` in `pyproject.toml` stays an error; `1.0.0-rc.1` parses. MSBuild `<Version>1.0.0-rc.1</Version>` reads; `<VersionSuffix>` stays refused. Writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 with `{path}: prerelease versions are not supported in this format yet`.
 
 ### `--pre` (#137)
 
@@ -87,6 +87,7 @@ This ADR also corrects one stale line in ADR-011. ADR-011 says "`status` stays t
   - a prerelease lists the pending entries and moves them to `.changelogs/prerelease/`;
   - a final release with carried entries lists carried plus pending entries and deletes both;
   - a final release without carried entries behaves as before.
+- `--keep` keeps every listed entry unreleased, so the next `bundle` releases it again. A prerelease with `--keep` moves nothing. A final release with `--keep` moves each carried entry back to `.changelogs/`, byte-identical, and removes `.changelogs/prerelease/` once empty; a pending entry of the same name refuses the bundle, naming both paths. Amended 2026-12-09: a final `--keep` used to leave carried entries in place on a stable version, so `status`, `version` and every computed `bundle` (plain or `--pre`) failed; only an explicit `bundle X.Y.Z`, or moving the entries back by hand, released them.
 - Every check runs before any file is written.
 - With an empty `version_files`, a prerelease bundle is allowed. The user updates `current_version` in `.changelogs/config.yml` by hand, as for stable releases. `bundle` prints `Set current_version: "<v>" in .changelogs/config.yml`, and the carried-entries error names `current_version`.
 
@@ -117,7 +118,7 @@ This ADR also corrects one stale line in ADR-011. ADR-011 says "`status` stays t
 - A project whose version file holds `1.0.0-rc.1` now works with `version`, `bundle` and `status`.
 - An automatic bump from an rc releases the version the rc was a candidate for.
 - The final release section lists every change since the last stable release, including the ones already shown in rc sections.
-- Carried entries keep the entry format unchanged, so `gen`, `check` and the entry schema need no change.
+- Carried entries keep the entry format unchanged, so `gen` and the entry schema need no change. `check` validates carried entries using the same rules as pending entries.
 
 ### Negative / Trade-offs
 
@@ -125,10 +126,10 @@ This ADR also corrects one stale line in ADR-011. ADR-011 says "`status` stays t
 - `.changelogs/prerelease/` is a new directory users can see and must commit.
 - Carried entries plus a stable current version is an error. A user who changes the version by hand after an rc must bundle the final release with an explicit version.
 - A pyproject project can only use the `alpha`, `beta` and `rc` channels.
-- Until #137, logcraft reads a prerelease but cannot write one.
+- Until #138, writing a prerelease to `pyproject.toml` or an MSBuild file is not supported yet.
 
 ## Implementation Notes
 
-- **#136** implements the version model: parsing, ordering, graduation, and the refusal of an explicit prerelease in `bundle`. `Version` gains `pre: Vec<PreId>`; `Version::bump` graduates.
-- **#137** implements `--pre`, carried entries in `.changelogs/prerelease/`, the three release kinds, and the empty-`version_files` path.
+- **#136** (shipped) implements the version model: parsing, ordering, graduation, and the initial refusal of an explicit prerelease in `bundle`. `Version` gains `pre: Vec<PreId>`; `Version::bump` graduates.
+- **#137** (shipped) implements `--pre`, carried entries in `.changelogs/prerelease/`, the three release kinds, and the empty-`version_files` path.
 - **#138** implements the PEP 440 and MSBuild `<VersionSuffix>` mappings, the check that version files agree, and the amendments to ADR-004 and ADR-008.

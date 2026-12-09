@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.3.0/schemas/entry.schema.json
+title: Bundle a prerelease with --pre and roll its entries up into the final release
+type: feat
+bump: minor
+author: Alexandre Joly
+issue_ref: '#137'

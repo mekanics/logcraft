@@ -68,13 +68,13 @@ The current version comes from the first file in `version_files`, such as `packa
 
 ## What is deleted and why
 
-After writing the changelog and the version files, `bundle` deletes the entry files it bundled. There is no archive directory. The released section in `CHANGELOG.md` holds what the entries said, and git history holds the files themselves, with their authors and commits. An archive would be a third copy that nothing reads. `bundle --keep` leaves the files in place when you need them. See [ADR-002: Flat `.changelogs/` directory, entries deleted on bundle](https://github.com/mekanics/logcraft/blob/main/docs/adr/ADR-002-flat-changelogs-directory.md).
+After writing the changelog and version files, a prerelease bundle moves pending entries into `.changelogs/prerelease/`. A final bundle lists both carried and pending entries and deletes them, leaving the changelog and git history as the record. With `--keep`, a prerelease leaves pending entries in place, and a final release moves carried entries back to `.changelogs/` so they are pending again. See [Cut a release](../../guides/cut-a-release/).
 
 ## What logcraft touches
 
 logcraft writes only inside the current directory:
 
-- `.changelogs/`: `gen` adds entry files, `init` creates the directory and `config.yml`, and `bundle` deletes bundled entries.
+- `.changelogs/`: `gen` adds entry files, `init` creates the directory and `config.yml`, and `bundle` moves or deletes bundled entries.
 - The changelog file, `CHANGELOG.md` by default: only `bundle` writes it.
 - The files in `version_files`: only `bundle` writes them.
 
