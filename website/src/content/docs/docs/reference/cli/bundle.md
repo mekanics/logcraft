@@ -60,7 +60,7 @@ Options:
 5. Renders the release section: `## [<version>] - <date>`, with the date in local time as `YYYY-MM-DD`, then one `### <heading>` section per entry type, in type order. A prerelease lists pending entries only; a final release lists carried plus pending entries.
 6. Prepends the section to the changelog file (`CHANGELOG.md`, or `changelog_path`), after the file heading and any preamble. A file without a level-1 heading gets `# Changelog` first; a missing file is created, with any missing parent directories.
 7. Writes the version into every file in `version_files`.
-8. Unless `--keep` is passed: a prerelease moves the pending entries byte-identical into `.changelogs/prerelease/`; a final release deletes the bundled entries (pending and carried) and removes `.changelogs/prerelease/` if empty. With `--keep`, every listed entry stays unreleased: a prerelease moves nothing, and a final release moves each carried entry byte-identical back to `.changelogs/` and removes `.changelogs/prerelease/` if empty.
+8. Unless `--keep` is passed: a prerelease moves the pending entries byte-identical into `.changelogs/prerelease/`; a final release deletes the bundled entries (pending and carried), then removes `.changelogs/prerelease/` if it is empty, including a directory that was already empty. With `--keep`, every listed entry stays unreleased: a prerelease moves nothing; a final release with carried entries moves each one byte-identical back to `.changelogs/`, then removes `.changelogs/prerelease/` if the moves emptied it; a final release without carried entries moves nothing and leaves an already-empty `.changelogs/prerelease/` in place. A directory that still holds a non-entry file, such as `.gitkeep`, is always kept.
 9. With `commit: true` in the config, creates one git commit of the files it touched.
 
 `bundle` never rewrites an older release. It does not change `current_version` in the config.
@@ -71,7 +71,7 @@ A version passed to `bundle` replaces the computed one. It accepts `X.Y.Z` (with
 
 ### Prereleases (`--pre`)
 
-Pass `--pre <ID>` to cut a prerelease, where `<ID>` starts with a letter and uses only letters, digits, and hyphens (`^[A-Za-z][0-9A-Za-z-]*$`, otherwise exit 2). A prerelease bundle lists only pending entries and, unless `--keep` is passed, moves them into `.changelogs/prerelease/`, where they wait as **carried** entries. The next plain `bundle` lists carried plus pending entries and, unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/` if empty. With `--keep`, it moves the carried entries back to `.changelogs/`, so the next `bundle` releases them again; a pending entry with the same file name as a carried one exits 1, naming both paths, before anything is written.
+Pass `--pre <ID>` to cut a prerelease, where `<ID>` starts with a letter and uses only letters, digits, and hyphens (`^[A-Za-z][0-9A-Za-z-]*$`, otherwise exit 2). A prerelease bundle lists only pending entries and, unless `--keep` is passed, moves them into `.changelogs/prerelease/`, where they wait as **carried** entries. The next plain `bundle` lists carried plus pending entries and, unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/` if empty. With `--keep`, it moves the carried entries back to `.changelogs/`, and removes `.changelogs/prerelease/` if that empties it, so the next `bundle` releases them again; a pending entry with the same file name as a carried one exits 1, naming both paths, before anything is written.
 
 Carried entries with a stable current version is an error on a computed `bundle`; pass an explicit `bundle X.Y.Z` to bundle the final release. With an empty `version_files`, `bundle` allows prereleases and prints `Set current_version: "<v>" in .changelogs/config.yml` so you can update `current_version` by hand. Until [#138](https://github.com/mekanics/logcraft/issues/138), writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in this format yet`).
 
@@ -135,7 +135,7 @@ Updated package.json
 Deleted 3 entry file(s) from .changelogs/
 ```
 
-With `--keep`, the last line is `Kept <n> entry file(s) (--keep flag set)`. A final release with carried entries then prints `Moved <n> carried entry file(s) back to .changelogs/`, and its dry run prints `[dry-run] Would move <n> carried entry file(s) back to .changelogs/` followed by each carried path. With `commit: true`, a last line `Committed chore: release <version>` follows, and the commit records each move back as a rename.
+With `--keep`, `Kept <n> entry file(s) (--keep flag set)` replaces the `Deleted` or `Moved` line. A final release with carried entries prints `Moved <n> carried entry file(s) back to .changelogs/` right after it. Then, with an empty `version_files`, comes `Set current_version: "<version>" in .changelogs/config.yml`, and with `commit: true` a last line `Committed chore: release <version>`; the commit records each move back as a rename. The dry run of a final `--keep` with carried entries prints `[dry-run] Would move <n> carried entry file(s) back to .changelogs/` followed by each carried path.
 
 `bundle --pre rc`:
 
