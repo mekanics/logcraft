@@ -360,7 +360,7 @@ them.
 ### `logcraft bundle` — cutting a release
 
 Before the first write, `plan()` builds a `BundlePlan` holding the target
-version, the listed entries, any pending-to-carried moves, any deletes,
+version, the listed entries, any entry moves or deletes,
 whether to remove `.changelogs/prerelease/` if empty, and the rendered
 version-file images. Before writing to disk, `bundle` computes the version,
 renders version files (failing on unsupported prerelease formats), checks move
@@ -395,8 +395,8 @@ updated).
        `--keep`);
      - final release with carried entries: lists carried entries first (in
        filename order) followed by pending entries (in filename order), plans
-       deletes of both, and removes `.changelogs/prerelease/` if empty (unless
-       `--keep`);
+       deletes of both (or moves carried entries back to `.changelogs/` with
+       `--keep`), and removes `.changelogs/prerelease/` if empty;
      - final release without carried entries: lists pending entries and deletes
        them (unless `--keep`).
    - Pre-write checks: reject an existing move target. Following symlinks,
@@ -434,7 +434,9 @@ updated).
    [ADR-008](./adr/ADR-008-bidirectional-version-files.md).
 9. Entry files are moved into `.changelogs/prerelease/` (for a prerelease) or
    deleted (with `.changelogs/prerelease/` removed if empty, for a final
-   release), unless `--keep` is set. On a prerelease with empty
+   release), unless `--keep` is set. With `--keep`, a prerelease leaves entries
+   in place; a final release moves carried entries back to `.changelogs/` and
+   removes `.changelogs/prerelease/` if those moves leave it empty. With empty
    `version_files`, `bundle` prints
    `Set current_version: "<v>" in .changelogs/config.yml`.
 10. If `commit` is true, `commit_paths` stages `plan.touch_set` and creates

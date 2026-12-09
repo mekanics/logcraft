@@ -93,7 +93,7 @@ issue_ref: '#123'
 - Fix login redirect (#124) (bob)
 ```
 
-Bundled entry files are then deleted — `CHANGELOG.md` and your git history are the record. Pass `--keep` to leave them in place.
+After a final release, bundled entry files are deleted — `CHANGELOG.md` and your git history are the record. Pass `--keep` to keep them unreleased.
 
 ## Commands
 
@@ -152,9 +152,9 @@ logcraft agents --command "cargo run --" --base origin/develop
 
 | Flag            | Effect                                                                                                    |
 | --------------- | --------------------------------------------------------------------------------------------------------- |
-| `--pre <ID>`    | Bundle a prerelease with this identifier (e.g. `rc`); pending entries move to `.changelogs/prerelease/`   |
+| `--pre <ID>`    | Bundle a prerelease with this identifier (e.g. `rc`); carry pending entries unless `--keep` is set         |
 | `--dry-run`     | Print the section, version-file writes, and moves or deletions; write nothing                             |
-| `--keep`        | Write the changelog file but leave entry files in place                                                   |
+| `--keep`        | Keep entries unreleased; a final bundle moves carried entries back to `.changelogs/`                     |
 | `--format json` | Print the release as JSON and write nothing                                                               |
 
 `text` is the default. `markdown` is an alias of `text`, so `bundle --format markdown` still prints the markdown section. `--format json` on `bundle` prints the payload and returns: it does not write the changelog, does not update version files, and does not delete entry files, with or without `--dry-run` or `--keep`.

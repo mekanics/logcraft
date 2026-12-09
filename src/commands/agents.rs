@@ -6,6 +6,7 @@ use crate::check::gen_command;
 use crate::config::{load_config, Config, CHANGELOGS_DIR};
 use crate::entry::{configured_default_bump, known_types, non_blank, resolve_heading, EntryType};
 use crate::error::ChangelogError;
+use crate::version_file::supports_prerelease_writes;
 
 pub struct AgentsArgs {
     /// How the printed commands invoke logcraft, e.g. `npx logcraft`.
@@ -148,11 +149,22 @@ fn version_rule(config: &Config, cmd: &str, changelog_path: &str) -> String {
             .map(|file| format!("`{file}`"))
             .collect::<Vec<_>>()
             .join(", ");
-        format!(
-            "Never change the version in {files} by hand. `{cmd} bundle` writes it at release time. \
-             For a release candidate, run `{cmd} bundle --pre rc`; a plain `{cmd} bundle` then \
-             releases the final version with every entry since the last stable release."
-        )
+        let release_rule =
+            format!("Never change the version in {files} by hand. `{cmd} bundle` writes it at release time.");
+        if let Some(file) = config
+            .version_files
+            .iter()
+            .find(|file| !supports_prerelease_writes(file))
+        {
+            format!(
+                "{release_rule} `{file}` does not support prerelease writes with `{cmd} bundle`."
+            )
+        } else {
+            format!(
+                "{release_rule} For a release candidate, run `{cmd} bundle --pre rc`; a plain \
+                 `{cmd} bundle` then releases the final version with every entry since the last stable release."
+            )
+        }
     } else if config.current_version.is_some() {
         // `bundle` never writes `current_version`: it prints the value to set.
         format!(

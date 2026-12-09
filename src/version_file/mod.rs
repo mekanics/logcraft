@@ -32,6 +32,14 @@ enum Format {
     MsBuild,
 }
 
+/// Whether this configured path names a format that can write a prerelease.
+pub(crate) fn supports_prerelease_writes(path: &str) -> bool {
+    cwd_relative(path)
+        .ok()
+        .and_then(|path| Format::from_path(Path::new(path)))
+        .is_some_and(Format::spells_semver_prereleases)
+}
+
 /// Every listed file's new content, built in memory and not yet written.
 #[derive(Debug)]
 pub struct Rendered {

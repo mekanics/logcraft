@@ -516,3 +516,18 @@ fn version_rule_names_the_release_candidate_command() {
         assert!(markdown.contains(final_release), "{config:?}: {markdown}");
     }
 }
+
+/// A supported first file must not hide a later file that prevents prerelease bundling.
+#[test]
+fn version_rule_names_the_file_that_prevents_prerelease_bundling() {
+    for file in ["pyproject.toml", "src/App.csproj"] {
+        let sandbox = Isolated::with_config(&format!("version_files: [package.json, {file}]\n"));
+        let markdown = sandbox.agents(&[]);
+
+        assert!(
+            markdown.contains(&format!("`{file}` does not support prerelease writes")),
+            "{markdown}"
+        );
+        assert!(!markdown.contains("bundle --pre"), "{markdown}");
+    }
+}
