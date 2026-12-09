@@ -255,3 +255,136 @@ fn version_pre_rejects_an_identifier_that_does_not_start_with_a_letter() {
         stderr(&output)
     );
 }
+
+/// #137 T137-4: `status` refuses carried entries on a stable `package.json`, in text and
+/// JSON, instead of reporting a patch release.
+#[test]
+fn status_refuses_carried_entries_on_a_stable_version_file() {
+    let dir = TempDir::new().unwrap();
+    write_config(dir.path(), "version_files: [package.json]\n");
+    fs::write(
+        dir.path().join("package.json"),
+        "{\"name\":\"x\",\"version\":\"1.0.0\"}\n",
+    )
+    .unwrap();
+    write_carried(dir.path(), "20260101000001-feat.yml", FEAT);
+
+    for format in ["text", "json"] {
+        let output = run(dir.path(), &["status", "--format", format]);
+
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{format}: {}",
+            stderr(&output)
+        );
+        assert_eq!(stdout(&output), "", "{format}");
+        assert!(
+            stderr(&output).contains(".changelogs/prerelease/"),
+            "{format}: {}",
+            stderr(&output)
+        );
+    }
+}
+
+/// Two carried features and one carried fix on `0.10.0-rc.2`, with nothing pending.
+fn rc_with_only_carried_entries() -> TempDir {
+    let dir = TempDir::new().unwrap();
+    write_config(dir.path(), "version_files: [package.json]\n");
+    fs::write(
+        dir.path().join("package.json"),
+        "{\"name\":\"x\",\"version\":\"0.10.0-rc.2\"}\n",
+    )
+    .unwrap();
+    write_carried(dir.path(), "20260101000001-feat.yml", FEAT);
+    write_carried(
+        dir.path(),
+        "20260101000002-feat.yml",
+        "title: Add another feature\ntype: feat\nbump: minor\n",
+    );
+    write_carried(dir.path(), "20260101000003-fix.yml", FIX);
+    dir
+}
+
+/// #137 T137-11: carried entries are counted apart from pending ones, and the next
+/// version is the final release they wait for.
+#[test]
+fn status_json_counts_carried_entries_apart_from_pending() {
+    let dir = rc_with_only_carried_entries();
+
+    let output = run(dir.path(), &["status", "--format", "json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let value = parse_json(&output);
+    assert_eq!(value["pending"], 0);
+    assert_eq!(value["carried"], 3);
+    assert_eq!(value["bump"], "minor");
+    assert_eq!(value["current_version"], "0.10.0-rc.2");
+    assert_eq!(value["next_version"], "0.10.0");
+}
+
+/// #137 T137-12: text `status` shows the carried count and the next version rather than
+/// `(none)` when only carried entries wait.
+#[test]
+fn status_text_shows_carried_entries_instead_of_none() {
+    let dir = rc_with_only_carried_entries();
+
+    let output = run(dir.path(), &["status"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("Carried from prereleases: 3"), "{text}");
+    assert!(
+        text.lines()
+            .any(|line| line == "Next version: 0.10.0 (minor bump)"),
+        "{text}"
+    );
+    assert!(!text.contains("(none)"), "{text}");
+}
+
+/// #137 T137-13: `list` shows carried entries, flagged in JSON and grouped after the
+/// pending ones in text.
+#[test]
+fn list_includes_carried_entries_after_pending_ones() {
+    let dir = TempDir::new().unwrap();
+    write_entry(dir.path(), "20260101000003-fix.yml", FIX);
+    write_carried(dir.path(), "20260101000001-feat.yml", FEAT);
+    write_carried(dir.path(), "20260101000002-breaking.yml", BREAKING);
+
+    let output = run(dir.path(), &["list", "--format", "json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let value = parse_json(&output);
+    let entries = value["entries"].as_array().expect("entries is an array");
+    assert_eq!(entries.len(), 3, "{value}");
+    let carried: Vec<&str> = entries
+        .iter()
+        .filter(|entry| entry["carried"] == true)
+        .map(|entry| entry["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        carried,
+        [
+            ".changelogs/prerelease/20260101000001-feat.yml",
+            ".changelogs/prerelease/20260101000002-breaking.yml",
+        ]
+    );
+    let pending: Vec<&Value> = entries
+        .iter()
+        .filter(|entry| entry["carried"] == false)
+        .collect();
+    assert_eq!(pending.len(), 1, "{value}");
+    assert_eq!(pending[0]["file"], ".changelogs/20260101000003-fix.yml");
+
+    let output = run(dir.path(), &["list"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    let pending_at = text.find("Fix a crash").expect("pending entry listed");
+    let heading_at = text
+        .find("Carried from prereleases")
+        .unwrap_or_else(|| panic!("no carried heading in:\n{text}"));
+    let carried_at = text.find("Add a feature").expect("carried entry listed");
+    assert!(pending_at < heading_at && heading_at < carried_at, "{text}");
+    assert!(text.contains("Drop the old flag"), "{text}");
+}

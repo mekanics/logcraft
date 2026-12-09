@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::check::{entry_problems, requirement, PathPolicy, Problem, Requirement};
 use crate::commands::OutputFormat;
 use crate::config::{load_config, CHANGELOGS_DIR};
-use crate::entry::{scan_entries, Scanned};
+use crate::entry::{scan_entries, Scanned, PRERELEASE_DIR};
 use crate::error::ChangelogError;
 use crate::format::{to_json, CheckOutput};
 use crate::git::{is_shallow, range_changes};
@@ -41,7 +41,9 @@ fn compute(args: &CheckArgs) -> Result<CheckOutput, ChangelogError> {
         .unwrap_or_default();
     let policy = PathPolicy::new(paths).map_err(ChangelogError::CannotCheck)?;
 
-    let scanned = scan_entries(Path::new(CHANGELOGS_DIR))?;
+    // Carried entries go into the final release, so they meet the same rules now.
+    let mut scanned = scan_entries(Path::new(CHANGELOGS_DIR))?;
+    scanned.extend(scan_entries(Path::new(PRERELEASE_DIR))?);
     let checked = scanned.len();
     let mut failing = vec![];
     for file in &scanned {
