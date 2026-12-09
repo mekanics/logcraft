@@ -198,10 +198,17 @@ pub fn scan_entries(dir: &Path) -> Result<Vec<ScannedEntry>, ChangelogError> {
         let result = if filename == MISNAMED_CONFIG {
             Scanned::MisnamedConfig
         } else if is_entry_file_name(&filename) {
-            let content = std::fs::read_to_string(&path)?;
-            match serde_yaml::from_str::<Entry>(&content) {
-                Ok(entry) => Scanned::Entry(entry),
-                Err(err) => Scanned::Unparseable(err.to_string()),
+            // Follows symlinks. A FIFO, socket or device is never opened: reading a FIFO
+            // with no writer blocks forever, so it fails closed as unreadable (ADR-016).
+            // When `metadata` fails, as for a dangling symlink, the read below reports it.
+            if std::fs::metadata(&path).is_ok_and(|meta| !meta.is_file()) {
+                Scanned::Unparseable("not a regular file".into())
+            } else {
+                let content = std::fs::read_to_string(&path)?;
+                match serde_yaml::from_str::<Entry>(&content) {
+                    Ok(entry) => Scanned::Entry(entry),
+                    Err(err) => Scanned::Unparseable(err.to_string()),
+                }
             }
         } else {
             continue;
