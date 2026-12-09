@@ -309,3 +309,63 @@ fn bundle_commit_refuses_a_rename_source_that_only_decodes_to_the_changelog_path
     );
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
 }
+
+/// #137 R4 (T137-10): `git add` refuses a destination git ignores, and it runs only after
+/// the changelog and version files were written and the entries moved. With
+/// `.changelogs/prerelease/` ignored, the prerelease is refused before any write.
+#[test]
+fn bundle_commit_refuses_a_prerelease_move_into_an_ignored_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join(".changelogs")).unwrap();
+    fs::write(
+        root.join(".changelogs/config.yml"),
+        "current_version: \"0.9.0\"\ncommit: true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".changelogs/20260101000001-a.yml"),
+        "title: Add feature A\ntype: feat\nbump: minor\n",
+    )
+    .unwrap();
+    fs::write(root.join(".gitignore"), ".changelogs/prerelease/\n").unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["config", "user.email", "test@example.com"]);
+    git(root, &["config", "user.name", "Test"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+    git(root, &["config", "core.hooksPath", "/dev/null"]);
+    git(root, &["config", "core.quotePath", "true"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "init"]);
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle", "--pre", "rc"]);
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(
+            "Git error: .changelogs/prerelease/20260101000001-a.yml is ignored by git; \
+             remove the ignore rule for .changelogs/prerelease/ or set commit: false"
+        ),
+        "got: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        git(root, &["rev-parse", "HEAD"]),
+        head,
+        "nothing is committed"
+    );
+    assert_eq!(
+        git(root, &["status", "--porcelain"]),
+        "",
+        "the index is unchanged"
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}

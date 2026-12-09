@@ -804,3 +804,55 @@ fn bundle_final_names_a_regular_file_at_the_prerelease_path() {
     );
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
 }
+
+/// #137 R4 (T137-15): a pending entry that is a symlink with a relative target would
+/// dangle once moved into `.changelogs/prerelease/`, since the target is then resolved from
+/// there. The prerelease would succeed and the final bundle fail, so it is refused first.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_refuses_an_entry_symlink_whose_relative_target_would_break() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "0.9.0");
+    fs::create_dir_all(root.join("shared")).unwrap();
+    fs::write(root.join("shared/e1.yml"), feat("Add feature A")).unwrap();
+    fs::create_dir_all(root.join(".changelogs")).unwrap();
+    std::os::unix::fs::symlink("../shared/e1.yml", root.join(".changelogs/e1.yml")).unwrap();
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            ".changelogs/e1.yml is a symbolic link whose relative target would break in \
+             .changelogs/prerelease/",
+            "replace it with a regular file",
+        ],
+    );
+}
+
+/// #137 R4 (T137-15): an entry symlink with an absolute target reads the same from
+/// `.changelogs/prerelease/`, so it is carried and the final release still lists it.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_carries_an_entry_symlink_with_an_absolute_target() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "0.9.0");
+    fs::create_dir_all(root.join("shared")).unwrap();
+    fs::write(root.join("shared/e1.yml"), feat("Add feature A")).unwrap();
+    fs::create_dir_all(root.join(".changelogs")).unwrap();
+    std::os::unix::fs::symlink(root.join("shared/e1.yml"), root.join(".changelogs/e1.yml"))
+        .unwrap();
+
+    let pre = run(root, &["bundle", "--pre", "rc"]);
+    assert_exit(&pre, 0);
+    assert_eq!(carried_names(root), names(&["e1.yml"]));
+
+    let fin = run(root, &["bundle"]);
+    assert_exit(&fin, 0);
+    assert_eq!(
+        listed(&read(root, "CHANGELOG.md"), "0.10.0"),
+        vec!["Add feature A".to_string()]
+    );
+}
