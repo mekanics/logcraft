@@ -996,6 +996,48 @@ fn bundle_pre_and_final_work_through_symlinks_outside_the_prerelease_directory()
     );
 }
 
+/// #137 R4: writing the changelog into a pending entry would move corrupted bytes.
+#[test]
+fn bundle_pre_refuses_a_changelog_path_that_is_a_pending_entry() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [package.json]\nchangelog_path: .changelogs/change.yml\n",
+    );
+    write_package_json(root, "1.0.0");
+    write_entry(root, "change.yml", &fix("Fix crash"));
+
+    assert_pre_refused_unchanged(
+        root,
+        &["Invalid changelog_path", ".changelogs/change.yml", "entry"],
+    );
+}
+
+/// #137 R4: both entry sets must refer to distinct directories, or final bundle plans
+/// to delete the same path twice and fails after writing the release.
+#[cfg(unix)]
+#[test]
+fn bundle_final_refuses_a_carried_directory_that_aliases_the_pending_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "1.0.1-rc.1");
+    write_entry(root, "change.yml", &fix("Fix crash"));
+    std::os::unix::fs::symlink(".", root.join(".changelogs/prerelease")).unwrap();
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle"]);
+
+    assert_exit(&output, 1);
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+    let error = stderr(&output);
+    assert!(
+        error.contains(".changelogs/prerelease") && error.contains("pending entries"),
+        "got: {error}"
+    );
+}
+
 /// #137 R6, ADR-016: a pending entry that is a FIFO is refused without being read, so
 /// `bundle` neither blocks on it nor moves it into `.changelogs/prerelease/`.
 #[cfg(unix)]

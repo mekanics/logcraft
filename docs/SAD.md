@@ -393,9 +393,11 @@ updated).
      - final release without carried entries: lists pending entries and deletes
        them (unless `--keep`).
    - Pre-write checks: reject a non-directory at `.changelogs/prerelease`,
-     an existing move target in `.changelogs/prerelease/`, a move target that
-     collides with or contains `changelog_path` or a version file (following
-     symlinks), and any version file format that cannot write a prerelease yet
+     a prerelease directory that points back to `.changelogs/`, and an
+     existing move target. Following symlinks, reject an output inside
+     `.changelogs/prerelease/`, an output that names a pending entry, and
+     any remaining move-target collision. Reject any version file format
+     that cannot write a prerelease yet
      (until #138, `pyproject.toml` and MSBuild exit 1 with
      `<path>: prerelease versions are not supported in this format yet`).
      Render every version file image in memory before writing. See

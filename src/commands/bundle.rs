@@ -243,6 +243,15 @@ fn plan(
         return Err(ChangelogError::NoEntries);
     }
 
+    let changelog_path = config.changelog_path()?;
+    let changelog = resolved(Path::new(changelog_path))?;
+    let version_files = files
+        .paths()
+        .iter()
+        .map(|p| Ok((p, resolved(p)?)))
+        .collect::<Result<Vec<_>, std::io::Error>>()?;
+    ensure_outputs_are_not_entries(&changelog, changelog_path, &version_files, &pending)?;
+
     let images = files.render(&version)?;
 
     let mut moves = Vec::new();
@@ -251,13 +260,6 @@ fn plan(
     let listed: Vec<(PathBuf, Entry, bool)> = if is_prerelease {
         if !args.keep {
             ensure_dir_or_absent(Path::new(PRERELEASE_DIR))?;
-            let changelog_path = config.changelog_path()?;
-            let changelog = resolved(Path::new(changelog_path))?;
-            let version_files = files
-                .paths()
-                .iter()
-                .map(|p| Ok((p, resolved(p)?)))
-                .collect::<Result<Vec<_>, std::io::Error>>()?;
             for (from, _) in &pending {
                 ensure_regular_file(from)?;
                 let name = from.file_name().unwrap_or_default();
@@ -355,6 +357,15 @@ fn ensure_writes_outside_prerelease_dir(
     version_files: &[String],
 ) -> Result<(), ChangelogError> {
     let prerelease_dir = resolved(Path::new(PRERELEASE_DIR))?;
+    if prerelease_dir == resolved(Path::new(CHANGELOGS_DIR))? {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "{PRERELEASE_DIR}/ must not point to {CHANGELOGS_DIR}/, where pending entries live"
+            ),
+        )
+        .into());
+    }
     let inside = |path: &Path| -> std::io::Result<bool> {
         let location = resolved(path)?;
         Ok(location != prerelease_dir && location.starts_with(&prerelease_dir))
@@ -369,6 +380,36 @@ fn ensure_writes_outside_prerelease_dir(
         if inside(Path::new(path))? {
             return Err(ChangelogError::InvalidVersionFile(format!(
                 "{path}: {reason}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Writing to a pending entry would alter the very file the bundle moves, deletes, or keeps.
+fn ensure_outputs_are_not_entries(
+    changelog: &Path,
+    changelog_path: &str,
+    version_files: &[(&PathBuf, PathBuf)],
+    pending: &[(PathBuf, Entry)],
+) -> Result<(), ChangelogError> {
+    for (path, _) in pending {
+        let entry = resolved(path)?;
+        let reason = || format!("must not overwrite the pending entry {}", path.display());
+        if entry == changelog {
+            return Err(ChangelogError::InvalidChangelogPath(format!(
+                "{changelog_path}: {}",
+                reason()
+            )));
+        }
+        if let Some((file, _)) = version_files
+            .iter()
+            .find(|(_, location)| location == &entry)
+        {
+            return Err(ChangelogError::InvalidVersionFile(format!(
+                "{}: {}",
+                file.display(),
+                reason()
             )));
         }
     }
