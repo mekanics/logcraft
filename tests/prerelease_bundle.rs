@@ -996,13 +996,11 @@ fn bundle_pre_and_final_work_through_symlinks_outside_the_prerelease_directory()
     );
 }
 
-/// #137 R6: a pending entry that is not a regular file (here a FIFO, fed by a writer so
-/// `bundle` can read it) is refused before it is moved into `.changelogs/prerelease/`.
+/// #137 R6, ADR-016: a pending entry that is a FIFO is refused without being read, so
+/// `bundle` neither blocks on it nor moves it into `.changelogs/prerelease/`.
 #[cfg(unix)]
 #[test]
 fn bundle_pre_refuses_a_pending_entry_that_is_a_fifo() {
-    use std::io::Write;
-
     let dir = TempDir::new().unwrap();
     let root = dir.path();
     write_config(root, "version_files: [package.json]\n");
@@ -1015,25 +1013,43 @@ fn bundle_pre_refuses_a_pending_entry_that_is_a_fifo() {
             return;
         }
     }
-    // Each read of the FIFO blocks until a writer opens it, so feed it one entry per read
-    // for as long as it is there. The pause lets each reader see end-of-file first.
-    let feed = fifo.clone();
-    std::thread::spawn(move || {
-        while let Ok(mut writer) = fs::OpenOptions::new().write(true).open(&feed) {
-            let _ = writer.write_all(feat("Add feature A").as_bytes());
-            drop(writer);
-            std::thread::sleep(std::time::Duration::from_millis(200));
-        }
-    });
+    let before = snapshot(root);
 
-    assert_pre_refused_unchanged(
-        root,
-        &[
-            "IO error: .changelogs/20260101000001-a.yml is not a regular file; pending entries \
-           must be regular files to be carried into .changelogs/prerelease/. Replace it with \
-           a regular file, then run this again",
-        ],
-    );
+    let output = run_within_10s(root, &["bundle", "--pre", "rc"]);
+
+    assert_exit(&output, 1);
+    for needle in [".changelogs/20260101000001-a.yml", "not a regular file"] {
+        assert!(
+            stderr(&output).contains(needle),
+            "the error names {needle}, got: {}",
+            stderr(&output)
+        );
+    }
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
+/// Like `run`, but a run still going after 10 s is killed and fails the test, so a
+/// command that blocks (for example on a FIFO) fails instead of hanging CI.
+#[cfg(unix)]
+fn run_within_10s(dir: &Path, args: &[&str]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_logcraft"))
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn logcraft");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while child.try_wait().expect("poll logcraft").is_none() {
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("logcraft {args:?} still running after 10 s; killed it");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    child.wait_with_output().expect("collect logcraft output")
 }
 
 /// #137 R4: a final release with only carried entries refuses a changelog path inside

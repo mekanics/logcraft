@@ -483,6 +483,48 @@ mod tests {
         assert!(matches!(scanned[3].scanned, Scanned::MisnamedConfig));
     }
 
+    /// ADR-016: a FIFO entry is reported as unreadable without being opened, because a read
+    /// would block forever with no writer. A symlink to a regular entry still parses.
+    #[cfg(unix)]
+    #[test]
+    fn scan_entries_refuses_a_fifo_and_follows_a_symlink_to_a_regular_entry() {
+        let dir = write_files(&[("target.txt", VALID)]);
+        std::os::unix::fs::symlink("target.txt", dir.path().join("b-link.yml")).unwrap();
+        let fifo = dir.path().join("a-fifo.yml");
+        match std::process::Command::new("mkfifo").arg(&fifo).status() {
+            Ok(status) if status.success() => {}
+            other => {
+                eprintln!("skipped: mkfifo is unavailable ({other:?})");
+                return;
+            }
+        }
+
+        // A regression blocks on the FIFO, so scan on a thread and give up after 10 s.
+        let scan_dir = dir.path().to_path_buf();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(scan_entries(&scan_dir).map_err(|err| err.to_string()));
+        });
+        let scanned = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("scan_entries blocked on the FIFO")
+            .unwrap();
+
+        let names: Vec<_> = scanned
+            .iter()
+            .map(|s| s.path.file_name().unwrap().to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, vec!["a-fifo.yml", "b-link.yml"]);
+        match &scanned[0].scanned {
+            Scanned::Unparseable(message) => assert_eq!(message, "not a regular file"),
+            other => panic!("expected Unparseable, got {other:?}"),
+        }
+        match &scanned[1].scanned {
+            Scanned::Entry(entry) => assert_eq!(entry.title, "Fix it"),
+            other => panic!("expected Entry, got {other:?}"),
+        }
+    }
+
     /// T10: the one definition of an entry file name that scanning and `check --base` share.
     #[test]
     fn is_entry_file_name_accepts_yml_and_yaml_entries_only() {

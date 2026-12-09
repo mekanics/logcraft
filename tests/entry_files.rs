@@ -122,6 +122,42 @@ impl Sandbox {
             .output()
             .expect("spawn logcraft")
     }
+
+    /// Like `logcraft`, but a run still going after 10 s is killed and fails the test, so a
+    /// command that blocks (for example on a FIFO) fails instead of hanging CI.
+    fn logcraft_within_10s(&self, args: &[&str]) -> Output {
+        let mut child = self
+            .command(env!("CARGO_BIN_EXE_logcraft"), &self.repo())
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn logcraft");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while child.try_wait().expect("poll logcraft").is_none() {
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("logcraft {args:?} still running after 10 s; killed it");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        child.wait_with_output().expect("collect logcraft output")
+    }
+
+    /// Makes `relative` a FIFO, or returns false when `mkfifo` is unavailable.
+    fn mkfifo(&self, relative: &str) -> bool {
+        let path = self.repo().join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        match self.command("mkfifo", &self.repo()).arg(&path).status() {
+            Ok(status) if status.success() => true,
+            other => {
+                eprintln!("skipped: mkfifo is unavailable ({other:?})");
+                false
+            }
+        }
+    }
 }
 
 fn stdout(output: &Output) -> String {
@@ -329,4 +365,57 @@ fn unreadable_entries_error_text() {
         "  .changelogs/config.yaml: logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml"
     );
     assert_eq!(lines[3], FIX_HINT_MANY);
+}
+
+/// ADR-016: a FIFO in `.changelogs/` is an entry file that cannot be read. `check` and
+/// `list` report it by path instead of blocking on a read that never ends.
+#[cfg(unix)]
+#[test]
+fn check_and_list_report_a_fifo_entry_without_reading_it() {
+    let sandbox = Sandbox::bare();
+    sandbox.write(".changelogs/config.yml", CONFIG);
+    sandbox.write(VALID_PATH, VALID_ENTRY);
+    let fifo = ".changelogs/20260101000001-fifo.yml";
+    if !sandbox.mkfifo(fifo) {
+        return;
+    }
+
+    let check = sandbox.logcraft_within_10s(&["check"]);
+    assert_eq!(
+        check.status.code(),
+        Some(1),
+        "check: stdout: {}\nstderr: {}",
+        stdout(&check),
+        stderr(&check)
+    );
+    let report = format!("{}{}", stdout(&check), stderr(&check));
+    assert!(report.contains(fifo), "check must name {fifo}: {report}");
+    assert!(report.contains("not a regular file"), "{report}");
+
+    let list = sandbox.logcraft_within_10s(&["list"]);
+    assert_fails_naming(&list, fifo, "list");
+    let stderr = stderr(&list);
+    assert!(stderr.contains("entry file cannot be read"), "{stderr}");
+    assert!(stderr.contains("not a regular file"), "{stderr}");
+}
+
+/// ADR-016: a FIFO among carried entries in `.changelogs/prerelease/` fails `status` by
+/// path, like any carried entry that cannot be read.
+#[cfg(unix)]
+#[test]
+fn status_reports_a_fifo_carried_entry_without_reading_it() {
+    let sandbox = Sandbox::bare();
+    sandbox.write(".changelogs/config.yml", CONFIG);
+    sandbox.write(VALID_PATH, VALID_ENTRY);
+    let fifo = ".changelogs/prerelease/20260101000001-fifo.yml";
+    if !sandbox.mkfifo(fifo) {
+        return;
+    }
+
+    let status = sandbox.logcraft_within_10s(&["status"]);
+
+    assert_fails_naming(&status, fifo, "status");
+    let stderr = stderr(&status);
+    assert!(stderr.contains("entry file cannot be read"), "{stderr}");
+    assert!(stderr.contains("not a regular file"), "{stderr}");
 }
