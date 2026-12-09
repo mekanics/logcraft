@@ -76,7 +76,7 @@ fn read(dir: &Path, rel: &str) -> String {
 }
 
 /// Every file, directory and symlink under `dir` (outside `.git`), with file bytes and
-/// link targets. Symlinks are not followed.
+/// link targets. Symlinks are not followed, and special files such as FIFOs are not read.
 fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     fn walk(root: &Path, at: &Path, out: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
         for item in fs::read_dir(at).unwrap() {
@@ -93,8 +93,11 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
             } else if meta.is_dir() {
                 out.insert(rel, None);
                 walk(root, &path, out);
-            } else {
+            } else if meta.is_file() {
                 out.insert(rel, Some(fs::read(&path).unwrap()));
+            } else {
+                // A FIFO or other special file: reading it could block, so record its kind.
+                out.insert(rel, Some(b"special file".to_vec()));
             }
         }
     }
@@ -527,8 +530,9 @@ fn bundle_pre_keep_leaves_entries_pending() {
     assert!(!root.join(".changelogs/prerelease").exists());
 }
 
-/// #137 T137-15: a move onto the path where `bundle` writes the changelog is refused
-/// before anything is written, even though the target does not exist yet.
+/// #137 T137-15: a changelog path that is also a move target lies inside
+/// `.changelogs/prerelease/`, so it is refused before anything is written, even though
+/// the target does not exist yet.
 #[test]
 fn bundle_pre_refuses_to_move_an_entry_onto_the_changelog_path() {
     let dir = TempDir::new().unwrap();
@@ -544,9 +548,11 @@ fn bundle_pre_refuses_to_move_an_entry_onto_the_changelog_path() {
 
     assert_exit(&output, 1);
     assert!(
-        stderr(&output).contains(".changelogs/prerelease/a.yml")
-            && stderr(&output).contains(".changelogs/a.yml"),
-        "the error names both paths, got: {}",
+        stderr(&output).contains(
+            "Invalid changelog_path: .changelogs/prerelease/a.yml: must not be inside \
+             .changelogs/prerelease/, where carried entries live"
+        ),
+        "got: {}",
         stderr(&output)
     );
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
@@ -638,7 +644,8 @@ fn assert_pre_refused_unchanged(root: &Path, needles: &[&str]) {
 }
 
 /// #137 R4 (T137-15): a changelog path under a move target would make the target a
-/// directory, so the move fails after `CHANGELOG.md` and `package.json` were written.
+/// directory, so the move would fail after `CHANGELOG.md` and `package.json` were written.
+/// It lies inside `.changelogs/prerelease/`, so it is refused first.
 #[test]
 fn bundle_pre_refuses_a_changelog_path_under_a_move_target() {
     let dir = TempDir::new().unwrap();
@@ -653,14 +660,14 @@ fn bundle_pre_refuses_a_changelog_path_under_a_move_target() {
     assert_pre_refused_unchanged(
         root,
         &[
-            ".changelogs/prerelease/a.yml/CHANGELOG.md",
-            ".changelogs/a.yml",
+            "Invalid changelog_path: .changelogs/prerelease/a.yml/CHANGELOG.md: must not be \
+           inside .changelogs/prerelease/, where carried entries live",
         ],
     );
 }
 
-/// #137 R4 (T137-15): a changelog path through a symlinked directory is the move target
-/// once the link is resolved, so the move would overwrite the changelog it just wrote.
+/// #137 R4 (T137-15): a changelog path through a symlinked directory resolves inside
+/// `.changelogs/prerelease/`, even before that directory exists, so it is refused.
 #[cfg(unix)]
 #[test]
 fn bundle_pre_refuses_a_changelog_path_through_a_symlinked_alias() {
@@ -672,14 +679,19 @@ fn bundle_pre_refuses_a_changelog_path_through_a_symlinked_alias() {
     );
     write_package_json(root, "0.9.0");
     write_entry(root, "a.yml", &feat("Add feature A"));
-    fs::create_dir_all(root.join(".changelogs/prerelease")).unwrap();
     std::os::unix::fs::symlink(".changelogs/prerelease", root.join("alias")).unwrap();
 
-    assert_pre_refused_unchanged(root, &[".changelogs/prerelease/a.yml", ".changelogs/a.yml"]);
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "Invalid changelog_path: alias/a.yml: must not be inside .changelogs/prerelease/, \
+           where carried entries live",
+        ],
+    );
 }
 
-/// #137 R4 (T137-15): the same-location error names the configured changelog path, the
-/// one the user has to change, not only the move target it resolves to.
+/// #137 R4 (T137-15): the inside-prerelease error names the configured changelog path,
+/// the one the user has to change, not the path it resolves to.
 #[cfg(unix)]
 #[test]
 fn bundle_pre_names_the_configured_changelog_path_of_an_aliased_clash() {
@@ -697,15 +709,14 @@ fn bundle_pre_names_the_configured_changelog_path_of_an_aliased_clash() {
     assert_pre_refused_unchanged(
         root,
         &[
-            "alias/a.yml",
-            ".changelogs/prerelease/a.yml",
-            ".changelogs/a.yml",
+            "Invalid changelog_path: alias/a.yml: must not be inside .changelogs/prerelease/, \
+           where carried entries live",
         ],
     );
 }
 
 /// #137 R4 (T137-15): a changelog path that is a dangling symlink to a move target is
-/// written through the link, so the move would overwrite the changelog it just wrote.
+/// written through the link, so it resolves inside `.changelogs/prerelease/` and is refused.
 #[cfg(unix)]
 #[test]
 fn bundle_pre_refuses_a_dangling_changelog_symlink_to_a_move_target() {
@@ -723,9 +734,8 @@ fn bundle_pre_refuses_a_dangling_changelog_symlink_to_a_move_target() {
     assert_pre_refused_unchanged(
         root,
         &[
-            "NOTES.md",
-            ".changelogs/prerelease/a.yml",
-            ".changelogs/a.yml",
+            "Invalid changelog_path: NOTES.md: must not be inside .changelogs/prerelease/, \
+           where carried entries live",
         ],
     );
 }
@@ -805,9 +815,9 @@ fn bundle_final_names_a_regular_file_at_the_prerelease_path() {
     assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
 }
 
-/// #137 R4 (T137-15): a pending entry that is a symlink with a relative target would
+/// #137 R6 (T137-15): a pending entry that is a symlink with a relative target would
 /// dangle once moved into `.changelogs/prerelease/`, since the target is then resolved from
-/// there. The prerelease would succeed and the final bundle fail, so it is refused first.
+/// there. Moved entries must be regular files, so it is refused before any write.
 #[cfg(unix)]
 #[test]
 fn bundle_pre_refuses_an_entry_symlink_whose_relative_target_would_break() {
@@ -823,18 +833,18 @@ fn bundle_pre_refuses_an_entry_symlink_whose_relative_target_would_break() {
     assert_pre_refused_unchanged(
         root,
         &[
-            ".changelogs/e1.yml is a symbolic link whose relative target would break in \
-             .changelogs/prerelease/",
-            "replace it with a regular file",
+            "IO error: .changelogs/e1.yml is a symbolic link; pending entries must be regular \
+           files to be carried into .changelogs/prerelease/. Replace it with a copy of its \
+           target, then run this again",
         ],
     );
 }
 
-/// #137 R4 (T137-15): an entry symlink with an absolute target reads the same from
-/// `.changelogs/prerelease/`, so it is carried and the final release still lists it.
+/// #137 R6 (T137-15): an entry symlink with an absolute target is refused too: moved
+/// entries must be regular files, whatever the target.
 #[cfg(unix)]
 #[test]
-fn bundle_pre_carries_an_entry_symlink_with_an_absolute_target() {
+fn bundle_pre_refuses_an_entry_symlink_with_an_absolute_target() {
     let dir = TempDir::new().unwrap();
     let root = dir.path();
     write_config(root, "version_files: [package.json]\n");
@@ -845,14 +855,237 @@ fn bundle_pre_carries_an_entry_symlink_with_an_absolute_target() {
     std::os::unix::fs::symlink(root.join("shared/e1.yml"), root.join(".changelogs/e1.yml"))
         .unwrap();
 
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "IO error: .changelogs/e1.yml is a symbolic link; pending entries must be regular \
+           files to be carried into .changelogs/prerelease/",
+        ],
+    );
+}
+
+/// #137 R6 (T137-15): a pending entry that is a symlink to another pending entry would
+/// dangle once both move into `.changelogs/prerelease/`, so the prerelease succeeds and
+/// the final bundle fails. Moved entries must be regular files, whatever the target.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_refuses_an_entry_symlink_to_another_pending_entry() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "0.9.0");
+    write_entry(root, "20260101000002-b.yml", &fix("Fix crash B"));
+    std::os::unix::fs::symlink(
+        root.join(".changelogs/20260101000002-b.yml"),
+        root.join(".changelogs/20260101000001-a.yml"),
+    )
+    .unwrap();
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "IO error: .changelogs/20260101000001-a.yml is a symbolic link; pending entries \
+           must be regular files to be carried into .changelogs/prerelease/. Replace it \
+           with a copy of its target, then run this again",
+        ],
+    );
+}
+
+/// #137 R4: a changelog inside `.changelogs/prerelease/` would be read back as a carried
+/// entry, so `check` and the final bundle fail after the prerelease succeeded.
+#[test]
+fn bundle_pre_refuses_a_changelog_path_inside_the_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [package.json]\nchangelog_path: .changelogs/prerelease/history.yml\n",
+    );
+    write_package_json(root, "0.9.0");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "Invalid changelog_path: .changelogs/prerelease/history.yml: must not be inside \
+           .changelogs/prerelease/, where carried entries live",
+        ],
+    );
+}
+
+/// #137 R4: a version file inside `.changelogs/prerelease/` is refused like a changelog
+/// path there, before anything is written.
+#[test]
+fn bundle_pre_refuses_a_version_file_inside_the_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [.changelogs/prerelease/package.json]\n",
+    );
+    fs::create_dir_all(root.join(".changelogs/prerelease")).unwrap();
+    write_package_json(&root.join(".changelogs/prerelease"), "0.9.0");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "Invalid version file: .changelogs/prerelease/package.json: must not be inside \
+           .changelogs/prerelease/, where carried entries live",
+        ],
+    );
+}
+
+/// #137 R4: the final bundle moves nothing, but a changelog it writes inside
+/// `.changelogs/prerelease/` would still be read as a carried entry by the next command.
+#[test]
+fn bundle_final_refuses_a_changelog_path_inside_the_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [package.json]\nchangelog_path: .changelogs/prerelease/history.yml\n",
+    );
+    write_package_json(root, "0.9.0");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(
+            "Invalid changelog_path: .changelogs/prerelease/history.yml: must not be inside \
+             .changelogs/prerelease/, where carried entries live"
+        ),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
+/// #137 R4: the inside-prerelease rule compares resolved paths, so a symlinked
+/// `.changelogs/prerelease` directory and a symlinked changelog path outside it still
+/// round-trip through a prerelease and the final release.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_and_final_work_through_symlinks_outside_the_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [package.json]\nchangelog_path: NOTES.md\n",
+    );
+    write_package_json(root, "0.9.0");
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+    fs::create_dir_all(root.join("carried")).unwrap();
+    fs::create_dir_all(root.join("docs")).unwrap();
+    std::os::unix::fs::symlink("../carried", root.join(".changelogs/prerelease")).unwrap();
+    std::os::unix::fs::symlink("docs/CHANGELOG.md", root.join("NOTES.md")).unwrap();
+
     let pre = run(root, &["bundle", "--pre", "rc"]);
     assert_exit(&pre, 0);
-    assert_eq!(carried_names(root), names(&["e1.yml"]));
+    assert_eq!(carried_names(root), names(&["20260101000001-a.yml"]));
 
+    write_entry(root, "20260101000002-b.yml", &fix("Fix crash B"));
     let fin = run(root, &["bundle"]);
     assert_exit(&fin, 0);
     assert_eq!(
-        listed(&read(root, "CHANGELOG.md"), "0.10.0"),
-        vec!["Add feature A".to_string()]
+        sorted(listed(&read(root, "docs/CHANGELOG.md"), "0.10.0")),
+        names(&["Add feature A", "Fix crash B"])
+    );
+}
+
+/// #137 R6: a pending entry that is not a regular file (here a FIFO, fed by a writer so
+/// `bundle` can read it) is refused before it is moved into `.changelogs/prerelease/`.
+#[cfg(unix)]
+#[test]
+fn bundle_pre_refuses_a_pending_entry_that_is_a_fifo() {
+    use std::io::Write;
+
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(root, "version_files: [package.json]\n");
+    write_package_json(root, "0.9.0");
+    let fifo = root.join(".changelogs/20260101000001-a.yml");
+    match Command::new("mkfifo").arg(&fifo).status() {
+        Ok(status) if status.success() => {}
+        other => {
+            eprintln!("skipped: mkfifo is unavailable ({other:?})");
+            return;
+        }
+    }
+    // Each read of the FIFO blocks until a writer opens it, so feed it one entry per read
+    // for as long as it is there. The pause lets each reader see end-of-file first.
+    let feed = fifo.clone();
+    std::thread::spawn(move || {
+        while let Ok(mut writer) = fs::OpenOptions::new().write(true).open(&feed) {
+            let _ = writer.write_all(feat("Add feature A").as_bytes());
+            drop(writer);
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    });
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "IO error: .changelogs/20260101000001-a.yml is not a regular file; pending entries \
+           must be regular files to be carried into .changelogs/prerelease/. Replace it with \
+           a regular file, then run this again",
+        ],
+    );
+}
+
+/// #137 R4: a final release with only carried entries refuses a changelog path inside
+/// `.changelogs/prerelease/` before it reads the misplaced changelog there as an entry.
+#[test]
+fn bundle_final_refuses_an_existing_changelog_inside_the_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [package.json]\nchangelog_path: .changelogs/prerelease/history.yml\n",
+    );
+    write_package_json(root, "1.0.0-rc.1");
+    write_carried(root, "20260101000001-a.yml", &feat("Add feature A"));
+    fs::write(
+        root.join(".changelogs/prerelease/history.yml"),
+        "# Changelog\n\n## [1.0.0-rc.1] - 2026-01-01\n\n### Features\n\n- Add feature A\n",
+    )
+    .unwrap();
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle"]);
+
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains(
+            "Invalid changelog_path: .changelogs/prerelease/history.yml: must not be inside \
+             .changelogs/prerelease/, where carried entries live"
+        ),
+        "got: {}",
+        stderr(&output)
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
+}
+
+/// #137 R4: a version file configured inside an absent `.changelogs/prerelease/` is
+/// refused for where it lies, not reported as a missing file.
+#[test]
+fn bundle_pre_refuses_a_version_file_inside_an_absent_prerelease_directory() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_config(
+        root,
+        "version_files: [.changelogs/prerelease/package.json]\n",
+    );
+    write_entry(root, "20260101000001-a.yml", &feat("Add feature A"));
+
+    assert_pre_refused_unchanged(
+        root,
+        &[
+            "Invalid version file: .changelogs/prerelease/package.json: must not be inside \
+           .changelogs/prerelease/, where carried entries live",
+        ],
     );
 }
