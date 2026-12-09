@@ -1,7 +1,8 @@
 //! `bundle` with `commit: true` refuses to commit next to unrelated dirty files.
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use tempfile::TempDir;
@@ -77,4 +78,86 @@ fn bundle_commit_refuses_an_unstaged_file_listed_first_by_git_status() {
     assert_eq!(git(root, &["log", "-1", "--format=%s"]).trim(), "init");
     assert_eq!(git(root, &["status", "--porcelain"]), " M .CHANGELOG.md\n");
     assert!(!root.join("CHANGELOG.md").exists());
+}
+
+/// Every file and directory under `dir` (outside `.git`), with file bytes.
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    fn walk(root: &Path, at: &Path, out: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
+        for item in fs::read_dir(at).unwrap() {
+            let path = item.unwrap().path();
+            let rel = path.strip_prefix(root).unwrap().to_path_buf();
+            if rel == Path::new(".git") {
+                continue;
+            }
+            if fs::symlink_metadata(&path).unwrap().is_dir() {
+                out.insert(rel, None);
+                walk(root, &path, out);
+            } else {
+                out.insert(rel, Some(fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// #137 R4 (T137-10): a staged rename onto the changelog path also deletes its source.
+/// The destination is a path bundle writes, but the source is an unrelated change that
+/// the release commit must not carry.
+#[test]
+fn bundle_commit_refuses_a_staged_rename_whose_source_is_unrelated() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".changelogs")).unwrap();
+    fs::write(
+        root.join(".changelogs/config.yml"),
+        "current_version: \"0.9.0\"\ncommit: true\nchangelog_path: CHANGE LOG.md\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".changelogs/20260101000001-a.yml"),
+        "title: Add feature A\ntype: feat\nbump: minor\n",
+    )
+    .unwrap();
+    fs::write(root.join("old with spaces.txt"), "old notes\n").unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["config", "user.email", "test@example.com"]);
+    git(root, &["config", "user.name", "Test"]);
+    git(root, &["config", "commit.gpgsign", "false"]);
+    git(root, &["config", "core.hooksPath", "/dev/null"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "init"]);
+    git(root, &["mv", "old with spaces.txt", "CHANGE LOG.md"]);
+    let status = git(root, &["status", "--porcelain"]);
+    assert_eq!(status, "R  \"old with spaces.txt\" -> \"CHANGE LOG.md\"\n");
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let before = snapshot(root);
+
+    let output = run(root, &["bundle"]);
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("unrelated dirty files: old with spaces.txt"),
+        "got: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        git(root, &["rev-parse", "HEAD"]),
+        head,
+        "nothing is committed"
+    );
+    assert_eq!(
+        git(root, &["status", "--porcelain"]),
+        status,
+        "the index is unchanged"
+    );
+    assert_eq!(snapshot(root), before, "a refused bundle changes nothing");
 }
