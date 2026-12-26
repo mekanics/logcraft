@@ -16,7 +16,7 @@ The website is one static site in `website/`, built with **Astro and Starlight**
 - **Deploy source**: the latest `vX.Y.Z` tag, as the [content book](content-book.md#decisions-this-book-makes) decides. Deploys run after the Release workflow succeeds, or by hand.
 - **PR checks**: build, `astro check`, an offline link check (lychee), and axe in both light and dark themes.
 
-Versions, checked on 2026-12-07 with `npm view`, `gh api …/releases/latest`, and the spike below:
+Versions, checked on 2026-12-07 (pnpm on 2026-12-26) with `npm view`, `gh api …/releases/latest`, and the spike below:
 
 | Piece | Version | Role |
 | --- | --- | --- |
