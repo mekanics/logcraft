@@ -111,7 +111,7 @@ impl PathPolicy {
                     pattern.trim()
                 )
             };
-            let pattern = cwd_relative(pattern).map_err(&invalid)?;
+            let pattern = cwd_relative(pattern).map_err(invalid)?;
             let glob = GlobBuilder::new(pattern)
                 .literal_separator(true)
                 .build()

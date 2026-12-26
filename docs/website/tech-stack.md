@@ -435,7 +435,7 @@ Do not mark the Website check as required in branch protection. It is path-filte
 {
   "matchFileNames": ["website/**"],
   "matchUpdateTypes": ["patch"],
-  "matchPackageNames": ["*", "!astro", "!@astrojs/**"],
+  "matchPackageNames": ["!astro", "!@astrojs/**"],
   "automerge": true, "automergeType": "pr", "automergeStrategy": "squash"
 },
 {

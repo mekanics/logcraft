@@ -16,11 +16,12 @@
     "**/.config/mise/locks/**",
     ".github/workflows/release.yml"
   ],
-  "rust": {
-    "enabled": true
-  },
   "commitBody": "Changelog: skip",
   "packageRules": [
+    {
+      "matchCategories": ["rust"],
+      "enabled": true
+    },
     {
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
@@ -49,7 +50,7 @@
     {
       "matchFileNames": ["website/**"],
       "matchUpdateTypes": ["patch"],
-      "matchPackageNames": ["*", "!astro", "!@astrojs/**"],
+      "matchPackageNames": ["!astro", "!@astrojs/**"],
       "automerge": true,
       "automergeType": "pr",
       "automergeStrategy": "squash"
