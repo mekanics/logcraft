@@ -17,7 +17,8 @@ pub struct CheckArgs {
 }
 
 /// Exit 0 when release-ready, 1 when a rule fails (the report is on stdout), 2 when it could
-/// not decide (nothing on stdout).
+/// not decide (nothing on stdout). A failed text report ends with its own `FAILED:` line; a
+/// failed JSON report has no line for a person, so `main` prints one on stderr.
 pub fn run(args: CheckArgs) -> Result<(), ChangelogError> {
     let output = compute(&args).map_err(cannot_check)?;
 
@@ -30,7 +31,10 @@ pub fn run(args: CheckArgs) -> Result<(), ChangelogError> {
     if output.ok {
         Ok(())
     } else {
-        Err(ChangelogError::CheckFailed(output.problem_count()))
+        Err(ChangelogError::CheckFailed {
+            problems: output.problem_count(),
+            summarized: matches!(args.format, OutputFormat::Text),
+        })
     }
 }
 

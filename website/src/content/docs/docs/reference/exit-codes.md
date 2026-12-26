@@ -28,7 +28,7 @@ Errors go to stderr, prefixed with `Error: ` for logcraft's own errors and `erro
 | Code | Meaning | stdout |
 | --- | --- | --- |
 | 0 | Release-ready: every entry is valid, and the entry requirement is `not_required`, `satisfied`, or `skipped` | The report |
-| 1 | A rule failed: an entry has a problem, or a required entry is `missing` | The report, in text or JSON |
+| 1 | A rule failed: an entry has a problem, or a required entry is `missing` | The report, in text or JSON. The text report ends with `FAILED: <n> problem(s)` and stderr is empty; with `--format json`, stderr adds `Error: check failed: <n> problem(s)` |
 | 2 | `check` could not decide, so it does not pass | Empty |
 
 `check` exits 2 when the config is invalid, a glob in `entry_required.paths` is invalid, absolute, or contains `..`, or, with `--base`, when git cannot run, the directory is not a git repository, the base ref is unknown, or the clone is shallow and has no merge base. `--allow-missing` without `--base` is also exit 2.

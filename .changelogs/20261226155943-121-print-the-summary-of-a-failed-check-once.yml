@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.3.0/schemas/entry.schema.json
+title: 'Print the summary of a failed check once: the text report ends with its FAILED line and stderr stays empty'
+type: fix
+bump: patch
+author: Alexandre Joly
+issue_ref: '#121'

@@ -124,7 +124,6 @@ These changes need a changelog entry and none was added:
 Add one with: logcraft gen --title "<what changed for users>" --type <feat|fix|breaking|chore|docs>
 Or add a `Changelog: skip` trailer to a commit in the range.
 FAILED: 1 problem(s)
-Error: check failed: 1 problem(s)
 
 $ logcraft gen --title "Greet users by name" --type feat
 Created .changelogs/20261207140529-1-greet-users-by-name.yml
@@ -345,7 +344,6 @@ $ logcraft check
 .changelogs/bad-two.yml: bump `patch` is lower than the default `major` for type `breaking`
 .changelogs/config.yaml: logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml
 FAILED: 5 problem(s)
-Error: check failed: 5 problem(s)
 # exit 1
 ```
 

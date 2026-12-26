@@ -132,7 +132,6 @@ These changes need a changelog entry and none was added:
 Add one with: logcraft gen --title "<what changed for users>" --type <feat|fix|breaking|chore|docs>
 Or add a `Changelog: skip` trailer to a commit in the range.
 FAILED: 1 problem(s)
-Error: check failed: 1 problem(s)
 ```
 
 With `--format json`, the same failure reports `"status": "missing"` and the matching paths:

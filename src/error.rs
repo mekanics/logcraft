@@ -90,9 +90,10 @@ pub enum ChangelogError {
     #[error("{0}")]
     MissingFlags(MissingFlags),
 
-    /// `check` found problems; the report is already on stdout.
-    #[error("check failed: {0} problem(s)")]
-    CheckFailed(usize),
+    /// `check` found problems; the report is already on stdout. `summarized` is true when
+    /// that report ends with its own summary line (the text format), so stderr stays empty.
+    #[error("check failed: {problems} problem(s)")]
+    CheckFailed { problems: usize, summarized: bool },
 
     /// `check` could not decide, so it must not pass.
     #[error("cannot check: {0}")]
@@ -163,6 +164,17 @@ fn unreadable_entries_message(files: &[(PathBuf, String)]) -> String {
 }
 
 impl ChangelogError {
+    /// True when the command already told the user on stdout, so `main` prints no `Error:` line.
+    pub fn already_reported(&self) -> bool {
+        matches!(
+            self,
+            ChangelogError::CheckFailed {
+                summarized: true,
+                ..
+            }
+        )
+    }
+
     /// 2 when the invocation was incomplete or `check` could not decide, 1 for every other failure.
     pub fn exit_code(&self) -> i32 {
         match self {

@@ -352,6 +352,26 @@ fn text_report_names_paths_remedy_and_opt_out() {
     assert!(text.contains("Changelog: skip"), "{text}");
 }
 
+/// #121: the text report ends with its own `FAILED:` line, so stderr does not repeat the
+/// summary. With `--format json` stderr keeps it (`unparseable_entry_fails`).
+#[test]
+fn text_failure_prints_its_summary_once() {
+    let sandbox = Sandbox::bare();
+    sandbox.write(".changelogs/20260101000000-a.yml", "title: [unclosed\n");
+
+    let output = sandbox.logcraft(&["check"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let (out, err) = (stdout(&output), stderr(&output));
+    assert!(out.ends_with("FAILED: 1 problem(s)\n"), "{out}");
+    assert_eq!(err, "", "stdout already ends with the summary: {out}");
+    assert_eq!(
+        format!("{out}{err}").matches("1 problem(s)").count(),
+        1,
+        "stdout: {out}\nstderr: {err}"
+    );
+}
+
 /// T10
 #[test]
 fn src_change_with_an_added_entry_passes() {

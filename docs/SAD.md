@@ -123,7 +123,9 @@ them.
   dispatch to exactly one command function, map `Err` to `eprintln!` + exit 2
   for a missing-flag invocation (`MissingFlags`) or a `check` that could not
   decide (`CannotCheck`), and exit 1 for every other error, including a
-  failed check (`CheckFailed`).
+  failed check (`CheckFailed`). An error the command already reported on
+  stdout (`already_reported()`: a failed text `check`) exits without the
+  `eprintln!`.
 - **Interfaces**: the process boundary — argv in, exit code out.
 - **Data ownership**: none. It owns no state beyond the parsed arguments.
 
@@ -323,8 +325,9 @@ them.
   version, version-file, git, and IO failures, with `#[from]` conversions for `io::Error`,
   `serde_yaml::Error`, and `serde_json::Error`.
 - **Interfaces**: the `Result` type of every fallible function in the crate,
-  and `ChangelogError::exit_code()` (2 for `MissingFlags` and `CannotCheck`, 1
-  otherwise, including `CheckFailed`).
+  `ChangelogError::exit_code()` (2 for `MissingFlags` and `CannotCheck`, 1
+  otherwise, including `CheckFailed`), and `ChangelogError::already_reported()`
+  (true for a `CheckFailed` whose text report ended with its `FAILED:` line).
 
 ## Data Flow
 
@@ -460,7 +463,10 @@ empty, and an infrastructure failure is `CannotCheck` (exit 2) before any print.
    absent, then `requirement(policy, changes, allow_missing)`.
 4. `CheckOutput::new` sets `ok` when no entry has a problem and the
    requirement is not `Missing`. Render (text or JSON), print, and return
-   `CheckFailed(n)` when not ok.
+   `CheckFailed { problems, summarized }` when not ok. `summarized` is true in
+   text format, where the report's last line is the summary, so `main` prints
+   no `Error:` line; in JSON format `main` prints `Error: check failed: …` on
+   stderr.
 
 ### `logcraft version` / `logcraft status` — previewing
 
