@@ -141,9 +141,11 @@ them.
   which names the accepted values. There is no fallback.
 - **Data ownership**: none — every module loads what it needs and drops it.
 - **Note**: this is the only layer permitted to write to stdout. A failure
-  returns before that print, so stdout stays empty. `bundle` is the only
-  module that writes the changelog file and that calls `VersionFiles::write`,
-  and only on the text path; `init` is the only module that writes config.
+  returns before that print, so stdout stays empty; the one exception is a
+  failed `check`, which prints its report and then returns `CheckFailed`.
+  `bundle` is the only module that writes the changelog file and that calls
+  `VersionFiles::write`, and only on the text path; `init` is the only module
+  that writes config.
 
 ### `config.rs` — configuration
 

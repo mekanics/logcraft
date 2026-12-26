@@ -12,7 +12,7 @@ next:
 
 Every command exits 0 on success, 1 on an error you fix in the repository, and 2 on a usage error or a missing flag; `check` also uses 2 when it could not check.
 
-Errors go to stderr, prefixed with `Error: ` for logcraft's own errors and `error: ` for errors in the command line itself. Exit codes are a stable contract; message text is not.
+Errors go to stderr, prefixed with `Error: ` for logcraft's own errors and `error: ` for errors in the command line itself. One failure prints nothing on stderr: a failed `check` in text format, whose report on stdout already ends with `FAILED: <n> problem(s)`. Exit codes are a stable contract; message text is not.
 
 ## Summary
 
