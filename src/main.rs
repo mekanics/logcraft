@@ -219,7 +219,9 @@ fn main() {
     };
 
     if let Err(e) = result {
-        eprintln!("Error: {}", e);
+        if !e.already_reported() {
+            eprintln!("Error: {}", e);
+        }
         process::exit(e.exit_code());
     }
 }

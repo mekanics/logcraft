@@ -55,7 +55,6 @@ hero:
       Add one with: logcraft gen --title "<what changed for users>" --type <feat|fix|breaking|chore|docs>
       Or add a `Changelog: skip` trailer to a commit in the range.
       FAILED: 1 problem(s)
-      Error: check failed: 1 problem(s)
 
       $ logcraft gen --title "Greet users by name" --type feat
       Created .changelogs/20261207140529-1-greet-users-by-name.yml

@@ -12,7 +12,7 @@ next:
 
 Every command exits 0 on success, 1 on an error you fix in the repository, and 2 on a usage error or a missing flag; `check` also uses 2 when it could not check.
 
-Errors go to stderr, prefixed with `Error: ` for logcraft's own errors and `error: ` for errors in the command line itself. Exit codes are a stable contract; message text is not.
+Errors go to stderr, prefixed with `Error: ` for logcraft's own errors and `error: ` for errors in the command line itself. One failure prints nothing on stderr: a failed `check` in text format, whose report on stdout already ends with `FAILED: <n> problem(s)`. Exit codes are a stable contract; message text is not.
 
 ## Summary
 
@@ -28,7 +28,7 @@ Errors go to stderr, prefixed with `Error: ` for logcraft's own errors and `erro
 | Code | Meaning | stdout |
 | --- | --- | --- |
 | 0 | Release-ready: every entry is valid, and the entry requirement is `not_required`, `satisfied`, or `skipped` | The report |
-| 1 | A rule failed: an entry has a problem, or a required entry is `missing` | The report, in text or JSON |
+| 1 | A rule failed: an entry has a problem, or a required entry is `missing` | The report, in text or JSON. The text report ends with `FAILED: <n> problem(s)` and stderr is empty; with `--format json`, stderr adds `Error: check failed: <n> problem(s)` |
 | 2 | `check` could not decide, so it does not pass | Empty |
 
 `check` exits 2 when the config is invalid, a glob in `entry_required.paths` is invalid, absolute, or contains `..`, or, with `--base`, when git cannot run, the directory is not a git repository, the base ref is unknown, or the clone is shallow and has no merge base. `--allow-missing` without `--base` is also exit 2.
