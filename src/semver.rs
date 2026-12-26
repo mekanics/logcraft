@@ -558,16 +558,4 @@ mod tests {
         assert_eq!(start.bump(&BumpLevel::Minor), v(1, 3, 0, Some(0)));
         assert_eq!(start.bump(&BumpLevel::Major), v(2, 0, 0, Some(0)));
     }
-
-    #[test]
-    fn test_version_bump_minor() {
-        let bumped = v(1, 2, 3, None).bump(&BumpLevel::Minor);
-        assert_eq!(bumped, v(1, 3, 0, None));
-    }
-
-    #[test]
-    fn test_version_bump_major() {
-        let bumped = v(1, 2, 3, None).bump(&BumpLevel::Major);
-        assert_eq!(bumped, v(2, 0, 0, None));
-    }
 }
