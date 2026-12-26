@@ -88,7 +88,7 @@ As of 2026-12-07 the GitHub API reports `mekanics/logcraft` as public, so GitHub
 
 ### D1: One site in `website/`
 
-Astro 7.4.14 with `@astrojs/starlight` 0.43.2, Node 24, pnpm 10.34.9. Marketing pages are Astro pages with their own layout, and their copy lives in a `pages` content collection. Docs pages are plain `.md` in Starlight's collection under `/docs/`. One `tokens.css` from the chosen design drives both halves. A mapping file sets Starlight's `--sl-*` properties per theme. Only `Header` and `Footer` are overridden, with the components the marketing layout uses.
+Astro 7.4.14 with `@astrojs/starlight` 0.43.2, Node 24, pnpm 12.31.0 (10.34.9 until 2026-12-26). Marketing pages are Astro pages with their own layout, and their copy lives in a `pages` content collection. Docs pages are plain `.md` in Starlight's collection under `/docs/`. One `tokens.css` from the chosen design drives both halves. A mapping file sets Starlight's `--sl-*` properties per theme. Only `Header` and `Footer` are overridden, with the components the marketing layout uses.
 
 ### D2: Agent output is ours, not a plugin's
 
@@ -157,5 +157,5 @@ No domain is chosen yet. `website/site.config.mjs` reads `SITE_URL` (the workflo
 - The full plan is in [`docs/website/tech-stack.md`](../website/tech-stack.md): layout, theming map, workflow outline with pinned SHAs, Renovate rules, risks.
 - A spike on 2026-12-07 (in `/tmp`, not in the repository) built the stack with the versions above. It verified the twins, `llms.txt`, the alternate links, Pagefind search from a non-Starlight page, the sitemap, lychee, two-theme axe, and `astro check`. It found the anchor noise in `starlight-llms-txt`, broken relative links in twins, a 404 alternate link, and light-mode contrast and scrollable-`<pre>` failures. All are fixed in the design.
 - Pitfalls: `BASE_URL` has a trailing slash only with `trailingSlash: 'always'`. `build.format: 'file'` makes Starlight write `.html` into links. Astro's content cache keeps rendered Markdown across config changes.
-- Out of scope: the custom domain (open), the site's copy (the content book), the README's future scope, machine-readable schemas for JSON output, and a pnpm major upgrade.
+- Out of scope: the custom domain (open), the site's copy (the content book), the README's future scope, machine-readable schemas for JSON output, and a pnpm major upgrade (done separately on 2026-12-26).
 - When accepted, add this ADR to the list in [`docs/SAD.md`](../SAD.md#adr-references).
