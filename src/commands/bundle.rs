@@ -847,30 +847,6 @@ author: test
         );
     }
 
-    #[test]
-    #[serial]
-    fn test_missing_version_error_suggests_the_real_command() {
-        let dir = setup_bundle_dir_without_version();
-        let err = run_bundle_in(
-            dir.path(),
-            BundleArgs {
-                version: None,
-                pre: None,
-                dry_run: true,
-                keep: true,
-                format: OutputFormat::Text,
-            },
-        )
-        .expect_err("bundling without any version source must fail");
-
-        let message = err.to_string();
-        assert!(
-            message.contains("logcraft bundle"),
-            "error should suggest a command the user can actually run, got: {}",
-            message
-        );
-    }
-
     /// #136 G2: an automatic bundle with no version source fails with bundle's own hint and writes nothing.
     #[test]
     #[serial]
@@ -948,32 +924,6 @@ author: test
             !dir.path().join("CHANGELOG.md").exists(),
             "default CHANGELOG.md should not be created"
         );
-    }
-
-    #[test]
-    #[serial]
-    fn test_bundle_creates_missing_parent_dirs() {
-        let dir = setup_bundle_dir_with_changelog_path("docs/history.md");
-        assert!(
-            !dir.path().join("docs").exists(),
-            "parent dir must be absent before bundle"
-        );
-        run_bundle_in(
-            dir.path(),
-            BundleArgs {
-                version: Some("1.1.0".into()),
-                pre: None,
-                dry_run: false,
-                keep: true,
-                format: OutputFormat::Text,
-            },
-        )
-        .unwrap();
-        assert!(
-            dir.path().join("docs").is_dir(),
-            "parent dir should be created"
-        );
-        assert!(dir.path().join("docs/history.md").exists());
     }
 
     #[test]

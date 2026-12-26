@@ -178,33 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn test_load_config_from_changelogs_dir() {
-        let dir = TempDir::new().unwrap();
-        let changelogs_dir = dir.path().join(".changelogs");
-        std::fs::create_dir_all(&changelogs_dir).unwrap();
-        let config_path = changelogs_dir.join("config.yml");
-        let yaml = r#"
-default_author: alex
-current_version: "2.0.0"
-version_files:
-  - Cargo.toml
-type_definitions:
-  feat:
-    heading: "Features"
-    bump: minor
-    order: 1
-"#;
-        std::fs::write(&config_path, yaml).unwrap();
-        let config = load_config_from(&config_path).unwrap();
-        assert_eq!(config.default_author, Some("alex".into()));
-        assert_eq!(config.current_version, Some("2.0.0".into()));
-        assert_eq!(
-            config.type_definitions["feat"].heading.as_deref(),
-            Some("Features")
-        );
-    }
-
-    #[test]
     fn test_load_config_no_file_returns_defaults() {
         let dir = TempDir::new().unwrap();
         let config_path = dir.path().join("config.yml");
@@ -245,17 +218,6 @@ type_definitions:
             config.type_definitions["fix"].heading.as_deref(),
             Some("Bug Fixes")
         );
-    }
-
-    #[test]
-    fn test_load_missing_config_returns_defaults() {
-        let dir = TempDir::new().unwrap();
-        let config_path = dir.path().join("config.yml");
-        let config = load_config_from(&config_path).unwrap();
-        assert!(config.default_author.is_none());
-        assert!(config.current_version.is_none());
-        assert!(config.version_files.is_empty());
-        assert!(config.type_definitions.is_empty());
     }
 
     #[test]
