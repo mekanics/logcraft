@@ -16,12 +16,12 @@ The website is one static site in `website/`, built with **Astro and Starlight**
 - **Deploy source**: the latest `vX.Y.Z` tag, as the [content book](content-book.md#decisions-this-book-makes) decides. Deploys run after the Release workflow succeeds, or by hand.
 - **PR checks**: build, `astro check`, an offline link check (lychee), and axe in both light and dark themes.
 
-Versions, checked on 2026-12-07 with `npm view`, `gh api …/releases/latest`, and the spike below:
+Versions, checked on 2026-12-07 (pnpm on 2026-12-26) with `npm view`, `gh api …/releases/latest`, and the spike below:
 
 | Piece | Version | Role |
 | --- | --- | --- |
 | Node | 24 (24.22.3 local) | Runtime |
-| pnpm | 10.34.9 (`packageManager`) | Package manager. Latest is 12.26.0; see [Risks](#risks) |
+| pnpm | 12.31.0 (`packageManager`) | Package manager. Upgraded from 10.34.9 on 2026-12-26; see [Risks](#risks) |
 | `astro` | 7.4.14 | Site framework (Vite 8 / Rolldown, Rust compiler) |
 | `@astrojs/starlight` | 0.43.2 | Docs theme. Peer: `astro ^7.2.10` |
 | `pagefind` | 1.6.0 | Search. A Starlight dependency, not declared directly |
@@ -72,8 +72,8 @@ As built (design A, 2026-12-07):
 
 ```text
 website/
-  package.json            # "packageManager": "pnpm@10.34.9", "engines": { "node": ">=24" }
-  pnpm-lock.yaml
+  package.json            # "packageManager": "pnpm@12.31.0", "engines": { "node": ">=24" }
+  pnpm-lock.yaml          # two YAML documents: pnpm itself, then the site's dependencies
   .node-version           # 24
   site.config.mjs         # SITE_URL -> site, base. The one place the site root is set
   astro.config.mjs        # site, base, trailingSlash: 'always', Sätteri plugins, Starlight config
@@ -282,7 +282,7 @@ The accessibility check runs both themes, so a mapping that fails contrast in ei
 Run from `website/`:
 
 ```sh
-pnpm install                 # needs Node 24, pnpm 10.34.9
+pnpm install                 # needs Node 24, pnpm 12.31.0
 pnpm dev                     # sync-content, then astro dev on http://localhost:4321/logcraft/
 pnpm check                   # sync-content, then astro check
 pnpm build                   # sync-content, then astro build -> dist/ (Pagefind runs here)
@@ -531,7 +531,7 @@ Nothing in the content changes: authored Markdown uses root paths (`/docs/quicks
 6. **The project-site path breaks root conventions** (`/llms.txt`, `/robots.txt`) until a custom domain exists. See [URL structure](#url-structure).
 7. **`.md` as `text/markdown`.** Third-party PRs report that ChatGPT's fetcher rejects `text/markdown` from Pages. `llms.txt` and `llms-full.txt` are `.txt`, so the index and the full text still load. Not verified here.
 8. **TypeScript 7 is blocked.** `@astrojs/check` 0.9.12 accepts TypeScript 5 or 6 only. Pinned to 6.0.3 with a Renovate `allowedVersions` rule.
-9. **pnpm is two majors behind.** 10.34.9 matches the local toolchain. pnpm 12.26.0 is current, and Renovate will propose it through `packageManager`. Upgrade deliberately, as separate scope.
+9. **A pnpm bump must update the lockfile too.** pnpm 12 records its own version and checksums in the first document of `pnpm-lock.yaml`. If `packageManager` changes without it, `pnpm install --frozen-lockfile` fails in CI. Renovate updates both. For a bump by hand, run `pnpm install --lockfile-only` in `website/` and commit both files.
 10. **axe `experimental` rules are disabled.** One of them (`label-content-name-mismatch`) fails on Starlight's search button. Report it upstream rather than override the component.
 11. **The content cache can hide config changes locally.** CI always builds clean.
 
