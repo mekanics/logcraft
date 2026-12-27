@@ -364,6 +364,9 @@ function writePackages(packagesDir, { version, binaries }) {
       description,
       os: [os],
       cpu: [cpu],
+      // The static musl build runs on every Linux. It has to say so: pnpm 11.6 and later takes a
+      // missing libc from the package name, and skips "-musl" on glibc systems.
+      ...(os === "linux" && { libc: ["glibc", "musl"] }),
       preferUnplugged: true,
       ...SHARED_FIELDS,
     };
