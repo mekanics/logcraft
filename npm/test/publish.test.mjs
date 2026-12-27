@@ -31,7 +31,7 @@ const { main, targets } = JSON.parse(
 );
 // The main package first: its tarball then also comes first in the directory.
 const NAMES = [main, ...Object.values(targets).map((target) => target.package)];
-const NOT_FOUND = { status: 1, stdout: "", stderr: "npm error code E404\nnpm error 404 Not Found\n" };
+const NOT_FOUND = { status: 1, stdout: "", stderr: "npm error code E404\n" };
 const OK = { status: 0, stdout: "", stderr: "" };
 
 function tempDir(t) {
@@ -550,6 +550,28 @@ test("every lookup has a log folder of its own, which is removed afterwards", (t
   assert.throws(() => publish({ dir, tag: "latest", run: npm.run }), /npm broke/);
   assert.equal(new Set(folders).size, 7);
   for (const folder of folders) assert.ok(!existsSync(folder), folder);
+});
+
+// Publish script: reading npm view
+test("without a place for the log folder, the run stops before npm is started", (t) => {
+  const { err } = output(t);
+  const npm = fakeNpm();
+  const dir = release(t);
+  const names = ["TMPDIR", "TEMP", "TMP"];
+  const before = names.map((name) => process.env[name]);
+  t.after(() =>
+    names.forEach((name, index) => {
+      delete process.env[name];
+      if (before[index] !== undefined) process.env[name] = before[index];
+    }),
+  );
+  const missing = join(dir, "missing-s3cret");
+  for (const name of names) process.env[name] = missing;
+  // The tarballs are read without the temporary directory.
+  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
+  assert.deepEqual(npm.calls, []);
+  assertOneLine(err, /temporary directory.*Nothing was published/);
+  assert.doesNotMatch(err[0], /s3cret/);
 });
 
 // Publish script: reading npm view
