@@ -1,0 +1,26 @@
+# The registry of the end-to-end tests. registry.mjs copies this file into a temporary
+# directory and starts Verdaccio there, so the relative paths below end up in that directory.
+#
+# There is no `uplinks`: a package that was not published here is a 404, and nothing is
+# fetched from another registry. There is no `middlewares` either: the audit one forwards
+# to registry.npmjs.org.
+
+storage: ./storage
+
+auth:
+  htpasswd:
+    file: ./htpasswd
+    max_users: -1
+
+packages:
+  "**":
+    access: $all
+    publish: $all
+
+web:
+  enable: false
+
+log:
+  type: stdout
+  format: pretty
+  level: warn
