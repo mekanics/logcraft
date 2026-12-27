@@ -5,12 +5,17 @@
 // The main package is the commit point: until it is published, users still get the
 // previous version, whole. Running the same command again after a failure is safe,
 // because packages already on the registry are skipped.
+//
+// What it prints is an allow-list, because npm's output, a registry URL and a manifest can
+// all hold credentials: text written in this file, package names of targets.json, versions
+// that isVersion() accepts, local paths, npm's exit status and its error codes. Any other
+// value stays out of every message.
 
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs, stripVTControlCharacters } from "node:util";
+import { parseArgs } from "node:util";
 
 const { main, targets } = JSON.parse(
   readFileSync(new URL("./targets.json", import.meta.url), "utf8"),
@@ -29,7 +34,7 @@ const VERSION = new RegExp(
   `^${NUMBER}\\.${NUMBER}\\.${NUMBER}(?<prerelease>-${IDENTIFIER}(?:\\.${IDENTIFIER})*)?$`,
 );
 
-/** A failure with a message for the user and the exit code that goes with it. */
+/** A failure with a message for the user, made of allowed parts only, and an exit code. */
 class PublishError extends Error {
   constructor(message, exitCode = 1) {
     super(message);
@@ -39,11 +44,14 @@ class PublishError extends Error {
 
 /** The dist-tag a version belongs under: `next` for a prerelease, else `latest`. */
 export function distTagFor(version) {
-  const match = VERSION.exec(version);
-  if (!match) {
-    throw new Error(oneLine(`"${version}" is not a version npm can publish, such as 1.0.0 or 1.0.0-rc.1`));
+  if (!isVersion(version)) {
+    throw new Error("This is not a version npm can publish, such as 1.0.0 or 1.0.0-rc.1");
   }
-  return match.groups.prerelease ? "next" : "latest";
+  return VERSION.exec(version).groups.prerelease ? "next" : "latest";
+}
+
+function isVersion(text) {
+  return VERSION.test(text);
 }
 
 /**
@@ -89,7 +97,7 @@ export function publish({
       }
       const result = run("npm", publishArgs);
       if (result.status !== 0) {
-        throw new PublishError(`${id}: npm publish failed: ${npmReason(result)}. ${RUN_AGAIN}`);
+        throw new PublishError(`${id}: npm publish failed: ${describeFailure(result)} ${RUN_AGAIN}`);
       }
       print("log", `${id}: published under ${tag}`);
     }
@@ -108,8 +116,11 @@ function checkOptions({ dir, tag, registry }) {
   if (missing.length > 0) {
     throw new PublishError(`missing ${missing.join(", ")}. ${USAGE}`, 2);
   }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(dir)) {
+    throw new PublishError(`--dir must be a local directory, not a URL. ${USAGE}`, 2);
+  }
   if (tag !== "latest" && tag !== "next") {
-    throw new PublishError(`--tag must be latest or next, not "${tag}". ${USAGE}`, 2);
+    throw new PublishError(`--tag must be latest or next. ${USAGE}`, 2);
   }
   // npm ignores a registry it cannot parse and would publish to the public one instead.
   if (registry !== undefined && !isHttpUrl(registry)) {
@@ -120,7 +131,6 @@ function checkOptions({ dir, tag, registry }) {
   }
 }
 
-/** The value is never printed: a password in it need not follow the rules of a URL. */
 function isHttpUrl(text) {
   if (!URL.canParse(text) || /[\u0000-\u001f\u007f]/.test(text)) return false;
   return ["http:", "https:"].includes(new URL(text).protocol);
@@ -133,7 +143,7 @@ function readRelease(dir, tag) {
     const { name, version } = readManifest(join(dir, file));
     if (!PUBLISH_ORDER.includes(name)) {
       throw new PublishError(
-        `${file} holds the package "${name}", which npm/targets.json does not list. Remove it from ${dir}. ${NOTHING_PUBLISHED}`,
+        `${join(dir, file)} holds a package that npm/targets.json does not list. Remove it. ${NOTHING_PUBLISHED}`,
       );
     }
     if (packages.has(name)) {
@@ -157,7 +167,7 @@ function readRelease(dir, tag) {
   const other = release.find((entry) => entry.version !== version);
   if (other) {
     throw new PublishError(
-      `${main} has version "${version}" but ${other.name} has "${other.version}". Pack all packages from one release. ${NOTHING_PUBLISHED}`,
+      `${main} has version ${version} but ${other.name} has ${other.version}. Pack all packages from one release. ${NOTHING_PUBLISHED}`,
     );
   }
   checkDistTag(version, tag);
@@ -165,13 +175,7 @@ function readRelease(dir, tag) {
 }
 
 function checkDistTag(version, tag) {
-  let expected;
-  try {
-    expected = distTagFor(version);
-  } catch (error) {
-    throw new PublishError(`${error.message}. ${NOTHING_PUBLISHED}`);
-  }
-  if (tag === "latest" && expected === "next") {
+  if (tag === "latest" && distTagFor(version) === "next") {
     throw new PublishError(
       `${version} is a prerelease, and under latest everyone would install it. Use --tag next. ${NOTHING_PUBLISHED}`,
     );
@@ -182,7 +186,10 @@ function listTarballs(dir) {
   try {
     return readdirSync(dir).filter((file) => file.endsWith(".tgz")).sort();
   } catch (error) {
-    throw new PublishError(`cannot read the directory ${dir}: ${error.message}. ${NOTHING_PUBLISHED}`);
+    const reason =
+      { ENOENT: "it does not exist", ENOTDIR: "it is not a directory" }[error.code] ??
+      "check its permissions";
+    throw new PublishError(`cannot read the directory ${dir}: ${reason}. ${NOTHING_PUBLISHED}`);
   }
 }
 
@@ -193,19 +200,22 @@ function readManifest(tarball) {
       `${tarball}: cannot read package/package.json: ${reason}. Pack it again. ${NOTHING_PUBLISHED}`,
     );
 
-  const { status, stdout, stderr, error } = untarManifest(tarball);
-  if (error) throw fail(error.message);
-  if (status !== 0) throw fail(joinLines(stderr) || `tar exited with status ${status}`);
+  const { status, stdout, error } = untarManifest(tarball);
+  if (error) throw fail("the file cannot be opened, or tar cannot be started");
+  if (status !== 0) throw fail("tar finds no such file in it, or it is not a .tgz archive");
 
   let manifest;
   try {
     manifest = JSON.parse(stdout);
-  } catch (cause) {
-    throw fail(cause.message);
+  } catch {
+    throw fail("it is not valid JSON");
   }
   const { name, version } = manifest ?? {};
   if (typeof name !== "string" || typeof version !== "string") {
     throw fail("it has no name or no version");
+  }
+  if (!isVersion(version)) {
+    throw fail("its version is not one npm can publish, such as 1.0.0 or 1.0.0-rc.1");
   }
   return { name, version };
 }
@@ -244,9 +254,11 @@ function isPublished(run, { id, name, version }, registryArgs) {
     return false;
   }
   const problem =
-    status === 0 ? "npm view did not answer with the version" : `npm view failed: ${npmReason(result)}`;
+    status === 0
+      ? "npm view did not answer with the version."
+      : `npm view failed: ${describeFailure(result)}`;
   throw new PublishError(
-    `${id}: ${problem}. Cannot tell whether it is already published. ${NOTHING_PUBLISHED} ${RUN_AGAIN}`,
+    `${id}: ${problem} Cannot tell whether it is already published. ${NOTHING_PUBLISHED} ${RUN_AGAIN}`,
   );
 }
 
@@ -296,14 +308,19 @@ function npmLines(stderr) {
   return stderr.split(/\r?\n/);
 }
 
-/** What npm said went wrong, without its notices and stack traces. */
-function npmReason({ status, stderr }) {
-  const lines = npmLines(stderr);
-  const errors = lines
-    .filter((line) => /^npm (?:error|ERR!)/.test(line))
-    .map((line) => line.replace(/^npm (?:error|ERR!) ?/, ""))
-    .filter((line) => !/^\s+at /.test(line));
-  return joinLines((errors.length > 0 ? errors : lines).join("\n")) || `npm ended with status ${status}`;
+/** What is known about a failed npm: its exit status and error codes, never its own words. */
+function describeFailure({ status, signal, stderr, notStarted, shown }) {
+  if (notStarted) return `${notStarted}.`;
+  const ended =
+    Number.isInteger(status) && !signal ? `exit status ${status}` : "it was stopped before it ended";
+  const codes = new Set(
+    npmLines(stderr).flatMap((line) => /^npm (?:error|ERR!) code (E[A-Z0-9_]{2,30})$/.exec(line)?.[1] ?? []),
+  );
+  const named = codes.size > 0 ? `, error code ${[...codes].join(", ")}` : "";
+  const output = shown
+    ? "What npm said is above."
+    : "What npm said is not shown, because it may hold credentials; npm keeps it in the _logs folder of its cache.";
+  return `${ended}${named}. ${output}`;
 }
 
 /**
@@ -327,7 +344,7 @@ function spawnPlan(command, args, { platform, execPath }) {
  */
 function quoteForCmd(argument) {
   if (/["%!\u0000-\u001f]/.test(argument)) {
-    const name = isHttpUrl(argument) ? "the value of --registry" : `"${argument}"`;
+    const name = isHttpUrl(argument) ? "the value of --registry" : argument;
     throw new PublishError(
       `cannot pass ${name} to npm on Windows, where the shell gives a meaning to quotes, %, ! and control characters. Use a directory and a registry URL without them.`,
     );
@@ -353,66 +370,43 @@ function lookupEnv(env) {
   return { ...Object.fromEntries(others), ...LOOKUP_SETTINGS, NODE_NO_WARNINGS: "1" };
 }
 
-/** Runs npm. In a terminal, `npm publish` gets it, so that npm can ask for a one-time password. */
+/**
+ * Runs npm. In a terminal, `npm publish` gets it, so that npm can ask for a one-time
+ * password; what npm writes there goes to the person at the keyboard, not through here.
+ */
 function npmRunner({ spawn, platform, execPath }) {
   return (command, args) => {
-    const interactive = args[0] === "publish" && process.stdin.isTTY && process.stdout.isTTY;
+    const shown = args[0] === "publish" && Boolean(process.stdin.isTTY && process.stderr.isTTY);
     const plan = spawnPlan(command, args, { platform, execPath });
-    const env = args[0] === "view" ? lookupEnv(process.env) : process.env;
-    const { status, signal, stdout, stderr, error } = spawn(plan.command, plan.args, {
-      shell: plan.shell,
-      env,
-      encoding: "utf8",
-      maxBuffer: Infinity,
-      stdio: interactive ? "inherit" : ["ignore", "pipe", "pipe"],
-    });
-    const failure = error
-      ? `cannot run ${command}: ${error.message}`
-      : signal && `killed by ${signal}`;
+    let result;
+    try {
+      result = spawn(plan.command, plan.args, {
+        shell: plan.shell,
+        env: args[0] === "view" ? lookupEnv(process.env) : process.env,
+        encoding: "utf8",
+        maxBuffer: Infinity,
+        stdio: shown ? "inherit" : ["ignore", "pipe", "pipe"],
+      });
+    } catch (error) {
+      // Node refuses some arguments with an error that quotes them.
+      result = { error };
+    }
+    const { status = null, signal, stdout, stderr, error } = result;
     return {
       status: error ? null : status,
+      signal,
       stdout: stdout ?? "",
-      stderr: [stderr, failure].filter(Boolean).join("\n"),
+      stderr: stderr ?? "",
+      shown,
+      notStarted: error && (error.code === "ENOENT" ? "npm was not found on the PATH" : "npm could not be started"),
     };
   };
 }
 
-/** Joins the lines of a message that is known to have several. */
-function joinLines(text) {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join("; ")
-    .replace(/\.$/, "");
-}
-
-/** Prints one line. Everything this script prints goes through here. */
+/** Prints one line: control characters and line breaks in a path are shown escaped. */
 function print(method, text) {
-  console[method](oneLine(redact(text)));
-}
-
-// What credentials look like in a URL, a header, an .npmrc line or an environment variable.
-const CREDENTIALS = [
-  // `user:password@` or `token@` in a URL. Else a colon that starts no port starts a
-  // password with a slash in it. Any other `@` after a slash is part of the path.
-  [/(:\/\/)(?:[^\s/]*|[^\s/[]*:(?![0-9]+(?:[/?#'"\s]|$))\S*)@/g, "$1***@"],
-  [/npm_(?!(?:config|package|lifecycle)_)[A-Za-z0-9_-]+/gi, "npm_***"],
-  // A JSON Web Token, such as the OIDC token of a CI job.
-  [/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, "***"],
-  [/((?:_auth|token|password)\w{0,20}["']?\s{0,5}[=:]\s{0,5})(?:"[^"]*"|'[^']*'|\S+)/gi, "$1***"],
-  [/\b((?:bearer|basic)[\s:=]+)[^\s"',]+/gi, "$1***"],
-  [/(authorization["']?\s{0,5}[=:]\s{0,5}["']?)(?:(?:bearer|basic)\s+)?[^\s"',]+/gi, "$1***"],
-];
-
-function redact(text) {
-  return CREDENTIALS.reduce((result, [pattern, shown]) => result.replace(pattern, shown), text);
-}
-
-/** Shows control characters and line breaks escaped, so that no value can start a new line. */
-function oneLine(text) {
-  const escape = (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
-  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, escape);
+  const escape = (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, "0")}`;
+  console[method](text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, escape));
 }
 
 function cli() {
@@ -426,9 +420,10 @@ function cli() {
       },
     }));
   } catch (error) {
-    // The text of this error quotes the argument, which can be a misplaced registry.
-    const unexpected = error.code === "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL";
-    const reason = unexpected ? "found a value without a flag before it" : joinLines(error.message);
+    // The text of the error quotes the argument. Only the name of a known flag is taken from it.
+    const flag = /^Option '(--(?:dir|tag|registry))\b/.exec(error.message)?.[1];
+    const known = error.code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" && flag;
+    const reason = known ? `${flag} has no value` : "there is an argument it does not know";
     print("error", `publish: ${reason}. ${USAGE}`);
     return 2;
   }
