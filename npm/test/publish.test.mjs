@@ -413,8 +413,8 @@ test("every E404 report that npm writes counts as not published", (t) => {
       "npm error Log files were not written due to an error writing to the directory: /home/me/.npm/_logs",
       "npm error You can rerun the command with `--loglevel=verbose` to see the logs in your terminal",
     ],
-    // Words that only look like an error: a folder called code, and one called errors.
-    npm11.with(7, "npm error A complete log of this run can be found in: /home/me/code/errors/_logs/2026-12-27T07_45_03_907Z-debug-0.log"),
+    // Folders whose names only look a little like an error code.
+    npm11.with(7, "npm error A complete log of this run can be found in: /home/me/code/errors/ext_disk e2e/eu-west/_logs/2026-12-27T07_45_03_907Z-debug-0.log"),
   ];
   const dir = release(t);
   for (const lines of reports) {
@@ -496,6 +496,9 @@ test("a second error code stops the run, wherever and however it is written", (t
     logFile("/tmp/npm error Code cert_has_expired"),
     logFile("/tmp/econnreset"),
     logFile("/tmp/eTimedOut"),
+    logFile("/tmp/eneedauth"),
+    logFile("/tmp/err_socket_timeout"),
+    logFile("/tmp/cert_has_expired"),
     logFile("/tmp/statusCode 500"),
     // Letters that only look different: full width, and a long s.
     logFile("/tmp/\uff45\uff43\uff4f\uff4e\uff4e\uff52\uff45\uff53\uff45\uff54"),
