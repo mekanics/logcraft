@@ -65,8 +65,15 @@ export function publish({ dir, tag, registry, run = runNpm }) {
     }));
     for (const { publishArgs } of release) spawnPlan(process.platform, "npm", publishArgs);
 
-    for (const { id, version, publishArgs } of release) {
-      if (isPublished(run, id, version, registryArgs)) {
+    // The registry is asked about every package first: one unclear answer publishes nothing.
+    const published = new Set(
+      release
+        .filter(({ id, version }) => isPublished(run, id, version, registryArgs))
+        .map(({ id }) => id),
+    );
+
+    for (const { id, publishArgs } of release) {
+      if (published.has(id)) {
         console.log(`${id}: already published, skipping`);
         continue;
       }
@@ -213,18 +220,15 @@ function untarManifest(tarball) {
 /** Asks the registry. Throws unless the answer is a clear yes or no. */
 function isPublished(run, id, version, registryArgs) {
   const result = run("npm", ["view", id, "version", ...registryArgs]);
-  if (result.status !== 0) {
-    if (npmErrorCode(result) === "E404") return false;
-    throw new PublishError(
-      `${id}: npm view failed: ${npmReason(result)}. Cannot tell whether it is already published. ${RUN_AGAIN}`,
-    );
-  }
+  if (saysNotFound(result)) return false;
   const answer = result.stdout.trim();
-  // Some npm versions succeed and print nothing when the package exists without this version.
-  if (answer === "") return false;
-  if (answer === version) return true;
+  if (result.status === 0 && answer === version) return true;
+  const problem =
+    result.status === 0
+      ? `npm view answered "${answer}" instead of the version`
+      : `npm view failed: ${npmReason(result)}`;
   throw new PublishError(
-    `${id}: npm view answered "${answer}" instead of the version. Cannot tell whether it is already published. ${RUN_AGAIN}`,
+    `${id}: ${problem}. Cannot tell whether it is already published. ${NOTHING_PUBLISHED} ${RUN_AGAIN}`,
   );
 }
 
@@ -233,10 +237,18 @@ function npmLines(stderr) {
   return stripVTControlCharacters(stderr).split(/\r?\n/);
 }
 
-/** The code on npm's own `code` line. Other lines can quote text of the registry. */
-function npmErrorCode({ stderr }) {
-  const codes = npmLines(stderr).map((line) => /^npm (?:error|ERR!) code (\S+)$/.exec(line)?.[1]);
-  return codes.find(Boolean);
+/**
+ * Whether npm ran to its end and E404 is its only error code. The code must be on npm's own
+ * `code` line, because other lines can quote text of the registry. Another code anywhere
+ * makes the answer unclear.
+ */
+function saysNotFound({ status, signal, stdout, stderr }) {
+  if (!Number.isInteger(status) || status === 0 || signal) return false;
+  if (!npmLines(stderr).some((line) => /^npm (?:error|ERR!) code E404$/.test(line))) return false;
+  const output = stripVTControlCharacters(`${stdout}\n${stderr}`);
+  const named = output.matchAll(/(?:npm (?:error|ERR!)\s+(?:code|errno):?|"code":)\s*['"]?([^\s'",]+)/g);
+  const bare = output.matchAll(/\b(E[1-5][0-9]{2})\b/g);
+  return [...named, ...bare].every(([, code]) => code === "E404");
 }
 
 /** What npm said went wrong, without its notices and stack traces. */
@@ -246,7 +258,7 @@ function npmReason({ status, stderr }) {
     .filter((line) => /^npm (?:error|ERR!)/.test(line))
     .map((line) => line.replace(/^npm (?:error|ERR!) ?/, ""))
     .filter((line) => !/^\s+at /.test(line));
-  return joinLines((errors.length > 0 ? errors : lines).join("\n")) || `npm exited with status ${status}`;
+  return joinLines((errors.length > 0 ? errors : lines).join("\n")) || `npm ended with status ${status}`;
 }
 
 /**
@@ -283,7 +295,7 @@ function runNpm(command, args) {
   });
   const failure = error ? `cannot run ${command}: ${error.message}` : signal && `killed by ${signal}`;
   return {
-    status,
+    status: error ? null : status,
     stdout: stdout ?? "",
     stderr: [stderr, failure].filter(Boolean).join("\n"),
   };
