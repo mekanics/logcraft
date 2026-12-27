@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -128,13 +127,27 @@ function assertPacked(result) {
   assert.equal(result.status, 0, result.stderr);
 }
 
-/** Exit 1, one line on stderr that contains every `named` text, and no tarball. */
-function assertRefused(result, out, ...named) {
+/** Every path below `dir` with the content of each file. */
+const snapshot = (dir) =>
+  Object.fromEntries(
+    readdirSync(dir, { recursive: true, withFileTypes: true }).map((entry) => {
+      const path = join(entry.parentPath, entry.name);
+      return [path, entry.isFile() ? readFileSync(path, "utf8") : null];
+    }),
+  );
+
+/** Exit 1, one line on stderr that contains every `named` text. */
+function assertOneLineFailure(result, ...named) {
   assert.equal(result.status, 1, `stdout: ${result.stdout}\nstderr: ${result.stderr}`);
   assert.match(result.stderr, /^[^\p{Cc}\p{Zl}\p{Zp}]+\n$/u);
   for (const text of named) {
     assert.ok(result.stderr.includes(text), `${JSON.stringify(result.stderr)} names ${text}`);
   }
+}
+
+/** A one-line failure that leaves no tarball. */
+function assertRefused(result, out, ...named) {
+  assertOneLineFailure(result, ...named);
   assert.deepEqual(tarballs(out), []);
 }
 
@@ -304,13 +317,55 @@ PATH="\${PATH#*:}" exec npm "$@"
 });
 
 // T10
-test("a failed run leaves no tarball of an earlier run in the same directory", (t) => {
+test("a refused plan leaves no tarball of an earlier run in the same directory", (t) => {
+  const release = buildRelease(t);
+  assertPacked(release.pack());
+  release.plan.releases.push({ ...release.plan.releases[0], app_name: "other" });
+  assertRefused(release.pack(), release.out, "release");
+});
+
+// T10
+test("a new version replaces the tarballs of an earlier run", (t) => {
   const release = buildRelease(t, { version: "1.2.3" });
   assertPacked(release.pack());
   release.plan.releases[0].app_version = "1.2.4";
-  const { name } = release.artifact("aarch64-apple-darwin");
-  appendFileSync(join(release.dist, name), "x");
-  assertRefused(release.pack(), release.out, name);
+  assertPacked(release.pack());
+  assert.deepEqual(
+    tarballs(release.out),
+    ALL_PACKAGES.map((name) => tarballName(name, "1.2.4")).sort(),
+  );
+});
+
+// T10
+test("an output directory with anything the packer did not write is refused, untouched", (t) => {
+  const release = buildRelease(t);
+  for (const [foreign, create] of [
+    ["other-package-1.0.0.tgz", (path) => writeFileSync(path, "other\n")],
+    ["notes.txt", (path) => writeFileSync(path, "notes\n")],
+    ["evil\nname", (path) => writeFileSync(path, "evil\n")],
+    ["logcraft-cli-9.9.9.tgz", (path) => mkdirSync(path)],
+    ["packages", (path) => symlinkSync(release.dist, path)],
+  ]) {
+    rmSync(release.out, { recursive: true, force: true });
+    mkdirSync(release.out);
+    writeFileSync(join(release.out, "logcraft-cli-1.0.0.tgz"), "an earlier run\n");
+    create(join(release.out, foreign));
+    const before = snapshot(release.out);
+    assertOneLineFailure(release.pack(), foreign.split("\n")[0]);
+    assert.deepEqual(snapshot(release.out), before);
+  }
+});
+
+// T10
+test("a usage error leaves the output of an earlier run untouched", (t) => {
+  const dir = tempDir(t);
+  const out = join(dir, "out");
+  const binary = join(dir, "built");
+  writeFileSync(binary, "the host binary\n");
+  assertPacked(pack(["--host-binary", binary, "--version", "9.9.9", "--out", out]));
+  const before = snapshot(out);
+  assert.equal(pack(["--host-binary", binary, "--out", out]).status, 2);
+  assert.deepEqual(snapshot(out), before);
 });
 
 // T11
