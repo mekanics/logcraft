@@ -10,6 +10,12 @@ import { fileURLToPath } from "node:url";
 
 import { distTagFor, publish, spawnPlan } from "../publish.mjs";
 
+// No test may reach a registry, even when the script is broken and starts the real npm:
+// nothing listens on this address.
+const REGISTRY = "http://127.0.0.1:1";
+process.env.npm_config_registry = REGISTRY;
+process.env.npm_config_fetch_retries = "0";
+
 const SCRIPT = fileURLToPath(new URL("../publish.mjs", import.meta.url));
 const { main, targets } = JSON.parse(
   readFileSync(new URL("../targets.json", import.meta.url), "utf8"),
@@ -245,13 +251,25 @@ test("an npm view that answers something else than the version stops the run", (
   assertOneLine(err, /9\.9\.9/);
 });
 
+/** The `npm view` calls of a release where nothing is published yet. */
+const lookups = (...registryArgs) =>
+  [...NAMES.slice(1), main].map((name) => ["view", `${name}@1.0.0`, "version", ...registryArgs]);
+
+test("the registry is asked for the version of every package", (t) => {
+  output(t);
+  const npm = fakeNpm();
+  assert.equal(publish({ dir: release(t), tag: "latest", run: npm.run }), 0);
+  assert.deepEqual(npm.calls.filter(([verb]) => verb === "view"), lookups());
+});
+
 test("--registry is passed to npm view and npm publish", (t) => {
   output(t);
   const npm = fakeNpm();
-  const registry = "http://localhost:4873";
-  assert.equal(publish({ dir: release(t), tag: "latest", registry, run: npm.run }), 0);
-  assert.equal(npm.calls.length, 14);
-  for (const args of npm.calls) assert.deepEqual(args.slice(-2), ["--registry", registry]);
+  assert.equal(publish({ dir: release(t), tag: "latest", registry: REGISTRY, run: npm.run }), 0);
+  assert.deepEqual(npm.calls.filter(([verb]) => verb === "view"), lookups("--registry", REGISTRY));
+  const publishes = npm.calls.filter(([verb]) => verb === "publish");
+  assert.equal(publishes.length, 7);
+  for (const args of publishes) assert.deepEqual(args.slice(-2), ["--registry", REGISTRY]);
 });
 
 // On Windows npm is npm.cmd, which Node only starts through cmd.exe. These tests pass the
