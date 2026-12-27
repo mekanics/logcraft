@@ -512,12 +512,12 @@ test("an E404 report that names a log file does not count as not published", (t)
   output(t);
   const dir = release(t);
   const name = "2026-12-27T07_45_03_907Z-debug-0.log";
-  // The folder npm was told to use, if any, and others.
+  // The folder npm was told to use, and others.
   for (const folder of [undefined, tmpdir(), "/home/me/.npm/_logs", "/tmp/***/_logs"]) {
     const npm = fakeNpm({
       view: (spec, env) => {
         if (!spec.startsWith(`${main}@`)) return NOT_FOUND;
-        const path = join(folder ?? env.npm_config_logs_dir ?? "/tmp/_logs", name);
+        const path = join(folder ?? env.npm_config_logs_dir, name);
         return failure(report().with(-1, `npm error A complete log of this run can be found in: ${path}`));
       },
     });
@@ -566,21 +566,74 @@ test("a lookup gives the same answer whatever the path of the temporary director
   }
 });
 
+// Without a folder of its own, npm deletes the user's logs from its default one.
 // Publish script: reading npm view
-test("a lookup creates nothing in the temporary directory", (t) => {
+test("every lookup turns npm's log file off and gives npm an empty log folder of its own", (t) => {
   output(t);
   const dir = release(t);
   const temporary = tempDir(t);
   useTempDir(t, temporary);
-  const found = [];
+  const folders = [];
   const npm = fakeNpm({
-    view: () => {
-      found.push(...readdirSync(temporary));
+    view: (spec, env) => {
+      assert.equal(env.npm_config_logs_max, "0");
+      assert.equal(dirname(env.npm_config_logs_dir ?? ""), temporary);
+      assert.deepEqual(readdirSync(env.npm_config_logs_dir), []);
+      folders.push(env.npm_config_logs_dir);
       return NOT_FOUND;
     },
   });
   assert.equal(publish({ dir, tag: "latest", run: npm.run }), 0);
-  assert.deepEqual(found, []);
+  assert.equal(new Set(folders).size, 7);
+});
+
+// Publish script: reading npm view
+test("the log folder of a lookup is removed, also when the lookup fails or throws", (t) => {
+  output(t);
+  const dir = release(t);
+  const temporary = tempDir(t);
+  useTempDir(t, temporary);
+  let used;
+  const lookUp = (view) => {
+    used = 0;
+    const npm = fakeNpm({
+      view: (spec, env) => {
+        // Something is in it, as an npm that logs all the same would leave it.
+        writeFileSync(join(env.npm_config_logs_dir, "npm.log"), "");
+        used += 1;
+        return view();
+      },
+    });
+    return publish({ dir, tag: "latest", run: npm.run });
+  };
+  assert.equal(lookUp(() => NOT_FOUND), 0);
+  assert.equal(used, 7);
+  assert.deepEqual(readdirSync(temporary), []);
+
+  assert.equal(lookUp(() => ({ status: 1, stdout: "", stderr: "npm error code E500\n" })), 1);
+  assert.equal(used, 1);
+  assert.deepEqual(readdirSync(temporary), []);
+
+  const broken = () => {
+    throw new Error("npm broke");
+  };
+  assert.throws(() => lookUp(broken), /npm broke/);
+  assert.equal(used, 1);
+  assert.deepEqual(readdirSync(temporary), []);
+});
+
+// Publish script: reading npm view
+test("without a place for the log folder, the run stops before npm is started", (t) => {
+  const { err } = output(t);
+  const npm = fakeNpm();
+  const dir = release(t);
+  useTempDir(t, join(dir, "missing-s3cret"));
+  // The tarballs are read without the temporary directory.
+  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
+  assert.deepEqual(npm.calls, []);
+  assert.deepEqual(err, [
+    "publish: cannot create a folder for npm's log in the temporary directory of the system. Check that TMPDIR (TEMP on Windows) names one that can be written to. Nothing was published.",
+  ]);
 });
 
 // Publish script: reading npm view
@@ -623,8 +676,10 @@ test("npm settings of the user do not change how a lookup is reported", (t) => {
   assert.equal(environments.length, 7);
   const settings = Object.entries(environments[0])
     .map(([name, value]) => [name.toLowerCase().replaceAll("-", "_"), value])
-    .filter(([name]) => /^npm_config_(json|loglevel|logs_dir|logs_max|update_notifier)$/.test(name));
-  // npm writes no log file, and no folder for one is named.
+    .filter(([name]) => /^npm_config_(json|loglevel|logs_max|update_notifier)$/.test(name));
+  const logFolders = Object.entries(environments[0]).filter(([name]) => /logs.dir$/i.test(name));
+  assert.equal(logFolders.length, 1);
+  assert.notEqual(logFolders[0][1], "/tmp/econnreset");
   assert.deepEqual(settings.sort(), [
     ["npm_config_json", "false"],
     ["npm_config_loglevel", "error"],
