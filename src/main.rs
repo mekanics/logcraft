@@ -102,7 +102,7 @@ enum Commands {
 
     /// Print this project's changelog instructions for AGENTS.md as Markdown
     Agents {
-        /// How to invoke logcraft in the printed commands (e.g. "npx logcraft", "cargo run --")
+        /// How to invoke logcraft in the printed commands (e.g. "pnpm exec logcraft", "cargo run --")
         #[arg(long, default_value = "logcraft", value_parser = parse_command)]
         command: String,
 
