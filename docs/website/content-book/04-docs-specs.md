@@ -55,8 +55,8 @@ blocks the page must contain; captured output comes from the scripts in
     - H3 macOS — Apple silicon and Intel.
     - H3 Windows — x86_64 and ARM64 `.zip`.
   - H2 Build from the repository — `cargo install --git`, Rust 1.98 or newer; builds `main`, which can hold unreleased changes.
-  - H2 Check the installation — `logcraft --version` prints `logcraft {version}`.
-  - H2 Install in CI — link to the CI snippet; pin a version, do not use `latest` in CI; a JS/TS project with `logcraft-cli` as a devDependency needs no install step.
+  - H2 Check the installation — `logcraft --version` (or `pnpm exec logcraft --version` in a pnpm project) prints `logcraft {version}`.
+  - H2 Install in CI — link to the CI snippet; pin a version, do not use `latest` in CI. With `logcraft-cli` as a devDependency, install from the lockfile including devDependencies and optional dependencies; no separate logcraft install is needed.
   - H2 Planned install channels — table, each row labelled Planned or Not planned yet, with its issue; then the warning about the `logcraft` packages on npm and PyPI.
 - **Key points**:
   - The archive extracts to a directory `logcraft-<target>/` holding `logcraft` (`logcraft.exe`), `README.md`, `LICENSE`, `CHANGELOG.md`.

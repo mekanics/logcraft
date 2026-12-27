@@ -42,7 +42,7 @@ pnpm exec logcraft --version      # run the installed binary inside the project
 npx logcraft-cli --version        # one-shot, no install: also pnpm dlx logcraft-cli, yarn dlx logcraft-cli, bunx logcraft-cli
 ```
 
-`logcraft-cli` installs the prebuilt binary for your platform automatically from one of the six `@logcraft-cli/*` optional dependencies (using static musl builds on Linux, which run on every distribution including Alpine). No package has an install script, so installation works with the default settings of npm, pnpm, Yarn, and Bun, which block dependency install scripts.
+`logcraft-cli` installs the prebuilt binary for your platform automatically from one of the six `@logcraft-cli/*` optional dependencies (using static musl builds on Linux, which run on every distribution including Alpine). No package has an install script, so installation works even when npm, pnpm, Yarn, or Bun blocks dependency install scripts.
 
 The npm package needs Node 18 or newer for its small launcher script; `logcraft` itself is still one native binary.
 
@@ -135,7 +135,7 @@ This builds the latest commit on `main`, which can hold changes that are not rel
 
 ## Check the installation
 
-Run `logcraft --version`. It prints the installed version:
+Run `logcraft --version` (or `pnpm exec logcraft --version` for a project installed with pnpm). It prints the installed version:
 
 ```console
 $ logcraft --version
@@ -144,7 +144,9 @@ logcraft {version}
 
 ## Install in CI
 
-In CI, download a pinned version rather than `latest`, so a new release never changes a running pipeline. The GitHub Actions job in [Require entries in CI and git hooks](../guides/enforce-in-ci/#run-check-in-github-actions) installs the static Linux archive for a version set in `LOGCRAFT_VERSION` and checks its SHA-256. A JS/TS project that has `logcraft-cli` as a devDependency needs no install step.
+In CI, download a pinned version rather than `latest`, so a new release never changes a running pipeline. The GitHub Actions job in [Require entries in CI and git hooks](../guides/enforce-in-ci/#run-check-in-github-actions) installs the static Linux archive for a version set in `LOGCRAFT_VERSION` and checks its SHA-256.
+
+If `logcraft-cli` is a devDependency, install the project's dependencies from the lockfile, including devDependencies and optional dependencies. No separate logcraft install is needed.
 
 ## Planned install channels
 

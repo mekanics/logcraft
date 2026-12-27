@@ -182,10 +182,10 @@ await runScript(parse, async ({ registry: address, version, pm, tarballs }, sand
   rmSync(broken);
   ok("T19", pm, "logcraft check exits 0, 1 and 2");
 
-  // T20
+  // T20: without a terminal, gen must name every missing flag.
   const prompt = await logcraft("gen");
-  const namesTitle = ({ status, stderr }) => status === 2 && stderr.includes("--title");
-  expect("T20", namesTitle, "logcraft gen to exit 2 and to name --title on stderr", prompt);
+  const namesFlags = ({ status, stderr }) => status === 2 && stderr.includes("--title") && stderr.includes("--type");
+  expect("T20", namesFlags, "logcraft gen to exit 2 and to name --title and --type on stderr", prompt);
   // To logcraft, no stdin looks like the null device. So the installed launcher also runs a
   // program that shows what arrives: Node, which every platform can start, with this script.
   const marker = "a line on stdin\n";
@@ -196,7 +196,7 @@ await runScript(parse, async ({ registry: address, version, pm, tarballs }, sand
   });
   const isCopy = ({ status, stdout }) => status === 0 && stdout === marker;
   expect("T20", isCopy, `the launcher to forward stdin, so exit 0 and ${JSON.stringify(marker)} on stdout`, copied);
-  ok("T20", pm, "logcraft gen without a terminal exits 2 and names --title, and the launcher forwards stdin");
+  ok("T20", pm, "logcraft gen without a terminal exits 2 and names --title and --type, and the launcher forwards stdin");
 
   // T21
   const report = await logcraft("status", "--format", "json");
