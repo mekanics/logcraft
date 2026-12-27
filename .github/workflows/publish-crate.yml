@@ -1,7 +1,7 @@
 # Publish the crate to crates.io after dist's `announce` job created the GitHub Release,
 # then install the published crate on Linux, macOS and Windows.
 #
-# dist calls this as a post-announce job (`post-announce-jobs = ["./publish-crate"]` in
+# dist calls this as a post-announce job (`post-announce-jobs = ["./publish-crate", "./publish-npm"]` in
 # dist-workspace.toml): it runs only once `announce` has succeeded. A crates.io publish
 # cannot be undone (a version can be yanked, never replaced), so it must come after every
 # check that can still stop a release (release-verify gates `announce`), never alongside

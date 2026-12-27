@@ -29,6 +29,25 @@ cargo binstall logcraft
 
 `--locked` builds with the dependency versions the release was tested with.
 
+### npm
+
+Needs Node 18 or newer for the small launcher script; `logcraft` itself is a
+native binary installed automatically from an optional `@logcraft-cli/*`
+platform package (static musl on Linux), with no install scripts:
+
+```sh
+pnpm add -D logcraft-cli          # or: npm install -D logcraft-cli / yarn add -D logcraft-cli / bun add -d logcraft-cli
+pnpm exec logcraft --version      # run the installed binary inside the project
+npx logcraft-cli --version        # one-shot, no install: also pnpm dlx logcraft-cli, yarn dlx logcraft-cli, bunx logcraft-cli
+```
+
+Prereleases publish under `next` (`pnpm add -D logcraft-cli@next`); `latest`
+never points at a prerelease. Yarn 4.18 refuses by default a version published
+less than a day ago; set `npmMinimalAgeGate` to `0` (or wait a day) to install
+a release on its first day. The package named `logcraft` on npm is not this
+tool. Do not run `npx logcraft` outside a project that has `logcraft-cli`
+installed.
+
 ### Release archives
 
 Archive names carry no version. `releases/latest/download/<name>` serves the
@@ -105,7 +124,6 @@ logcraft {version}
 
 | Channel | Status |
 | --- | --- |
-| npm package `logcraft-cli` | Planned ([#60](https://github.com/mekanics/logcraft/issues/60)) |
 | GitHub Action that runs `logcraft check` | Planned ([#58](https://github.com/mekanics/logcraft/issues/58)) |
 | PyPI package `logcraft-cli` | Planned ([#61](https://github.com/mekanics/logcraft/issues/61)) |
 | Shell and PowerShell installers | Planned ([#46](https://github.com/mekanics/logcraft/issues/46)) |
