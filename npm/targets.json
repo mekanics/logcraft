@@ -1,0 +1,15 @@
+{
+  "main": "logcraft-cli",
+  "targets": {
+    "aarch64-apple-darwin":       { "package": "@logcraft-cli/darwin-arm64",     "os": "darwin", "cpu": "arm64", "exe": "logcraft" },
+    "x86_64-apple-darwin":        { "package": "@logcraft-cli/darwin-x64",       "os": "darwin", "cpu": "x64",   "exe": "logcraft" },
+    "aarch64-unknown-linux-musl": { "package": "@logcraft-cli/linux-arm64-musl", "os": "linux",  "cpu": "arm64", "exe": "logcraft" },
+    "x86_64-unknown-linux-musl":  { "package": "@logcraft-cli/linux-x64-musl",   "os": "linux",  "cpu": "x64",   "exe": "logcraft" },
+    "aarch64-pc-windows-msvc":    { "package": "@logcraft-cli/win32-arm64",      "os": "win32",  "cpu": "arm64", "exe": "logcraft.exe" },
+    "x86_64-pc-windows-msvc":     { "package": "@logcraft-cli/win32-x64",        "os": "win32",  "cpu": "x64",   "exe": "logcraft.exe" }
+  },
+  "notShipped": {
+    "x86_64-unknown-linux-gnu":  "the static musl build covers Linux x64",
+    "aarch64-unknown-linux-gnu": "the static musl build covers Linux arm64"
+  }
+}
