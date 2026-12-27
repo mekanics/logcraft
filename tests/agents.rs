@@ -349,12 +349,12 @@ fn command_prefix_applies_to_every_printed_command() {
         "require_author: true\nentry_required:\n  paths: [\"src/**\"]\nversion_files: [package.json]\n",
     );
 
-    let markdown = sandbox.agents(&["--command", "npx logcraft"]);
+    let markdown = sandbox.agents(&["--command", "pnpm exec logcraft"]);
 
     let commands = fenced_lines(&markdown);
     assert!(commands.len() >= 3, "{markdown}");
     for line in commands {
-        assert!(line.starts_with("npx logcraft "), "{line}");
+        assert!(line.starts_with("pnpm exec logcraft "), "{line}");
     }
     for line in markdown.lines() {
         assert!(!line.starts_with("logcraft "), "{line}");

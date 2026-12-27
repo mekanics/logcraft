@@ -9,7 +9,7 @@ use crate::error::ChangelogError;
 use crate::version_file::supports_prerelease_writes;
 
 pub struct AgentsArgs {
-    /// How the printed commands invoke logcraft, e.g. `npx logcraft`.
+    /// How the printed commands invoke logcraft, e.g. `pnpm exec logcraft`.
     pub command: String,
     /// The base ref for the printed `check --base` command.
     pub base: String,
