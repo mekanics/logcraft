@@ -32,6 +32,8 @@ Three constraints shape the design:
 
 `logcraft-cli` lists the six platform packages as `optionalDependencies` pinned to the exact release version. No package has an install script. Each platform package declares `os`, `cpu`, and `preferUnplugged: true`, so the package manager installs only the package for the current machine.
 
+The two Linux packages also declare `libc: ["glibc", "musl"]`, because the static musl build runs on both. The field is required: when it is missing, pnpm 11.6 and later takes the libc from the package name, reads `musl`, and skips the package on glibc systems such as Debian and Ubuntu.
+
 A small JavaScript launcher (`npm/launcher/logcraft.js`, requiring Node 18 or newer) is installed as `logcraft` and `logcraft-cli`. It resolves the platform package's binary (or `LOGCRAFT_BINARY`, which must be a path to a real binary) and spawns it with arguments, stdin, stdout, stderr, and exit code passed through unchanged. If the binary is killed by a signal, the launcher exits 128 plus the signal number (or 128 when Node cannot name the signal, such as some Linux real-time signals).
 
 ### D2: Main package `logcraft-cli`; platform packages under `@logcraft-cli`

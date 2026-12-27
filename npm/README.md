@@ -34,7 +34,7 @@ pnpm exec logcraft agents --command "pnpm exec logcraft" >> AGENTS.md
 
 ## How the binary is installed
 
-`logcraft-cli` chooses and installs the prebuilt native binary for your platform automatically via one of six `@logcraft-cli/*` optional dependencies (`darwin-arm64`, `darwin-x64`, `linux-arm64-musl`, `linux-x64-musl`, `win32-arm64`, `win32-x64`). Linux uses the static musl build, which runs on every distribution including Alpine. No package has an install script, so installation works when dependency install scripts are blocked.
+`logcraft-cli` chooses and installs the prebuilt native binary for your platform automatically via one of six `@logcraft-cli/*` optional dependencies (`darwin-arm64`, `darwin-x64`, `linux-arm64-musl`, `linux-x64-musl`, `win32-arm64`, `win32-x64`). Linux uses the static musl build, which runs on every distribution including Alpine; despite the `-musl` in their names, the two Linux packages declare both `glibc` and `musl` and install on either. No package has an install script, so installation works when dependency install scripts are blocked.
 
 The package needs Node 18 or newer for its small launcher script; `logcraft` itself is a single native binary.
 
