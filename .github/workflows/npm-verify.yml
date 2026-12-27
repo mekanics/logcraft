@@ -86,6 +86,27 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      # `verify` takes the dist-tag from the version, publish-npm.yml from this flag. If they
+      # disagree, the release would be verified under one dist-tag and published under the other,
+      # or fail to publish after the GitHub Release exists.
+      - name: Check that the prerelease flag of the plan fits its version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -r '.releases[0].app_version' <<<"$PLAN")
+          tag=$(VERSION="$version" node --input-type=module -e 'import { distTagFor } from "./npm/publish.mjs"; console.log(distTagFor(process.env.VERSION))') || { echo "::error::the plan has no usable app_version: '$version'"; exit 1; }
+          # Without -r: only the JSON values true and false pass, not the text "true".
+          prerelease=$(jq -c '.announcement_is_prerelease' <<<"$PLAN")
+          case "$prerelease" in
+            true) flag_tag=next ;;
+            false) flag_tag=latest ;;
+            *) echo "::error::the plan for version $version has no usable announcement_is_prerelease: $prerelease"; exit 1 ;;
+          esac
+          if [ "$tag" != "$flag_tag" ]; then
+            echo "::error::the plan contradicts itself: version $version belongs under the dist-tag $tag, but announcement_is_prerelease is $prerelease, which publishes it under $flag_tag"
+            exit 1
+          fi
+          echo "logcraft $version goes to npm under the dist-tag $tag"
       - name: Download the archives from this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
