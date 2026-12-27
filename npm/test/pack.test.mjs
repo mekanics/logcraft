@@ -434,6 +434,56 @@ test("a link inside the packages of an earlier run is removed, not followed", (t
   assert.equal(manifest(out, "logcraft-cli").version, "9.9.9");
 });
 
+// Packer interface: the packer owns <out>, a usage error changes nothing
+test("an input inside the output directory exits 2 and is not deleted by the cleanup", (t) => {
+  const dir = tempDir(t);
+  const out = join(dir, "out");
+  const release = join(out, "packages", "release");
+  mkdirSync(release, { recursive: true });
+  writeFileSync(join(release, "dist-manifest.json"), "{}\n");
+  writeFileSync(join(release, "logcraft"), "the host binary\n");
+  writeFileSync(join(out, "logcraft-cli-0.0.1.tgz"), "an earlier run\n");
+  symlinkSync(join(release, "logcraft"), join(dir, "linked"));
+
+  const before = snapshot(dir);
+  const plan = join(release, "dist-manifest.json");
+  for (const [args, flag] of [
+    [["--dist", release, "--plan", plan], "--dist"],
+    [["--dist", dir, "--plan", plan], "--plan"],
+    [["--host-binary", join(release, "logcraft"), "--version", "9.9.9"], "--host-binary"],
+    [["--host-binary", join(dir, "linked"), "--version", "9.9.9"], "--host-binary"],
+  ]) {
+    const result = pack([...args, "--out", out]);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /^[^\p{Cc}]+\n$/u);
+    assert.ok(result.stderr.startsWith(`pack.mjs: ${flag} `), result.stderr);
+    assert.deepEqual(snapshot(dir), before);
+  }
+});
+
+// Packer interface: the packer owns <out>
+test("a signal during npm pack leaves seven tarballs or none", (t) => {
+  for (const signal of ["INT", "TERM", "HUP"]) {
+    const dir = tempDir(t);
+    const out = join(dir, "out");
+    const binary = join(dir, "built");
+    writeFileSync(binary, "the host binary\n");
+    // Signals the packer while it waits for npm on one of the last packages.
+    writeFileSync(
+      join(dir, "npm"),
+      `#!/bin/sh
+case "$PWD" in */win32-x64) kill -${signal} "$PPID" ;; esac
+PATH="\${PATH#*:}" exec npm "$@"
+`,
+    );
+    chmodSync(join(dir, "npm"), 0o755);
+    const result = pack(["--host-binary", binary, "--version", "9.9.9", "--out", out], {
+      PATH: `${dir}${delimiter}${process.env.PATH}`,
+    });
+    assert.equal(tarballs(out).length, result.status === 0 ? 7 : 0, signal);
+  }
+});
+
 // Packer interface: a usage error changes nothing
 test("a usage error leaves the output of an earlier run untouched", (t) => {
   const dir = tempDir(t);
