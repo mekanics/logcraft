@@ -263,7 +263,11 @@ test("the manifests have exactly the fields of the interface", (t) => {
   for (const { package: name, os, cpu } of Object.values(targets)) {
     const { description, ...fields } = manifest(release.out, name);
     assert.match(description, /^The logcraft binary for .+\. Install logcraft-cli instead\.$/);
-    assert.deepEqual(fields, { ...shared, name, os: [os], cpu: [cpu], preferUnplugged: true });
+    // Without libc, pnpm 11.6 and later takes it from "musl" in the name and skips the package on
+    // glibc systems. The static binary runs on both.
+    const libc = os === "linux" ? { libc: ["glibc", "musl"] } : {};
+    const platform = { os: [os], cpu: [cpu], ...libc, preferUnplugged: true };
+    assert.deepEqual(fields, { ...shared, name, ...platform });
   }
 });
 
