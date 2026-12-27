@@ -265,22 +265,129 @@ test("an E404 quoted inside another npm view error does not count as not publish
   }
 });
 
-test("an E404 beside another error code does not count as not published", (t) => {
+/** Runs a release whose last lookup gives `answer`; every other package is not published. */
+function publishWithLastLookup(dir, answer) {
+  const npm = fakeNpm({ view: (spec) => (spec === `${main}@1.0.0` ? answer : NOT_FOUND) });
+  return { status: publish({ dir, tag: "latest", run: npm.run }), published: npm.published };
+}
+
+/** The report of a package that does not exist, as npm 11 and 12 write it. */
+const report = (id, reason = "Not Found - GET https://registry.npmjs.org/logcraft-cli - Not found") => [
+  "npm error code E404",
+  `npm error 404 ${reason}`,
+  "npm error 404",
+  `npm error 404  The requested resource '${id}' could not be found or you do not have permission to access it.`,
+  "npm error 404",
+  "npm error 404 Note that you can also install from a",
+  "npm error 404 tarball, folder, http url, or git url.",
+  "npm error A complete log of this run can be found in: /home/me/.npm/_logs/2026-12-27T07_45_03_907Z-debug-0.log",
+];
+
+test("every E404 report that npm writes counts as not published", (t) => {
   output(t);
+  const id = `${main}@1.0.0`;
+  const npm11 = report(id);
+  const inRegistry = `npm error 404  '${id}' is not in this registry.`;
+  const reports = [
+    npm11,
+    // The package exists, without this version.
+    report(id, "No match found for version 1.0.0"),
+    // Verdaccio, with the password that npm hides.
+    report(id, "Not Found - GET http://me:***@127.0.0.1:4873/logcraft-cli - no such package available"),
+    // npm 10.9, then npm 10.0 on Windows with its older prefix.
+    npm11.with(3, inRegistry),
+    npm11
+      .with(3, inRegistry)
+      .with(7, "\r\nnpm error A complete log of this run can be found in: C:\\Users\\Me Too\\_logs\\2026-12-27T07_45_03_907Z-debug-0.log")
+      .map((line) => `${line.replace("npm error", "npm ERR!")}${line.endsWith(" 404") ? " " : ""}\r`),
+    [...npm11.slice(0, 7), "npm error Log files were not written due to the config logs-max=0"],
+  ];
+  const dir = release(t);
+  for (const lines of reports) {
+    const stderr = `${lines.join("\n")}\n`;
+    const { status, published } = publishWithLastLookup(dir, { status: 1, stdout: "", stderr });
+    assert.equal(status, 0, stderr);
+    assert.equal(published.length, 7);
+  }
+});
+
+test("an E404 report with anything else in it does not count as not published", (t) => {
+  output(t);
+  const id = `${main}@1.0.0`;
   const others = [
     "npm error code E500",
+    "npm error Code E500",
+    "NPM ERROR CODE E500",
+    "npm error code e500",
     "npm error errno ECONNRESET",
+    "npm error network request failed, reason: read ECONNRESET",
     "npm error   code: 'ECONNRESET',",
+    '{ "error": { "code" : "E500" } }',
+    '{"code"\t:\t"ECONNRESET"}',
+    "npm error 500 Internal Server Error",
     "npm error quoted\rnpm error code E500",
-    "npm error 500 Internal Server Error, E500",
+    "npm error 404 \u2028npm error code E500",
+    "npm error 404 Not Found - GET https://registry.npmjs.org/logcraft-cli - ECONNRESET",
+    "npm error 404 Not Found - GET https://registry.npmjs.org/another-package - Not found",
+    "npm error 404  'another-package@1.0.0' is not in this registry.",
+    "npm error A complete log of this run can be found in: /npm error code E500/2026-12-27T07_45_03_907Z-debug-0.log",
+    "\u001b[31mnpm error code E500\u001b[0m",
+    "something else",
   ];
+  const dir = release(t);
   for (const other of others) {
-    for (const stderr of [`npm error code E404\n${other}\n`, `${other}\nnpm error code E404\n`]) {
-      const npm = fakeNpm({ view: () => ({ status: 1, stdout: "", stderr }) });
-      assert.equal(publish({ dir: release(t), tag: "latest", run: npm.run }), 1, stderr);
-      assert.deepEqual(npm.published, []);
+    const [code, ...rest] = report(id);
+    for (const answer of [
+      { stdout: "", stderr: [code, other, ...rest].join("\n") },
+      { stdout: "", stderr: [other, code, ...rest].join("\n") },
+      { stdout: "", stderr: [code, ...rest, other].join("\n") },
+      { stdout: other, stderr: [code, ...rest].join("\n") },
+    ]) {
+      const { status, published } = publishWithLastLookup(dir, { status: 1, ...answer });
+      assert.equal(status, 1, JSON.stringify(answer));
+      assert.deepEqual(published, []);
     }
   }
+});
+
+test("a success of npm view with more than the version does not count as published", (t) => {
+  output(t);
+  const dir = release(t);
+  for (const answer of [
+    { stdout: "", stderr: "" },
+    { stdout: " 1.0.0\n", stderr: "" },
+    { stdout: "1.0.0\n1.0.0\n", stderr: "" },
+    { stdout: '"1.0.0"\n', stderr: "" },
+    { stdout: "1.0.0\n", stderr: "npm error code E500\n" },
+    { stdout: "1.0.0\n", stderr: "", signal: "SIGTERM" },
+  ]) {
+    const { status, published } = publishWithLastLookup(dir, { status: 0, ...answer });
+    assert.equal(status, 1, JSON.stringify(answer));
+    assert.deepEqual(published, []);
+  }
+});
+
+test("npm settings of the user do not change how a lookup is reported", (t) => {
+  output(t);
+  const user = { npm_config_json: "true", NPM_CONFIG_LOGLEVEL: "silly", "npm_config_update-notifier": "true" };
+  t.after(() => Object.keys(user).forEach((name) => delete process.env[name]));
+  Object.assign(process.env, user);
+  const environments = [];
+  const { spawn } = fakeSpawn();
+  const recording = (command, args, options) => {
+    if (args[0] === "view") environments.push(options.env);
+    return spawn(command, args, options);
+  };
+  assert.equal(publish({ dir: release(t), tag: "latest", registry: REGISTRY, spawn: recording, platform: "linux" }), 0);
+  assert.equal(environments.length, 7);
+  const settings = Object.entries(environments[0])
+    .map(([name, value]) => [name.toLowerCase().replaceAll("-", "_"), value])
+    .filter(([name]) => /^npm_config_(json|loglevel|update_notifier)$/.test(name));
+  assert.deepEqual(settings.sort(), [
+    ["npm_config_json", "false"],
+    ["npm_config_loglevel", "error"],
+    ["npm_config_update_notifier", "false"],
+  ]);
 });
 
 test("an E404 of an npm view that was interrupted does not count as not published", (t) => {
