@@ -1,6 +1,6 @@
 # Verify every release archive before dist's `announce` job creates the GitHub Release.
 #
-# dist calls this as a custom publish job (`publish-jobs = ["./release-verify"]` in
+# dist calls this as a custom publish job (`publish-jobs = ["./release-verify", "./npm-verify"]` in
 # dist-workspace.toml). It runs after `host` and before `announce`; when any job here
 # fails, `announce` does not run and no Release is created.
 #

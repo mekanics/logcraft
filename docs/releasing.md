@@ -1,6 +1,6 @@
 # Releasing logcraft
 
-A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the release, builds 8 targets, hosts the archives, `release-verify.yml` runs every archive, and only then does `announce` create the GitHub Release. After `announce`, the crate is published to crates.io automatically. The decisions behind this are in [ADR-017](adr/ADR-017-release-pipeline-with-dist.md) and [ADR-019](adr/ADR-019-crates-io-trusted-publishing.md).
+A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the release, builds 8 targets, hosts the archives, `release-verify.yml` runs every archive and `npm-verify.yml` packs and runs the npm packages on a local registry, and only then does `announce` create the GitHub Release. After `announce`, the crate is published to crates.io (`custom-publish-crate`) and the npm packages are published to npm (`custom-publish-npm`) automatically. The decisions behind this are in [ADR-017](adr/ADR-017-release-pipeline-with-dist.md), [ADR-019](adr/ADR-019-crates-io-trusted-publishing.md), and [ADR-022](adr/ADR-022-npm-distribution-with-platform-packages.md).
 
 ## Procedure
 
@@ -42,7 +42,7 @@ A release is a tag. Pushing `vX.Y.Z` runs the Release workflow: dist plans the r
 6. If the run fails before `announce`, no Release exists. See [Recovering from a failed run](#recovering-from-a-failed-run).
 
 7. After `announce`, download one archive and check it. See [Downloading and checking an archive](#downloading-and-checking-an-archive). Treat a published release as immutable.
-8. Check that `custom-publish-crate` passed. See [Publishing to crates.io](#publishing-to-cratesio).
+8. Check that `custom-publish-crate` and `custom-publish-npm` passed. See [Publishing to crates.io](#publishing-to-cratesio) and [Publishing to npm](#publishing-to-npm).
 
 The tag must be `v` plus the version in `Cargo.toml`. A tag that does not match fails `plan` with `× This workspace doesn't have anything for dist to Release!`, and nothing is built.
 
@@ -123,6 +123,90 @@ As a last resort, from a clean checkout of the tag, run `cargo publish --locked`
 
 crates.io versions can be yanked, never deleted. If a published version is bad, run `cargo yank --version X.Y.Z logcraft` and release a fixed patch version.
 
+## Publishing to npm
+
+Publishing is automatic. `release.yml` runs two custom jobs for npm:
+
+- **`custom-npm-verify`** (`.github/workflows/npm-verify.yml`) runs **before** `announce`, next to `custom-release-verify`. Job `pack` builds the seven tarballs from the release archives with `node npm/pack.mjs` (checking every archive against its `.sha256` and verifying that every platform package in `npm/targets.json` is covered by the runner list in `pack`) and uploads them as `npm-tarballs`. Job `verify` installs them from a local Verdaccio registry with npm and pnpm on `ubuntu-latest`, `ubuntu-22.04-arm`, `macos-latest`, `macos-15-intel`, and `windows-latest`. `@logcraft-cli/win32-arm64` is built, not executed (no arm64 Windows runner). If `custom-npm-verify` fails, `announce` does not run, no GitHub Release is created, and nothing is published anywhere.
+- **`custom-publish-npm`** (`.github/workflows/publish-npm.yml`) runs **after** `announce`, next to `custom-publish-crate`. Job `read-plan` picks the dist-tag `latest` for stable releases and `next` for prereleases (`latest` never moves on a prerelease). Job `publish` runs in the GitHub environment `release` with npm trusted publishing (OIDC; requires npm 11.5.1 or newer, no stored token) and runs `node npm/publish.mjs --dir tarballs --tag "$TAG"`. Job `smoke` waits up to 10 minutes until the public registry lists all seven packages, installs the published version with npm and pnpm on `ubuntu-latest`, `macos-latest`, and `windows-latest`, and checks on Linux that provenance is attached.
+
+`npm/publish.mjs` checks all seven packages on the registry before publishing the first and stops if any answer is unclear. It publishes the six `@logcraft-cli/*` platform packages first and `logcraft-cli` last, skipping any version already on the registry so re-running a failed job is safe. Without `--registry`, it expects `https://registry.npmjs.org` and stops if npm is configured for another registry. It refuses any tarball whose manifest sets `publishConfig`, `private`, or a top-level `tag`, and refuses a prerelease under `--tag latest`.
+
+No registry secret is stored. The trusted publisher registered on npmjs.com for each of the seven packages (`logcraft-cli` and the six `@logcraft-cli/*` packages) is:
+
+| Field       | Value         |
+| ----------- | ------------- |
+| Owner       | `mekanics`    |
+| Repository  | `logcraft`    |
+| Workflow    | `release.yml` |
+| Environment | `release`     |
+
+Three rules apply to the trusted publisher setup:
+
+- npm matches the top-level workflow (`release.yml`), not the reusable `publish-npm.yml`. Renaming `release.yml` or the `release` environment breaks publishing until all seven configurations are updated.
+- Direct publishing must be allowed on each configuration (new configurations allow only staged publishing by default).
+- A configuration that is not used by a successful publish within 2 days expires.
+
+### When publishing fails
+
+- If `custom-npm-verify` fails, no GitHub Release exists. Follow [Recovering from a failed run](#recovering-from-a-failed-run).
+- If `custom-publish-npm` fails, the GitHub Release exists and npm is behind. In CI, `npm/publish.mjs` prints only its own fixed wording, package names, versions, local paths, npm's exit status, and npm's error codes; it never prints npm's own output, because that could hold credentials. To see npm's explanation for a failing package, download the tarball and run `npm publish <tarball>` by hand. Fix the cause, then use **Re-run failed jobs** on that workflow run. It is safe because `publish` skips packages already on the registry. Do not use **Re-run all jobs**, because the GitHub Release already exists and `announce` would fail.
+
+### Deprecate, never unpublish
+
+If a bad version reached npm, deprecate it and release a fixed patch version:
+
+```sh
+npm deprecate logcraft-cli@<V> "<reason>"
+```
+
+Do not unpublish: npm allows unpublishing only for 72 hours, and a version number can never be reused.
+
+### Releasing without npm
+
+For an urgent release when the npm jobs themselves are broken:
+
+1. Remove `"./npm-verify"` from `publish-jobs` and `"./publish-npm"` from `post-announce-jobs` in `dist-workspace.toml`.
+2. Run `dist generate`.
+3. Commit `dist-workspace.toml` and `.github/workflows/release.yml` together.
+4. Cut the release without npm, then restore both entries afterwards.
+
+## First publish to npm
+
+npm trusted publishing cannot create a package, so each package's first version (`0.4.0`) is published once by hand from the pull-request branch by a maintainer with two-factor authentication. Keep `dist` and `out` as two separate directories: `npm/pack.mjs` requires `--out` to be a new directory, an empty directory, or one holding only the packer's earlier output (anything else, even `.DS_Store`, makes it refuse and change nothing), `--out` must not be a symbolic link, no input (`--dist`, `--plan`, `--host-binary`) may lie inside `--out`, and two packers must not run into the same directory at once.
+
+1. Create the npm organisation `logcraft-cli` (free for public packages), with 2FA enabled on the account.
+2. Download the `v0.4.0` release archives:
+
+   ```sh
+   gh release download v0.4.0 --repo mekanics/logcraft --dir dist
+   ```
+
+3. Pack the seven tarballs (the script prints the real path of each tarball, such as `/private/var/...` on macOS):
+
+   ```sh
+   node npm/pack.mjs --dist dist --plan dist/dist-manifest.json --out out
+   ```
+
+4. Log in to npm and publish. Run this in an ordinary terminal and do not redirect its output, so npm gets the terminal and can prompt for the one-time password:
+
+   ```sh
+   npm login
+   node npm/publish.mjs --dir out --tag latest
+   ```
+
+5. Check the published version against the public registry:
+
+   ```sh
+   node npm/test/e2e.mjs --registry https://registry.npmjs.org --version 0.4.0 --pm npm
+   ```
+
+6. Merge the pull request.
+7. Register the trusted publisher (the table above) on all seven packages, allowing direct publishing on each.
+8. Within 2 days, cut a release candidate (`logcraft bundle --pre rc`, then tag and push it). It runs the full pipeline and publishes under `next`. That is the first automated publish.
+
+If npm rejects the name `logcraft-cli` at step 4 (its similar-name check cannot be tested in advance), stop: the six platform packages are already published and harmless, and the main package name has to be decided again.
+
 ## Downloading and checking an archive
 
 Use a fresh, empty directory:
@@ -158,6 +242,14 @@ Every third-party action in `release.yml` is pinned to a full commit SHA through
 3. Run `dist generate`.
 4. Commit `dist-workspace.toml` and `.github/workflows/release.yml` together.
 
+## Version pins bumped by hand
+
+Renovate does not update the tool versions pinned for the npm test and release workflows. Bump these by hand when updating them:
+
+- The Verdaccio version in `npm/test/registry.mjs`.
+- The fallback Yarn version in `npm/test/e2e.mjs`.
+- The pnpm, Yarn, and Bun versions in the `npm` job of `.github/workflows/ci.yml`, and the pnpm version in `.github/workflows/npm-verify.yml` and `.github/workflows/publish-npm.yml`.
+
 ## Cost
 
 One release uses about 16 minutes of runner time, about 4½ minutes wall clock: roughly 8 minutes Linux, 2½ minutes macOS, and 5 minutes Windows. The repository is public, so these minutes are not billed. For every stable release, the `smoke` job also runs one `cargo install` (a compile) and one `cargo binstall` on each of ubuntu, macos and windows, which adds to the release's run time. Pull requests run only the `plan` job, about 15 seconds.
@@ -167,9 +259,8 @@ One release uses about 16 minutes of runner time, about 4½ minutes wall clock: 
 Each release carries the shell and PowerShell installers (`logcraft-installer.sh`, `logcraft-installer.ps1`). Homebrew and attestations are off. Still open:
 
 - [ ] Enable attestations (`github-attestations`, #50). The repository is public, so they no longer need Enterprise Cloud.
-- [ ] Check whether dist's npm installer suits agent sandboxes (#60). It downloads from GitHub at install time, which fails under `--ignore-scripts` or without github.com access. The per-platform `optionalDependencies` pattern may be needed instead.
 - [ ] Unblock the `$schema` modeline URLs ([ADR-015](adr/ADR-015-json-schemas-are-the-documented-contract.md)).
-- [ ] Ship the distribution channels in this order (#46): the npm package `logcraft-cli` (#60), the GitHub Action that runs `check` (#58), the PyPI package `logcraft-cli` (#61).
+- [ ] Ship the remaining distribution channels in this order (#46): the GitHub Action that runs `check` (#58), the PyPI package `logcraft-cli` (#61).
 
 Parked until a project or a user needs it (#46):
 
