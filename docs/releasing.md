@@ -166,7 +166,12 @@ One release uses about 16 minutes of runner time, about 4½ minutes wall clock: 
 
 Each release carries the shell and PowerShell installers (`logcraft-installer.sh`, `logcraft-installer.ps1`). Homebrew and attestations are off. Still open:
 
-- [ ] Add the Homebrew installer (`"homebrew"` in `installers` in `dist-workspace.toml`, then `dist generate`). It needs a tap repository and a token for dist to push to it.
-- [ ] Enable attestations (`github-attestations`, #50).
+- [ ] Enable attestations (`github-attestations`, #50). The repository is public, so they no longer need Enterprise Cloud.
 - [ ] Check whether dist's npm installer suits agent sandboxes (#60). It downloads from GitHub at install time, which fails under `--ignore-scripts` or without github.com access. The per-platform `optionalDependencies` pattern may be needed instead.
-- [ ] Unblock the `$schema` modeline URLs ([ADR-015](adr/ADR-015-json-schemas-are-the-documented-contract.md)) and the distribution channels (#52–#61).
+- [ ] Unblock the `$schema` modeline URLs ([ADR-015](adr/ADR-015-json-schemas-are-the-documented-contract.md)).
+- [ ] Ship the distribution channels in this order (#46): the npm package `logcraft-cli` (#60), the GitHub Action that runs `check` (#58), the PyPI package `logcraft-cli` (#61).
+
+Parked until a project or a user needs it (#46):
+
+- The Homebrew installer (#52): `"homebrew"` in `installers` in `dist-workspace.toml`, then `dist generate`. It needs a tap repository and a token for dist to push to it.
+- The other OS package managers (#53–#56, #59, #62, #63), the Docker image (#57), and the completions and man page the package managers install (#49).

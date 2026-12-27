@@ -56,13 +56,14 @@ blocks the page must contain; captured output comes from the scripts in
   - H2 Build from the repository — `cargo install --git`, Rust 1.98 or newer; builds `main`, which can hold unreleased changes.
   - H2 Check the installation — `logcraft --version` prints `logcraft {version}`.
   - H2 Install in CI — link to the CI snippet; pin a version, do not use `latest` in CI.
-  - H2 Planned install channels — table, each row labelled Planned with its issue.
+  - H2 Planned install channels — table, each row labelled Planned or Not planned yet, with its issue; then the warning about the `logcraft` packages on npm and PyPI.
 - **Key points**:
   - The archive extracts to a directory `logcraft-<target>/` holding `logcraft` (`logcraft.exe`), `README.md`, `LICENSE`, `CHANGELOG.md`.
   - Archive names carry no version; the version is in the URL. `releases/latest/download/<name>` always serves the latest release.
   - Each archive has a `.sha256`; `sha256.sum` covers the release.
   - `aarch64-pc-windows-msvc` is built but not executed in release verification (no arm64 Windows runner). Say so.
-  - Planned table: GitHub Action (#58); `npx` (#60); `uvx` (#61); Homebrew, apt, and shell installers (#46). No commands for planned channels.
+  - Planned table, in the order the channels ship: the npm package `logcraft-cli` (#60); the GitHub Action that runs `logcraft check` (#58); the PyPI package `logcraft-cli` (#61); shell and PowerShell installers (#46). Homebrew, apt and other OS package managers are Not planned yet (#46). No commands for planned channels.
+  - The packages named `logcraft` on npm and PyPI are not this tool. Say so, and name `npx logcraft` and `uvx logcraft` as commands not to run.
 - **Examples**: the install blocks in [Snippets 6.1](06-snippets.md#61-install); the target table:
 
   | Platform | Archive |

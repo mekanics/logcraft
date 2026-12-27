@@ -126,7 +126,10 @@ These channels are not available yet. Each has an open issue:
 
 | Channel | Status |
 | --- | --- |
-| GitHub Action | Planned ([#58](https://github.com/mekanics/logcraft/issues/58)) |
-| `npx` | Planned ([#60](https://github.com/mekanics/logcraft/issues/60)) |
-| `uvx` | Planned ([#61](https://github.com/mekanics/logcraft/issues/61)) |
-| Homebrew, apt, shell and PowerShell installers | Planned ([#46](https://github.com/mekanics/logcraft/issues/46)) |
+| npm package `logcraft-cli` | Planned ([#60](https://github.com/mekanics/logcraft/issues/60)) |
+| GitHub Action that runs `logcraft check` | Planned ([#58](https://github.com/mekanics/logcraft/issues/58)) |
+| PyPI package `logcraft-cli` | Planned ([#61](https://github.com/mekanics/logcraft/issues/61)) |
+| Shell and PowerShell installers | Planned ([#46](https://github.com/mekanics/logcraft/issues/46)) |
+| Homebrew, apt and other OS package managers | Not planned yet. Ask in [#46](https://github.com/mekanics/logcraft/issues/46) if you need one |
+
+The packages named `logcraft` on npm and PyPI are not this tool. Do not run `npx logcraft` or `uvx logcraft`.

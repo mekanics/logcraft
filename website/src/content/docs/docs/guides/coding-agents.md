@@ -292,6 +292,8 @@ full output for a typical project is in
 To get logcraft into an agent's sandbox, run `cargo binstall logcraft` where
 Cargo is available, which downloads the release archive instead of compiling,
 or download the static Linux archive; see [Install logcraft](../../install/).
-`npx` ([#60](https://github.com/mekanics/logcraft/issues/60)) and `uvx`
-([#61](https://github.com/mekanics/logcraft/issues/61)) are planned and not
-available yet.
+The npm package `logcraft-cli`
+([#60](https://github.com/mekanics/logcraft/issues/60)) and the PyPI package
+`logcraft-cli` ([#61](https://github.com/mekanics/logcraft/issues/61)) are
+planned and not available yet. The packages named `logcraft` on npm and PyPI
+are not this tool.

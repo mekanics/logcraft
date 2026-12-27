@@ -239,9 +239,13 @@ adopt it rather than reported by the tool.
 
 - **Single static binary, no runtime, no network.** No interpreter, package
   manager, service, or model dependency at run time. Distribution is tracked
-  in #46. The channels agents use in throwaway sandboxes are P1 next to
-  Homebrew and apt: crates.io with `cargo binstall` (#51), a GitHub Action
-  (#58), `npx` (#60), and `uvx` (#61).
+  in #46. crates.io with `cargo binstall` (#51) has shipped. The next
+  channels are the ones that need no Rust toolchain in a project or a
+  throwaway sandbox, in this order: an npm package (#60), a GitHub Action
+  that runs `check` (#58), and PyPI wheels (#61). The npm and PyPI packages
+  are named `logcraft-cli`, because `logcraft` is taken on both registries;
+  the binary stays `logcraft`. OS package managers such as Homebrew and apt
+  are parked until a project or a user needs one.
 - **`git` is an optional external process.** Issue and author detection shell
   out to `git` and degrade to a prompt at a terminal, to no author, or to a
   missing-flag error under `require_author`.
