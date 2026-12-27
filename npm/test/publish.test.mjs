@@ -2,13 +2,13 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { distTagFor, publish } from "../publish.mjs";
+import { distTagFor, publish, spawnPlan } from "../publish.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../publish.mjs", import.meta.url));
 const { main, targets } = JSON.parse(
@@ -252,6 +252,51 @@ test("--registry is passed to npm view and npm publish", (t) => {
   assert.equal(publish({ dir: release(t), tag: "latest", registry, run: npm.run }), 0);
   assert.equal(npm.calls.length, 14);
   for (const args of npm.calls) assert.deepEqual(args.slice(-2), ["--registry", registry]);
+});
+
+// On Windows npm is npm.cmd, which Node only starts through cmd.exe. These tests pass the
+// platform in, so they run everywhere; cmd.exe itself is only there on Windows.
+test("on Windows npm is started through the shell, every argument quoted", () => {
+  const args = ["publish", "C:\\my tarballs\\a&calc.tgz", "--registry", "http://localhost:4873/a b?c=1&d=2"];
+  assert.deepEqual(spawnPlan("win32", "npm", args), {
+    command:
+      'npm "publish" "C:\\my tarballs\\a&calc.tgz" "--registry" "http://localhost:4873/a b?c=1&d=2"',
+    args: [],
+    shell: true,
+  });
+});
+
+// Node reads \" as a quote inside the argument, so the argument would swallow the next one.
+test("on Windows a backslash at the end of an argument does not escape its closing quote", () => {
+  assert.equal(spawnPlan("win32", "npm", ["C:\\dir\\", "next"]).command, 'npm "C:\\dir\\\\" "next"');
+});
+
+test("on Windows an argument that could leave its quotes is refused", () => {
+  for (const argument of ['a" & calc & "', "%PATH%", "a\ncalc", "a\rcalc", "a\0"]) {
+    assert.throws(() => spawnPlan("win32", "npm", ["view", argument]), /Windows/);
+  }
+});
+
+test("on other platforms npm is started without a shell, arguments unchanged", () => {
+  const args = ["publish", '/my "tarballs"/100%/$(calc).tgz'];
+  for (const platform of ["linux", "darwin"]) {
+    assert.deepEqual(spawnPlan(platform, "npm", args), { command: "npm", args, shell: false });
+  }
+});
+
+// T15
+test("on Windows a path the shell cannot take stops the run before anything is published", (t) => {
+  const { err } = output(t);
+  const npm = fakeNpm();
+  const dir = release(t);
+  // The last tarball of the publish order, so a late check would publish the others first.
+  renameSync(join(dir, "0.tgz"), join(dir, "0%PATH%.tgz"));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
+  assert.deepEqual(npm.published, []);
+  assertOneLine(err, /0%PATH%\.tgz.*Windows/);
 });
 
 /** Runs the script. `npm` is the source of a stand-in for npm, the only one on the PATH. */
