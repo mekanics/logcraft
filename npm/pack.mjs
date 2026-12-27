@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -377,10 +378,23 @@ function isOwnOutput(entry) {
     : entry.isFile() && entry.name.startsWith(`${MAIN}-`) && entry.name.endsWith(".tgz");
 }
 
+/**
+ * The entries of `<out>`, or none when it does not exist. Refuses a link: cleaning up
+ * through it would delete files in a directory nobody named.
+ */
+function listOutput(out) {
+  const stats = lstatSync(out, { throwIfNoEntry: false });
+  if (!stats) return [];
+  if (stats.isSymbolicLink()) {
+    throw new Error(`${quote(out)} is a symbolic link; give --out the directory itself`);
+  }
+  if (!stats.isDirectory()) throw new Error(`${quote(out)} is not a directory`);
+  return readdirSync(out, { withFileTypes: true });
+}
+
 /** Refuses an output directory that holds anything a run did not write. Changes nothing. */
 function checkOutput(out) {
-  if (!existsSync(out)) return;
-  const foreign = readdirSync(out, { withFileTypes: true })
+  const foreign = listOutput(out)
     .filter((entry) => !isOwnOutput(entry))
     .map((entry) => entry.name)
     .sort();
@@ -391,11 +405,12 @@ function checkOutput(out) {
   }
 }
 
-/** Removes the output of a run, this one or an earlier one. */
+/** Removes the output of a run, this one or an earlier one. Links are unlinked, not followed. */
 function removeOutput(out) {
-  for (const entry of readdirSync(out, { withFileTypes: true })) {
-    if (isOwnOutput(entry)) rmSync(join(out, entry.name), { recursive: true });
-  }
+  const own = listOutput(out).filter(isOwnOutput);
+  // Tarballs first: if removing `packages/` fails, there is still nothing left to publish.
+  own.sort((a, b) => Number(a.isDirectory()) - Number(b.isDirectory()));
+  for (const { name } of own) rmSync(join(out, name), { recursive: true });
 }
 
 const THIS_SYSTEM = { platform: process.platform, arch: process.arch, spawn: spawnSync };
