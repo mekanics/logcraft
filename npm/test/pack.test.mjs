@@ -248,17 +248,30 @@ test("a link in place of the executable is refused, not followed out of the arch
 });
 
 // T9
-test("an archive or executable path that leaves its directory is refused", (t) => {
+test("an archive name that leaves the dist directory is refused", (t) => {
   const release = buildRelease(t);
   const artifact = release.artifact("aarch64-apple-darwin");
-  const { name } = artifact;
-  artifact.name = `../dist/${name}`;
+  artifact.name = `../dist/${artifact.name}`;
   assertRefused(release.pack(), release.out, artifact.name);
+});
 
-  artifact.name = name;
-  const executable = artifact.assets.find(({ kind }) => kind === "executable");
-  executable.path = "../../logcraft";
-  assertRefused(release.pack(), release.out, executable.path);
+// T9
+test("an executable path that only names a member once normalized is refused", (t) => {
+  for (const [target, path] of [
+    ["aarch64-apple-darwin", "/logcraft"],
+    ["x86_64-pc-windows-msvc", "../logcraft.exe"],
+    ["aarch64-apple-darwin", "./logcraft"],
+    ["aarch64-apple-darwin", "LICENSE/../logcraft"],
+    ["aarch64-apple-darwin", "../../logcraft"],
+    ["x86_64-pc-windows-msvc", "C:logcraft.exe"],
+    ["x86_64-pc-windows-msvc", ".\\logcraft.exe"],
+    ["aarch64-apple-darwin", "LOGCRAFT"], // the same file on a case-insensitive disk
+  ]) {
+    const release = buildRelease(t);
+    const { name, assets } = release.artifact(target);
+    assets.find(({ kind }) => kind === "executable").path = path;
+    assertRefused(release.pack(), release.out, name, JSON.stringify(path));
+  }
 });
 
 // T10
