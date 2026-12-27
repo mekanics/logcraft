@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { distTagFor, publish, spawnPlan } from "../publish.mjs";
+import { distTagFor, publish } from "../publish.mjs";
 
 // No test may reach a registry, even when the script is broken and starts the real npm:
 // nothing listens on this address.
@@ -45,8 +45,9 @@ function pack(t, dir, file, manifest) {
 }
 
 /** A directory with one tarball per package: `0.tgz` is the main one, `1.tgz` the first platform. */
-function release(t, { version = "1.0.0", names = NAMES } = {}) {
-  const dir = tempDir(t);
+function release(t, { version = "1.0.0", names = NAMES, folder = "." } = {}) {
+  const dir = join(tempDir(t), folder);
+  mkdirSync(dir, { recursive: true });
   names.forEach((name, index) => pack(t, dir, `${index}.tgz`, { name, version }));
   return dir;
 }
@@ -65,10 +66,25 @@ function fakeNpm({ view = () => NOT_FOUND, publish: answer = () => OK } = {}) {
   return { run, calls, published };
 }
 
-function pretendWindows(t) {
-  const platform = Object.getOwnPropertyDescriptor(process, "platform");
-  t.after(() => Object.defineProperty(process, "platform", platform));
-  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+/** The options of a Windows machine, with or without the npm that ships beside Node. */
+function windows(t, { npmBesideNode }) {
+  const dir = tempDir(t);
+  const npmCli = join(dir, "node_modules", "npm", "bin", "npm-cli.js");
+  if (npmBesideNode) {
+    mkdirSync(dirname(npmCli), { recursive: true });
+    writeFileSync(npmCli, "");
+  }
+  return { options: { platform: "win32", execPath: join(dir, "node.exe") }, npmCli };
+}
+
+/** A stand-in for `spawnSync` that records what is started. No package is published yet. */
+function fakeSpawn() {
+  const started = [];
+  const spawn = (command, args, { shell }) => {
+    started.push({ command, args, shell });
+    return args.includes("view") || command.startsWith('npm "view"') ? NOT_FOUND : OK;
+  };
+  return { spawn, started };
 }
 
 /** Collects what `publish()` prints; every element is one print. */
@@ -315,47 +331,125 @@ test("--registry is passed to npm view and npm publish", (t) => {
   for (const args of publishes) assert.deepEqual(args.slice(-2), ["--registry", REGISTRY]);
 });
 
-// On Windows npm is npm.cmd, which Node only starts through cmd.exe. These tests pass the
-// platform in, so they run everywhere; cmd.exe itself is only there on Windows.
-test("on Windows npm is started through the shell, every argument quoted", () => {
-  const args = ["publish", "C:\\my tarballs\\a&calc.tgz", "--registry", "http://localhost:4873/a b?c=1&d=2"];
-  assert.deepEqual(spawnPlan("win32", "npm", args), {
-    command:
-      'npm "publish" "C:\\my tarballs\\a&calc.tgz" "--registry" "http://localhost:4873/a b?c=1&d=2"',
+// What publish() hands to the operating system. On Windows npm is npm.cmd, which Node only
+// starts through cmd.exe; the npm script beside Node needs no shell.
+test("on Windows the npm beside Node is started without a shell, arguments unchanged", (t) => {
+  output(t);
+  const { options, npmCli } = windows(t, { npmBesideNode: true });
+  const { spawn, started } = fakeSpawn();
+  const dir = release(t, { folder: "my tarballs! 100% & more" });
+  const registry = `${REGISTRY}/%41!`;
+  assert.equal(publish({ dir, tag: "latest", registry, spawn, ...options }), 0);
+  assert.equal(started.length, 14);
+  assert.deepEqual(started[0], {
+    command: options.execPath,
+    args: [npmCli, "view", `${NAMES[1]}@1.0.0`, "version", "--registry", registry],
+    shell: false,
+  });
+  assert.deepEqual(started.at(-1), {
+    command: options.execPath,
+    args: [
+      npmCli,
+      ...["publish", join(dir, "0.tgz"), "--access", "public", "--tag", "latest"],
+      ...["--registry", registry],
+    ],
+    shell: false,
+  });
+});
+
+test("on Windows without an npm beside Node, npm is started through the shell, quoted", (t) => {
+  output(t);
+  const { options } = windows(t, { npmBesideNode: false });
+  const { spawn, started } = fakeSpawn();
+  const dir = release(t, { folder: "my tarballs & more" });
+  // Node reads \" as a quote inside the argument, so the last backslash must be doubled.
+  const registry = `${REGISTRY}/?a=1&b=2\\`;
+  assert.equal(publish({ dir, tag: "latest", registry, spawn, ...options }), 0);
+  assert.equal(started.length, 14);
+  assert.deepEqual(started[0], {
+    command: `npm "view" "${NAMES[1]}@1.0.0" "version" "--registry" "${registry}\\"`,
+    args: [],
+    shell: true,
+  });
+  assert.deepEqual(started.at(-1), {
+    command: `npm "publish" "${join(dir, "0.tgz")}" "--access" "public" "--tag" "latest" "--registry" "${registry}\\"`,
     args: [],
     shell: true,
   });
 });
 
-// Node reads \" as a quote inside the argument, so the argument would swallow the next one.
-test("on Windows a backslash at the end of an argument does not escape its closing quote", () => {
-  assert.equal(spawnPlan("win32", "npm", ["C:\\dir\\", "next"]).command, 'npm "C:\\dir\\\\" "next"');
-});
-
-test("on Windows an argument that could leave its quotes is refused", () => {
-  for (const argument of ['a" & calc & "', "%PATH%", "a\ncalc", "a\rcalc", "a\0"]) {
-    assert.throws(() => spawnPlan("win32", "npm", ["view", argument]), /Windows/);
-  }
-});
-
-test("on other platforms npm is started without a shell, arguments unchanged", () => {
-  const args = ["publish", '/my "tarballs"/100%/$(calc).tgz'];
-  for (const platform of ["linux", "darwin"]) {
-    assert.deepEqual(spawnPlan(platform, "npm", args), { command: "npm", args, shell: false });
-  }
+test("on other platforms npm is started without a shell, arguments unchanged", (t) => {
+  output(t);
+  const { options } = windows(t, { npmBesideNode: true });
+  const { spawn, started } = fakeSpawn();
+  const dir = release(t, { folder: "my tarballs! 100% $(calc) & more" });
+  assert.equal(
+    publish({ dir, tag: "next", registry: REGISTRY, spawn, ...options, platform: "linux" }),
+    0,
+  );
+  assert.deepEqual(started.at(-1), {
+    command: "npm",
+    args: [
+      ...["publish", join(dir, "0.tgz"), "--access", "public", "--tag", "next"],
+      ...["--registry", REGISTRY],
+    ],
+    shell: false,
+  });
 });
 
 // T15
-test("on Windows a path the shell cannot take stops the run before anything is published", (t) => {
+test("a path the Windows shell would change stops the run before npm is started", (t) => {
   const { err } = output(t);
-  const npm = fakeNpm();
-  const dir = release(t);
-  // The last tarball of the publish order, so a late check would publish the others first.
-  renameSync(join(dir, "0.tgz"), join(dir, "0%PATH%.tgz"));
-  pretendWindows(t);
-  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
-  assert.deepEqual(npm.published, []);
-  assertOneLine(err, /0%PATH%\.tgz.*Windows/);
+  const { options } = windows(t, { npmBesideNode: false });
+  // Windows itself allows only the first two in a file name.
+  const names = ["0%PATH%.tgz", "0!PATH!.tgz"];
+  if (process.platform !== "win32") names.push('0" & calc & ".tgz', "0\ncalc.tgz");
+  for (const name of names) {
+    const { spawn, started } = fakeSpawn();
+    const dir = release(t);
+    // The main tarball is the last of the publish order: a late check would come after the others.
+    renameSync(join(dir, "0.tgz"), join(dir, name));
+    assert.equal(publish({ dir, tag: "latest", registry: REGISTRY, spawn, ...options }), 1);
+    assert.deepEqual(started, []);
+    assert.match(err.at(-1), /Windows/);
+  }
+});
+
+const onlyWindows = {
+  skip: process.platform !== "win32" && "needs cmd.exe and npm.cmd, which only Windows has",
+};
+
+test("cmd.exe and npm.cmd pass every argument on whole", onlyWindows, (t) => {
+  output(t);
+  const bin = tempDir(t);
+  const log = join(bin, "arguments.log");
+  const record = join(bin, "record.mjs");
+  writeFileSync(
+    record,
+    `import { appendFileSync } from "node:fs";
+    const args = process.argv.slice(2);
+    appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
+    if (args[0] === "view") {
+      console.error("npm error code E404");
+      process.exitCode = 1;
+    }`,
+  );
+  writeFileSync(join(bin, "npm.cmd"), `@"${process.execPath}" "${record}" %*\r\n`);
+  const { PATH } = process.env;
+  t.after(() => (process.env.PATH = PATH));
+  process.env.PATH = `${bin}${delimiter}${PATH}`;
+
+  const { options } = windows(t, { npmBesideNode: false });
+  const dir = release(t, { folder: "my tarballs & (more) ^x" });
+  const registry = `${REGISTRY}/?a=1&b=2`;
+  assert.equal(publish({ dir, tag: "latest", registry, ...options }), 0);
+  const received = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(received.length, 14);
+  assert.deepEqual(received.slice(0, 7), lookups("--registry", registry));
+  assert.deepEqual(received.at(-1), [
+    ...["publish", join(dir, "0.tgz"), "--access", "public", "--tag", "latest"],
+    ...["--registry", registry],
+  ]);
 });
 
 /** Runs the script. `npm` is the source of a stand-in for npm, the only one on the PATH. */
@@ -459,11 +553,12 @@ test("no credential in a wrong command line is printed", (t) => {
 
 test("no credential in a registry that Windows cannot take is printed", (t) => {
   const { err } = output(t);
-  const npm = fakeNpm();
+  const { options } = windows(t, { npmBesideNode: false });
+  const { spawn, started } = fakeSpawn();
   const dir = release(t);
-  pretendWindows(t);
   for (const registry of [`https://user:${SECRET}%21@registry.example`, `https://u:${SECRET} %@r.example`]) {
-    assert.equal(publish({ dir, tag: "latest", registry, run: npm.run }), 1);
+    assert.equal(publish({ dir, tag: "latest", registry, spawn, ...options }), 1);
+    assert.deepEqual(started, []);
     assert.match(err.at(-1), /--registry.*Windows/);
     assert.ok(!err.at(-1).includes(SECRET), err.at(-1));
   }
@@ -475,8 +570,11 @@ test("a directory that cannot be read exits 1 and is named", (t) => {
   assert.match(stderr, /\/missing\/tarballs/);
 });
 
-// The stand-in for npm is a script with a shebang, which Windows cannot start.
-const posix = { skip: process.platform === "win32" };
+const posix = {
+  skip:
+    process.platform === "win32" &&
+    "the stand-in for npm is a script with a shebang, which Windows cannot start",
+};
 
 test("a whole release is published by the npm on the PATH", posix, (t) => {
   const npm = `if (process.argv[2] === "view") {
