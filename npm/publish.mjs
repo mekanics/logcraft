@@ -1,0 +1,285 @@
+// Publishes a release to npm: the platform packages first, the main package last.
+//
+//   node npm/publish.mjs --dir <tarballs> --tag latest|next [--registry <url>]
+//
+// The main package is the commit point: until it is published, users still get the
+// previous version, whole. Running the same command again after a failure is safe,
+// because packages already on the registry are skipped.
+
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs, stripVTControlCharacters } from "node:util";
+
+const { main, targets } = JSON.parse(
+  readFileSync(new URL("./targets.json", import.meta.url), "utf8"),
+);
+const PUBLISH_ORDER = [...Object.values(targets).map((target) => target.package), main];
+
+const USAGE = "Usage: node npm/publish.mjs --dir <tarballs> --tag latest|next [--registry <url>]";
+const NOTHING_PUBLISHED = "Nothing was published.";
+const RUN_AGAIN =
+  "Fix the cause and run the same command again: packages already published are skipped.";
+
+// Semantic Versioning without build metadata, which npm drops from a version.
+const NUMBER = "(?:0|[1-9][0-9]*)";
+const IDENTIFIER = `(?:${NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`;
+const VERSION = new RegExp(
+  `^${NUMBER}\\.${NUMBER}\\.${NUMBER}(?<prerelease>-${IDENTIFIER}(?:\\.${IDENTIFIER})*)?$`,
+);
+
+/** A failure with a message for the user and the exit code that goes with it. */
+class PublishError extends Error {
+  constructor(message, exitCode = 1) {
+    super(message);
+    this.exitCode = exitCode;
+  }
+}
+
+/** The dist-tag a version belongs under: `next` for a prerelease, else `latest`. */
+export function distTagFor(version) {
+  const match = VERSION.exec(version);
+  if (!match) {
+    throw new Error(oneLine(`"${version}" is not a version npm can publish, such as 1.0.0 or 1.0.0-rc.1`));
+  }
+  return match.groups.prerelease ? "next" : "latest";
+}
+
+/**
+ * Publishes the seven tarballs of `dir` under the dist-tag `tag`. Prints one line per
+ * package, and one line on stderr when it stops.
+ *
+ * Returns the exit code: 0 when every package is on the registry, 1 at the first
+ * failure, 2 when an option is missing or wrong.
+ */
+export function publish({ dir, tag, registry, run = runNpm }) {
+  try {
+    checkOptions({ dir, tag, registry });
+    const registryArgs = registry === undefined ? [] : ["--registry", registry];
+    // Every tarball is read and checked before the first one is published.
+    for (const { name, version, tarball } of readRelease(dir, tag)) {
+      const id = `${name}@${version}`;
+      if (isPublished(run, id, version, registryArgs)) {
+        console.log(`${id}: already published, skipping`);
+        continue;
+      }
+      const args = ["publish", tarball, "--access", "public", "--tag", tag, ...registryArgs];
+      const result = run("npm", args);
+      if (result.status !== 0) {
+        throw new PublishError(`${id}: npm publish failed: ${npmReason(result)}. ${RUN_AGAIN}`);
+      }
+      console.log(`${id}: published under ${tag}`);
+    }
+    return 0;
+  } catch (error) {
+    if (!(error instanceof PublishError)) throw error;
+    console.error(oneLine(`publish: ${error.message}`));
+    return error.exitCode;
+  }
+}
+
+function checkOptions({ dir, tag, registry }) {
+  const missing = Object.entries({ "--dir": dir, "--tag": tag })
+    .filter(([, value]) => !value)
+    .map(([flag]) => flag);
+  if (missing.length > 0) {
+    throw new PublishError(`missing ${missing.join(", ")}. ${USAGE}`, 2);
+  }
+  if (tag !== "latest" && tag !== "next") {
+    throw new PublishError(`--tag must be latest or next, not "${tag}". ${USAGE}`, 2);
+  }
+  // npm ignores a registry it cannot parse and would publish to the public one instead.
+  if (registry !== undefined && !isHttpUrl(registry)) {
+    throw new PublishError(
+      `--registry must be a full URL such as http://localhost:4873, not "${registry}". ${USAGE}`,
+      2,
+    );
+  }
+}
+
+function isHttpUrl(text) {
+  return URL.canParse(text) && ["http:", "https:"].includes(new URL(text).protocol);
+}
+
+/** Returns `{ name, version, tarball }` of each package of the release, in publish order. */
+function readRelease(dir, tag) {
+  const packages = new Map();
+  for (const file of listTarballs(dir)) {
+    const { name, version } = readManifest(join(dir, file));
+    if (!PUBLISH_ORDER.includes(name)) {
+      throw new PublishError(
+        `${file} holds the package "${name}", which npm/targets.json does not list. Remove it from ${dir}. ${NOTHING_PUBLISHED}`,
+      );
+    }
+    if (packages.has(name)) {
+      throw new PublishError(
+        `${packages.get(name).file} and ${file} both hold ${name}. Keep one of them in ${dir}. ${NOTHING_PUBLISHED}`,
+      );
+    }
+    // An absolute path: npm can read a relative one as the name of a package.
+    packages.set(name, { name, version, file, tarball: resolve(dir, file) });
+  }
+
+  const missing = PUBLISH_ORDER.filter((name) => !packages.has(name));
+  if (missing.length > 0) {
+    throw new PublishError(
+      `${dir} has no .tgz file for ${missing.join(", ")}. A release needs all ${PUBLISH_ORDER.length} packages. ${NOTHING_PUBLISHED}`,
+    );
+  }
+
+  const release = PUBLISH_ORDER.map((name) => packages.get(name));
+  const { version } = packages.get(main);
+  const other = release.find((entry) => entry.version !== version);
+  if (other) {
+    throw new PublishError(
+      `${main} has version "${version}" but ${other.name} has "${other.version}". Pack all packages from one release. ${NOTHING_PUBLISHED}`,
+    );
+  }
+  checkDistTag(version, tag);
+  return release;
+}
+
+function checkDistTag(version, tag) {
+  let expected;
+  try {
+    expected = distTagFor(version);
+  } catch (error) {
+    throw new PublishError(`${error.message}. ${NOTHING_PUBLISHED}`);
+  }
+  if (tag === "latest" && expected === "next") {
+    throw new PublishError(
+      `${version} is a prerelease, and under latest everyone would install it. Use --tag next. ${NOTHING_PUBLISHED}`,
+    );
+  }
+}
+
+function listTarballs(dir) {
+  try {
+    return readdirSync(dir).filter((file) => file.endsWith(".tgz")).sort();
+  } catch (error) {
+    throw new PublishError(`cannot read the directory ${dir}: ${error.message}. ${NOTHING_PUBLISHED}`);
+  }
+}
+
+/** The name and version a tarball declares, whatever its file is called. */
+function readManifest(tarball) {
+  const fail = (reason) =>
+    new PublishError(
+      `${tarball}: cannot read package/package.json: ${reason}. Pack it again. ${NOTHING_PUBLISHED}`,
+    );
+
+  const { status, stdout, stderr, error } = spawnSync(
+    "tar",
+    ["-xzOf", resolve(tarball), "package/package.json"],
+    { encoding: "utf8" },
+  );
+  if (error) throw fail(error.message);
+  if (status !== 0) throw fail(joinLines(stderr) || `tar exited with status ${status}`);
+
+  let manifest;
+  try {
+    manifest = JSON.parse(stdout);
+  } catch (cause) {
+    throw fail(cause.message);
+  }
+  const { name, version } = manifest ?? {};
+  if (typeof name !== "string" || typeof version !== "string") {
+    throw fail("it has no name or no version");
+  }
+  return { name, version };
+}
+
+/** Asks the registry. Throws unless the answer is a clear yes or no. */
+function isPublished(run, id, version, registryArgs) {
+  const result = run("npm", ["view", id, "version", ...registryArgs]);
+  if (result.status !== 0) {
+    if (npmErrorCode(result) === "E404") return false;
+    throw new PublishError(
+      `${id}: npm view failed: ${npmReason(result)}. Cannot tell whether it is already published. ${RUN_AGAIN}`,
+    );
+  }
+  const answer = result.stdout.trim();
+  // Some npm versions succeed and print nothing when the package exists without this version.
+  if (answer === "") return false;
+  if (answer === version) return true;
+  throw new PublishError(
+    `${id}: npm view answered "${answer}" instead of the version. Cannot tell whether it is already published. ${RUN_AGAIN}`,
+  );
+}
+
+/** npm's stderr, one element per line npm wrote. */
+function npmLines(stderr) {
+  return stripVTControlCharacters(stderr).split(/\r?\n/);
+}
+
+/** The code on npm's own `code` line. Other lines can quote text of the registry. */
+function npmErrorCode({ stderr }) {
+  const codes = npmLines(stderr).map((line) => /^npm (?:error|ERR!) code (\S+)$/.exec(line)?.[1]);
+  return codes.find(Boolean);
+}
+
+/** What npm said went wrong, without its notices and stack traces. */
+function npmReason({ status, stderr }) {
+  const lines = npmLines(stderr);
+  const errors = lines
+    .filter((line) => /^npm (?:error|ERR!)/.test(line))
+    .map((line) => line.replace(/^npm (?:error|ERR!) ?/, ""))
+    .filter((line) => !/^\s+at /.test(line));
+  return joinLines((errors.length > 0 ? errors : lines).join("\n")) || `npm exited with status ${status}`;
+}
+
+/** Runs npm. In a terminal, `npm publish` gets it, so that npm can ask for a one-time password. */
+function runNpm(command, args) {
+  const interactive = args[0] === "publish" && process.stdin.isTTY && process.stdout.isTTY;
+  const { status, signal, stdout, stderr, error } = spawnSync(command, args, {
+    encoding: "utf8",
+    maxBuffer: Infinity,
+    stdio: interactive ? "inherit" : ["ignore", "pipe", "pipe"],
+  });
+  const failure = error ? `cannot run ${command}: ${error.message}` : signal && `killed by ${signal}`;
+  return {
+    status,
+    stdout: stdout ?? "",
+    stderr: [stderr, failure].filter(Boolean).join("\n"),
+  };
+}
+
+/** Joins the lines of a message that is known to have several. */
+function joinLines(text) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("; ")
+    .replace(/\.$/, "");
+}
+
+/** Shows control characters and line breaks escaped, so that no value can start a new line. */
+function oneLine(text) {
+  const escape = (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, escape);
+}
+
+function cli() {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      options: {
+        dir: { type: "string" },
+        tag: { type: "string" },
+        registry: { type: "string" },
+      },
+    }));
+  } catch (error) {
+    console.error(oneLine(`publish: ${joinLines(error.message)}. ${USAGE}`));
+    return 2;
+  }
+  return publish(values);
+}
+
+// `node -e` puts its first argument here, which need not be a file.
+const script = process.argv[1];
+if (script && existsSync(script) && realpathSync(script) === fileURLToPath(import.meta.url)) {
+  process.exitCode = cli();
+}
