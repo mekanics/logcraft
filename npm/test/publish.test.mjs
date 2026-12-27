@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -367,26 +366,18 @@ test("an E404 quoted inside another npm view error does not count as not publish
   }
 });
 
-/**
- * Runs a release whose last lookup gives `answer`, or what `answer` makes of the log folder
- * that npm was told to use. Every other package is not published.
- */
+/** Runs a release whose last lookup gives `answer`. Every other package is not published. */
 function publishWithLastLookup(dir, answer, options = {}) {
-  const npm = fakeNpm({
-    view: (spec, env) => {
-      if (!spec.startsWith(`${main}@`)) return NOT_FOUND;
-      return typeof answer === "function" ? answer(env.npm_config_logs_dir) : answer;
-    },
-  });
+  const npm = fakeNpm({ view: (spec) => (spec.startsWith(`${main}@`) ? answer : NOT_FOUND) });
   const status = publish({ dir, tag: "latest", run: npm.run, ...options });
   return { status, published: npm.published };
 }
 
-const LOG_NAME = "2026-12-27T07_45_03_907Z-debug-0.log";
 const NPMJS = "Not Found - GET https://registry.npmjs.org/logcraft-cli - Not found";
+const NO_LOG = "npm error Log files were not written due to the config logs-max=0";
 
 /** What npm 11 and 12 write when logcraft-cli@1.0.0 does not exist, line by line. */
-const report = (logsDir, reason = NPMJS) => [
+const report = (reason = NPMJS) => [
   "npm error code E404",
   `npm error 404 ${reason}`,
   "npm error 404",
@@ -394,14 +385,14 @@ const report = (logsDir, reason = NPMJS) => [
   "npm error 404",
   "npm error 404 Note that you can also install from a",
   "npm error 404 tarball, folder, http url, or git url.",
-  `npm error A complete log of this run can be found in: ${join(logsDir, LOG_NAME)}`,
+  NO_LOG,
 ];
 
 /** The same report as npm 10.9 and 11.0 write it, and as npm 10.0 to 10.5 do. */
-const report109 = (logsDir, reason) =>
-  report(logsDir, reason).with(3, "npm error 404  'logcraft-cli@1.0.0' is not in this registry.");
-const report100 = (logsDir, reason) =>
-  report109(logsDir, reason)
+const report109 = (reason) =>
+  report(reason).with(3, "npm error 404  'logcraft-cli@1.0.0' is not in this registry.");
+const report100 = (reason) =>
+  report109(reason)
     .map((line) => line.replace("npm error", "npm ERR!").replace(/ 404$/, " 404 "))
     .toSpliced(7, 0, "");
 
@@ -419,10 +410,12 @@ test("the E404 report of every npm version counts as not published", (t) => {
     // The package does not exist; or it does, without this version.
     for (const reason of [NPMJS, "No match found for version 1.0.0"]) {
       for (const lineBreak of ["\n", "\r\n"]) {
-        const answer = (logsDir) => failure(lines(logsDir, reason), lineBreak);
-        const { status, published } = publishWithLastLookup(dir, answer);
-        assert.equal(status, 0, `${lines("<logs>", reason).join("\n")}`);
-        assert.equal(published.length, 7);
+        // With and without the line that says that no log file was written.
+        for (const written of [lines(reason), lines(reason).slice(0, -1)]) {
+          const { status, published } = publishWithLastLookup(dir, failure(written, lineBreak));
+          assert.equal(status, 0, written.join("\n"));
+          assert.equal(published.length, 7);
+        }
       }
     }
   }
@@ -440,8 +433,7 @@ test("the E404 report of the registry given with --registry counts as not publis
     ["http://me:pass@127.0.0.1:4873", "http://me:***@127.0.0.1:4873"],
   ]) {
     for (const reason of [" - no such package available", ""]) {
-      const answer = (logsDir) =>
-        failure(report(logsDir, `Not Found - GET ${written}/logcraft-cli${reason}`));
+      const answer = failure(report(`Not Found - GET ${written}/logcraft-cli${reason}`));
       const { status, published } = publishWithLastLookup(dir, answer, { registry });
       assert.equal(status, 0, `${registry} ${reason}`);
       assert.equal(published.length, 7);
@@ -452,54 +444,42 @@ test("the E404 report of the registry given with --registry counts as not publis
 // Publish script: reading npm view
 test("an E404 report with any other line in it does not count as not published", (t) => {
   output(t);
-  const logFile = (logsDir) => `npm error A complete log of this run can be found in: ${logsDir}`;
-  const noLog = "npm error Log files were not written due to an error writing to the directory:";
-  // Each makes one line out of the log folder that npm was told to use.
   const others = [
-    // A log folder that is not the one of this lookup, whatever its name.
-    () => `${noLog} /tmp/registry error eIntegritySignature/_logs`,
-    () => `${noLog} /tmp/registry error eMissingSignatureKey/_logs`,
-    () => `${noLog} /tmp/_logs npm error CODE econnreset`,
-    () => `${noLog} /home/me/.npm/_logs`,
-    () => logFile(`/tmp/eIntegritySignature/${LOG_NAME}`),
-    () => logFile(`/home/me/.npm/_logs/${LOG_NAME}`),
-    // The right folder, with something else around it or in the file name.
-    (logsDir) => `${noLog} ${logsDir} econnreset`,
-    (logsDir) => logFile(join(logsDir, "econnreset", LOG_NAME)),
-    (logsDir) => logFile(join(logsDir, "econnreset-debug-0.log")),
-    (logsDir) => logFile(join(logsDir, `econnreset${LOG_NAME}`)),
-    (logsDir) => `${logFile(join(logsDir, LOG_NAME))} econnreset`,
-    (logsDir) => `${logFile(join(logsDir, LOG_NAME))},${join(logsDir, LOG_NAME)}`,
-    (logsDir) => logFile(logsDir),
+    // A line about npm's log in another form than npm gives it when it writes none.
+    `${NO_LOG} econnreset`,
+    `${NO_LOG}0`,
+    NO_LOG.replace("npm error", "npm error 404"),
+    NO_LOG.replace("npm error", "npm ERR!"),
+    "npm error Log files were not written due to an error writing to the directory: /home/me/.npm/_logs",
     // Another address, package, version or reason.
-    () => "npm error 404 Not Found - GET https://registry.example/logcraft-cli - Not found",
-    () => "npm error 404 Not Found - GET https://registry.npmjs.org/econnreset/logcraft-cli - Not found",
-    () => "npm error 404 Not Found - GET https://registry.npmjs.org/another-package - Not found",
-    () => "npm error 404 Not Found - GET https://registry.npmjs.org/logcraft-cli - ECONNRESET",
-    () => "npm error 404 Not Found - GET https://registry.npmjs.org/logcraft-cli - Not found econnreset",
-    () => "npm error 404  'another-package@1.0.0' is not in this registry.",
-    () => "npm error 404 No match found for version 9.9.9",
+    "npm error 404 Not Found - GET https://registry.example/logcraft-cli - Not found",
+    "npm error 404 Not Found - GET https://registry.npmjs.org/econnreset/logcraft-cli - Not found",
+    "npm error 404 Not Found - GET https://registry.npmjs.org/another-package - Not found",
+    "npm error 404 Not Found - GET https://registry.npmjs.org/logcraft-cli - ECONNRESET",
+    "npm error 404 Not Found - GET https://registry.npmjs.org/logcraft-cli - Not found econnreset",
+    "npm error 404  'another-package@1.0.0' is not in this registry.",
+    "npm error 404 No match found for version 9.9.9",
     // Another code, in several forms.
-    () => "npm error code E500",
-    () => "npm error Code e500",
-    () => "npm  error  code  ECONNRESET",
-    () => "npm error\tcode\tE500",
-    () => "npm error code\nnpm error E500",
-    () => "npm error errno ECONNRESET",
-    () => "npm error   code: 'ECONNRESET',",
-    () => '{ "error": { "code" : "E500" } }',
-    () => "npm error network request failed, reason: read ECONNRESET",
-    () => "npm error 404 Not Found\rnpm error code E500",
-    () => "npm error 404 Not Found\u2028npm error code E500",
-    () => "\u001b[31mnpm error code E500\u001b[0m",
-    () => "yarn error code E500",
-    () => "npm warn something else",
+    "npm error code E500",
+    "npm error Code e500",
+    "npm  error  code  ECONNRESET",
+    "npm error\tcode\tE500",
+    "npm error code\nnpm error E500",
+    "npm error errno ECONNRESET",
+    "npm error   code: 'ECONNRESET',",
+    '{ "error": { "code" : "E500" } }',
+    "npm error network request failed, reason: read ECONNRESET",
+    "npm error 404 Not Found\rnpm error code E500",
+    "npm error 404 Not Found\u2028npm error code E500",
+    "\u001b[31mnpm error code E500\u001b[0m",
+    "yarn error code E500",
+    "npm warn something else",
     // Lines of a report in another shape than npm gives them.
-    () => " npm error 404",
-    () => "npm error  404",
-    () => "npm error 404 not found",
-    () => "npm ERR! 404 ",
-    () => "404",
+    " npm error 404",
+    "npm error  404",
+    "npm error 404 not found",
+    "npm ERR! 404 ",
+    "404",
   ];
   const dir = release(t);
   for (const other of others) {
@@ -509,11 +489,8 @@ test("an E404 report with any other line in it does not count as not published",
       (lines, line) => failure([...lines, line]),
       (lines, line) => ({ ...failure(lines), stdout: line }),
     ]) {
-      let answer;
-      const { status, published } = publishWithLastLookup(dir, (logsDir = "/home/me/_logs") => {
-        answer = place(report(logsDir), other(logsDir));
-        return answer;
-      });
+      const answer = place(report(), other);
+      const { status, published } = publishWithLastLookup(dir, answer);
       assert.equal(status, 1, JSON.stringify(answer));
       assert.deepEqual(published, []);
     }
@@ -524,54 +501,86 @@ test("an E404 report with any other line in it does not count as not published",
 test("without --registry, a report of another registry stops the run and names the flag", (t) => {
   const { err } = output(t);
   const reason = "Not Found - GET http://127.0.0.1:4873/logcraft-cli - no such package available";
-  const { status, published } = publishWithLastLookup(release(t), (logsDir) =>
-    failure(report(logsDir, reason)),
-  );
+  const { status, published } = publishWithLastLookup(release(t), failure(report(reason)));
   assert.equal(status, 1);
   assert.deepEqual(published, []);
   assertOneLine(err, /logcraft-cli@1\.0\.0: npm view failed.*another registry.*--registry/);
 });
 
 // Publish script: reading npm view
-test("every lookup has a log folder of its own, which is removed afterwards", (t) => {
+test("an E404 report that names a log file does not count as not published", (t) => {
   output(t);
-  const folders = [];
-  const npm = fakeNpm({
-    view: (spec, env) => {
-      const folder = env.npm_config_logs_dir;
-      assert.deepEqual(readdirSync(folder), []);
-      writeFileSync(join(folder, LOG_NAME), "");
-      folders.push(folder);
-      if (spec.startsWith(main)) throw new Error("npm broke");
-      return NOT_FOUND;
-    },
-  });
   const dir = release(t);
-  assert.throws(() => publish({ dir, tag: "latest", run: npm.run }), /npm broke/);
-  assert.equal(new Set(folders).size, 7);
-  for (const folder of folders) assert.ok(!existsSync(folder), folder);
+  const name = "2026-12-27T07_45_03_907Z-debug-0.log";
+  // The folder npm was told to use, if any, and others.
+  for (const folder of [undefined, tmpdir(), "/home/me/.npm/_logs", "/tmp/***/_logs"]) {
+    const npm = fakeNpm({
+      view: (spec, env) => {
+        if (!spec.startsWith(`${main}@`)) return NOT_FOUND;
+        const path = join(folder ?? env.npm_config_logs_dir ?? "/tmp/_logs", name);
+        return failure(report().with(-1, `npm error A complete log of this run can be found in: ${path}`));
+      },
+    });
+    assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1, folder);
+    assert.deepEqual(npm.published, []);
+  }
+});
+
+// The variables that name the temporary directory, as they are before any test.
+const TEMP_VARIABLES = ["TMPDIR", "TEMP", "TMP"].map((name) => [name, process.env[name]]);
+
+/** Makes `dir` the temporary directory of the system until the test ends. */
+function useTempDir(t, dir) {
+  t.after(() => {
+    for (const [name, value] of TEMP_VARIABLES) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  for (const [name] of TEMP_VARIABLES) process.env[name] = dir;
+}
+
+/** What npm says at the end about its log: it writes `***` for a UUID in a path. */
+function aboutLog(env) {
+  if (env.npm_config_logs_max === "0") return NO_LOG;
+  const path = join(env.npm_config_logs_dir, "2026-12-27T07_45_03_907Z-debug-0.log");
+  const hidden = path.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "***");
+  return `npm error A complete log of this run can be found in: ${hidden}`;
+}
+
+// T14, and Publish script: reading npm view
+test("a lookup gives the same answer whatever the path of the temporary directory", (t) => {
+  output(t);
+  const dir = release(t);
+  const parent = tempDir(t);
+  for (const name of ["plain", "3f2c9a54-1b7e-4c21-9d0a-5e6f7a8b9c0d", "with a space"]) {
+    const temporary = join(parent, name);
+    mkdirSync(temporary);
+    useTempDir(t, temporary);
+    const npm = fakeNpm({
+      view: (spec, env) =>
+        spec.startsWith(`${main}@`) ? failure(report().with(-1, aboutLog(env))) : NOT_FOUND,
+    });
+    assert.equal(publish({ dir, tag: "latest", run: npm.run }), 0, name);
+    assert.equal(npm.published.length, 7);
+  }
 });
 
 // Publish script: reading npm view
-test("without a place for the log folder, the run stops before npm is started", (t) => {
-  const { err } = output(t);
-  const npm = fakeNpm();
+test("a lookup creates nothing in the temporary directory", (t) => {
+  output(t);
   const dir = release(t);
-  const names = ["TMPDIR", "TEMP", "TMP"];
-  const before = names.map((name) => process.env[name]);
-  t.after(() =>
-    names.forEach((name, index) => {
-      delete process.env[name];
-      if (before[index] !== undefined) process.env[name] = before[index];
-    }),
-  );
-  const missing = join(dir, "missing-s3cret");
-  for (const name of names) process.env[name] = missing;
-  // The tarballs are read without the temporary directory.
-  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
-  assert.deepEqual(npm.calls, []);
-  assertOneLine(err, /temporary directory.*Nothing was published/);
-  assert.doesNotMatch(err[0], /s3cret/);
+  const temporary = tempDir(t);
+  useTempDir(t, temporary);
+  const found = [];
+  const npm = fakeNpm({
+    view: () => {
+      found.push(...readdirSync(temporary));
+      return NOT_FOUND;
+    },
+  });
+  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 0);
+  assert.deepEqual(found, []);
 });
 
 // Publish script: reading npm view
@@ -600,7 +609,7 @@ test("npm settings of the user do not change how a lookup is reported", (t) => {
     NPM_CONFIG_LOGLEVEL: "silly",
     "npm_config_update-notifier": "true",
     "NPM_CONFIG_LOGS-DIR": "/tmp/econnreset",
-    npm_config_logs_max: "0",
+    NPM_CONFIG_LOGS_MAX: "10",
   };
   t.after(() => Object.keys(user).forEach((name) => delete process.env[name]));
   Object.assign(process.env, user);
@@ -614,14 +623,12 @@ test("npm settings of the user do not change how a lookup is reported", (t) => {
   assert.equal(environments.length, 7);
   const settings = Object.entries(environments[0])
     .map(([name, value]) => [name.toLowerCase().replaceAll("-", "_"), value])
-    .filter(([name]) => /^npm_config_(json|loglevel|logs_max|update_notifier)$/.test(name));
-  const logFolders = Object.entries(environments[0]).filter(([name]) => /logs.dir$/i.test(name));
-  assert.equal(logFolders.length, 1);
-  assert.notEqual(logFolders[0][1], "/tmp/econnreset");
+    .filter(([name]) => /^npm_config_(json|loglevel|logs_dir|logs_max|update_notifier)$/.test(name));
+  // npm writes no log file, and no folder for one is named.
   assert.deepEqual(settings.sort(), [
     ["npm_config_json", "false"],
     ["npm_config_loglevel", "error"],
-    ["npm_config_logs_max", "10"],
+    ["npm_config_logs_max", "0"],
     ["npm_config_update_notifier", "false"],
   ]);
 });
