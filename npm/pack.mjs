@@ -18,7 +18,6 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -174,9 +173,14 @@ function readPlan(path) {
   return { version, archives };
 }
 
+/** True for one path segment: no separator, no drive letter, not `.` or `..`. */
+function isPlainName(name) {
+  return typeof name === "string" && /^[^/\\:]+$/.test(name) && name !== "." && name !== "..";
+}
+
 /** A plan names files in the dist directory; anything that leaves it is refused. */
 function checkFileName(name, what) {
-  if (typeof name !== "string" || !/^[^/\\:]+$/.test(name) || name === "." || name === "..") {
+  if (!isPlainName(name)) {
     throw new Error(`${what} in the plan is ${quote(name)}, not a plain file name`);
   }
   return name;
@@ -200,6 +204,18 @@ function readVerified(dist, artifact) {
   return bytes;
 }
 
+/**
+ * The archive member at exactly this path below `dir`, or undefined. It compares names
+ * itself, because a case-insensitive disk also opens `LOGCRAFT`, and it follows no link.
+ */
+function findMember(dir, [name, ...rest]) {
+  const entry = readdirSync(dir, { withFileTypes: true }).find((found) => found.name === name);
+  if (!entry) return undefined;
+  const path = join(dir, name);
+  if (rest.length > 0 && entry.isDirectory()) return findMember(path, rest);
+  return { path, isFile: rest.length === 0 && entry.isFile() };
+}
+
 /** The bytes of the executable the plan names, out of a verified archive. */
 function extractExecutable(dist, artifact) {
   const archive = readVerified(dist, artifact);
@@ -215,9 +231,14 @@ function extractExecutable(dist, artifact) {
     throw new Error(`the plan must name exactly one executable in ${name}`);
   }
   const [{ path }] = executables;
+  const segments = path.split("/");
+  if (!segments.every(isPlainName)) {
+    throw new Error(
+      `the executable of ${name} in the plan is ${quote(path)}, not a plain relative path`,
+    );
+  }
 
-  // realpath, because the temp directory itself may sit behind a link (macOS)
-  const work = realpathSync(mkdtempSync(join(tmpdir(), "logcraft-pack-")));
+  const work = mkdtempSync(join(tmpdir(), "logcraft-pack-"));
   try {
     // A copy under a fixed name: the bytes that were verified, and no file name that
     // tar or unzip could take for an option, a remote host or a pattern.
@@ -228,13 +249,11 @@ function extractExecutable(dist, artifact) {
     runTool({ command, args, options: { cwd: files } }, name);
 
     const stem = artifact.name.slice(0, -extension.length);
-    const found = [join(files, stem, path), join(files, path)].find(existsSync);
-    // A path that is its own realpath and starts in `files` went through no link and no `..`.
-    const inside = found?.startsWith(join(files, "/")) && realpathSync(found) === found;
-    if (!inside || !statSync(found).isFile()) {
+    const member = findMember(files, [stem, ...segments]) ?? findMember(files, segments);
+    if (!member?.isFile) {
       throw new Error(`${name} does not contain the executable ${quote(path)}`);
     }
-    return readFileSync(found);
+    return readFileSync(member.path);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
