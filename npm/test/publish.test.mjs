@@ -33,9 +33,13 @@ function tempDir(t) {
 
 /** Writes `<file>` in `dir`, a tarball holding only `package/package.json`. */
 function pack(t, dir, file, manifest) {
+  packText(t, dir, file, JSON.stringify(manifest));
+}
+
+function packText(t, dir, file, manifest) {
   const source = tempDir(t);
   mkdirSync(join(source, "package"));
-  writeFileSync(join(source, "package", "package.json"), JSON.stringify(manifest));
+  writeFileSync(join(source, "package", "package.json"), manifest);
   // No path in the arguments: GNU tar reads the `C:` of a Windows path as a remote host.
   const { status, stdout, stderr } = spawnSync("tar", ["-czf", "-", "package/package.json"], {
     cwd: source,
@@ -115,7 +119,7 @@ test("a prerelease version goes to next", () => {
 
 // T12
 test("text that is not a version has no dist-tag", () => {
-  assert.throws(() => distTagFor("1.0.0_rc1"), /1\.0\.0_rc1/);
+  assert.throws(() => distTagFor("1.0.0_rc1"), /not a version npm can publish/);
 });
 
 // T12
@@ -221,7 +225,7 @@ test("a package that is not in targets.json is refused, on one line", (t) => {
   pack(t, dir, "7.tgz", { name: "evil\nlogcraft-cli@1.0.0: published", version: "1.0.0" });
   assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
   assert.deepEqual(npm.published, []);
-  assertOneLine(err, /7\.tgz.*evil\\u000alogcraft-cli/);
+  assertOneLine(err, /7\.tgz.*npm\/targets\.json/);
 });
 
 // T15
@@ -231,7 +235,7 @@ test("a version with a line break is refused, on one line", (t) => {
   const dir = release(t, { version: "1.0.0\n" });
   assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
   assert.deepEqual(npm.published, []);
-  assertOneLine(err, /1\.0\.0\\u000a/);
+  assertOneLine(err, /\.tgz.*version/);
 });
 
 test("a package that is already on the registry is skipped", (t) => {
@@ -584,7 +588,7 @@ test("a missing --dir exits 2 and is named", (t) => {
 test("a tag other than latest or next exits 2", (t) => {
   const { status, stderr } = cli(t, ["--dir", "x", "--tag", "beta"]);
   assert.equal(status, 2);
-  assert.match(stderr, /--tag.*beta/);
+  assert.match(stderr, /--tag must be latest or next/);
 });
 
 // npm ignores a registry it cannot parse and publishes to the public one instead.
@@ -596,66 +600,186 @@ test("a --registry that is not a URL exits 2", (t) => {
   }
 });
 
-// Every credential in these tests is made up and holds this text.
-const SECRET = "s3cret";
+// Planted in everything that comes from outside. The script must never print it, nor half of it.
+const SECRET = "s3cret-half0ther";
+const assertNoSecret = (text) => assert.doesNotMatch(text, /s3cret|half0ther/i);
 
-test("no credential in what npm says is printed", (t) => {
+// Texts of npm that hold a credential, some of them cut up by what surrounds or splits it.
+const LEAKS = [
+  SECRET,
+  `npm error request to https://user:${SECRET}@registry.example/x failed`,
+  "npm error request to https://user:s3cret half0ther@registry.example/x failed",
+  "npm error token npm_s3cret\u0000half0ther is expired",
+  "npm error \u001b[31mnpm_s3cret\u001b[0mhalf0ther",
+  `npm error //registry.example/:_authToken          =          ${SECRET}`,
+  `npm error Authorization: Bearer\nnpm error ${SECRET}`,
+  `npm error code ${SECRET}`,
+  `npm error code E403 ${SECRET}`,
+  `npm error code\nnpm error ${SECRET}`,
+  `npm error code E403\r${SECRET}`,
+];
+
+test("what npm says is not printed, only its exit status and error codes", (t) => {
   const { out, err } = output(t);
-  const said = [
-    `request to https://user:${SECRET}@registry.example/x failed`,
-    `request to https://${SECRET}@registry.example/x failed`,
-    `request to https://user:${SECRET}/${SECRET}@registry.example/x failed`,
-    `request to https://user:1234${SECRET}@[::1]:4873/x failed`,
-    `token npm_${SECRET} is expired`,
-    `//registry.example/:_authToken=${SECRET}`,
-    `//registry.example/:_auth = "${SECRET} ${SECRET}"`,
-    `//registry.example/:_password=${SECRET}==`,
-    `{"_authToken":"${SECRET}"}`,
-    `NODE_AUTH_TOKEN=${SECRET}`,
-    `Authorization: Basic ${SECRET}`,
-    `authorization: ${SECRET}`,
-    `{ authorization: [ 'Bearer ${SECRET}' ] }`,
-    `sent Bearer ${SECRET}`,
-    `OIDC token eyJ${SECRET}.eyJ${SECRET}.${SECRET}`,
-  ];
   const dir = release(t);
-  for (const text of said) {
-    const failure = { status: 1, stdout: "", stderr: `npm error code E401\nnpm error ${text}\n` };
-    const answer = { status: 0, stdout: text, stderr: "" };
-    for (const npm of [
-      fakeNpm({ view: () => failure }),
-      fakeNpm({ view: () => answer }),
-      fakeNpm({ publish: () => failure }),
-    ]) {
-      assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
-      assert.ok(![...out, ...err].join("\n").includes(SECRET), err.at(-1));
-    }
-    assert.match(err.at(-1), /npm publish failed.*E401/);
+  const publishWith = (npm) => {
+    assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
+    return err.at(-1);
+  };
+  const failure = (text) => ({ status: 7, stdout: text, stderr: `npm error code E401\n${text}\n` });
+  const lookup = (text) => publishWith(fakeNpm({ view: () => failure(text) }));
+  const answer = (text) => publishWith(fakeNpm({ view: () => ({ status: 0, stdout: text, stderr: "" }) }));
+  const publishing = (text) => publishWith(fakeNpm({ publish: () => failure(text) }));
+
+  assert.match(lookup(""), /darwin-arm64@1\.0\.0: npm view failed.*exit status 7.*E401.*not shown.*credentials/);
+  assert.match(publishing(""), /darwin-arm64@1\.0\.0: npm publish failed.*exit status 7.*E401.*not shown.*credentials/);
+  for (const text of LEAKS) {
+    // The same line as without the text: nothing of it gets through in any form.
+    assert.equal(lookup(text), lookup(""));
+    assert.equal(answer(text), answer("something else"));
+    assert.equal(publishing(text), publishing(""));
+  }
+  assertNoSecret([...out, ...err].join("\n"));
+});
+
+test("a manifest that is refused is not quoted", (t) => {
+  const { err } = output(t);
+  const run = fakeNpm();
+  const manifests = [
+    { name: SECRET, version: "1.0.0" },
+    { name: main, version: SECRET },
+    { name: main, version: `1.0.0+${SECRET}` },
+    SECRET,
+  ];
+  for (const manifest of manifests) {
+    const dir = release(t);
+    pack(t, dir, "0.tgz", manifest);
+    assert.equal(publish({ dir, tag: "latest", run: run.run }), 1);
+    assert.match(err.at(-1), /0\.tgz/);
+  }
+  assert.deepEqual(run.calls, []);
+  assertNoSecret(err.join("\n"));
+});
+
+test("a manifest that is not JSON is refused and not quoted", (t) => {
+  const { err } = output(t);
+  const npm = fakeNpm();
+  const dir = release(t);
+  packText(t, dir, "0.tgz", `${SECRET} {`);
+  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
+  assert.deepEqual(npm.calls, []);
+  assertOneLine(err, /0\.tgz.*package\/package\.json.*JSON/);
+  assertNoSecret(err[0]);
+});
+
+test("a version that looks like a credential is printed as it is", (t) => {
+  const { out } = output(t);
+  for (const version of ["1.0.0-token", "1.0.0-eyJhbGciOi.eyJzdWIi.c2ln", "1.0.0-npm-abc"]) {
+    const npm = fakeNpm({
+      view: (spec) => (spec.startsWith(main) ? { ...NOT_FOUND } : { status: 0, stdout: version, stderr: "" }),
+    });
+    assert.equal(publish({ dir: release(t, { version }), tag: "next", run: npm.run }), 0);
+    assert.deepEqual(out.splice(0), [
+      ...NAMES.slice(1).map((name) => `${name}@${version}: already published, skipping`),
+      `${main}@${version}: published under next`,
+    ]);
   }
 });
 
-test("the address in an npm error stays readable", (t) => {
-  const { err } = output(t);
-  const text = "request to http://user:pw@localhost:4873/@logcraft-cli%2fdarwin-arm64 failed";
-  const stderr = `npm error code E500\nnpm error ${text}\n`;
-  const npm = fakeNpm({ view: () => ({ status: 1, stdout: "", stderr }) });
-  assert.equal(publish({ dir: release(t), tag: "latest", run: npm.run }), 1);
-  assertOneLine(err, /@localhost:4873\/@logcraft-cli%2fdarwin-arm64 failed/);
-});
-
-test("no credential in a wrong command line is printed", (t) => {
+test("a wrong command line exits 2 and is not quoted", (t) => {
   const wrong = [
     ["--registry", `ftp://user:${SECRET}@registry.example`],
     ["--registry", `user:${SECRET}@registry.example`],
     ["--registry", `https://user:${SECRET}/x@registry.example`],
     ["--registry", REGISTRY, `user:${SECRET}@registry.example`],
-    ["--tag", `https://user:${SECRET}@registry.example`],
+    ["--tag", SECRET],
+    ["--dir", `https://user:${SECRET}@registry.example`],
+    [`--${SECRET}`],
+    [`--${SECRET}=${SECRET}`],
+    [`-${SECRET}`],
   ];
   for (const args of wrong) {
     const { status, stdout, stderr } = cli(t, ["--dir", "x", "--tag", "next", ...args]);
-    assert.equal(status, 2);
-    assert.ok(!(stdout + stderr).includes(SECRET), stderr);
+    assert.equal(status, 2, args.join(" "));
+    assert.match(stderr, /^publish: [^\n]*Usage: [^\n]*\n$/);
+    assertNoSecret(stdout + stderr);
   }
+});
+
+test("a flag without its value exits 2 and is named", (t) => {
+  for (const [flag, args] of [
+    ["--tag", ["--dir", "x", "--tag"]],
+    ["--dir", ["--dir", "--tag", "next"]],
+    ["--registry", ["--dir", "x", "--tag", "next", "--registry"]],
+  ]) {
+    const { status, stderr } = cli(t, args);
+    assert.equal(status, 2);
+    assert.match(stderr, new RegExp(`^publish: ${flag} [^\\n]*\\n$`));
+  }
+});
+
+/** Makes the given standard streams terminals, and the others not. */
+function terminal(t, ...names) {
+  for (const name of ["stdin", "stdout", "stderr"]) {
+    const before = Object.getOwnPropertyDescriptor(process[name], "isTTY");
+    Object.defineProperty(process[name], "isTTY", { configurable: true, value: names.includes(name) });
+    t.after(() => {
+      delete process[name].isTTY;
+      if (before) Object.defineProperty(process[name], "isTTY", before);
+    });
+  }
+}
+
+/** Publishes with a `spawnSync` whose `npm publish` fails, and returns the `stdio` of each start. */
+function failingPublish(t) {
+  const stdio = { view: [], publish: [] };
+  const spawn = (command, args, options) => {
+    stdio[args[0]].push(options.stdio);
+    if (args[0] === "view") return NOT_FOUND;
+    // What the child writes to an inherited stream never comes back.
+    if (options.stdio === "inherit") return { status: 1, stdout: null, stderr: null };
+    return { status: 1, stdout: SECRET, stderr: `npm error code EOTP\nnpm error ${SECRET}\n` };
+  };
+  const options = { dir: release(t), tag: "latest", registry: REGISTRY, platform: "linux" };
+  assert.equal(publish({ ...options, spawn }), 1);
+  return stdio;
+}
+
+const CAPTURED = ["ignore", "pipe", "pipe"];
+
+test("in a terminal, npm publish gets the terminal, to ask for a one-time password", (t) => {
+  const { out, err } = output(t);
+  terminal(t, "stdin", "stderr");
+  assert.deepEqual(failingPublish(t), { view: Array(7).fill(CAPTURED), publish: ["inherit"] });
+  assert.deepEqual(out, []);
+  assertOneLine(err, /^publish: @logcraft-cli\/darwin-arm64@1\.0\.0: npm publish failed.*exit status 1/);
+});
+
+test("without a terminal, what npm publish writes is captured and not shown", (t) => {
+  const { out, err } = output(t);
+  for (const names of [[], ["stdin"], ["stderr"], ["stdin", "stdout"]]) {
+    terminal(t, ...names);
+    assert.deepEqual(failingPublish(t), { view: Array(7).fill(CAPTURED), publish: [CAPTURED] });
+    assert.match(err.at(-1), /npm publish failed.*exit status 1.*EOTP.*not shown/);
+  }
+  assertNoSecret([...out, ...err].join("\n"));
+});
+
+test("an npm that cannot be started stops the run", (t) => {
+  const { err } = output(t);
+  const dir = release(t);
+  const missing = Object.assign(new Error(`spawnSync ${SECRET} ENOENT`), { code: "ENOENT" });
+  const refused = new TypeError(`The argument is wrong. Received '${SECRET}'`);
+  for (const spawn of [
+    () => ({ status: null, stdout: null, stderr: null, error: missing }),
+    () => {
+      throw refused;
+    },
+  ]) {
+    assert.equal(publish({ dir, tag: "latest", registry: REGISTRY, spawn }), 1);
+    assert.match(err.at(-1), /npm view failed.*npm (?:was not found|could not be started)/);
+  }
+  assertNoSecret(err.join("\n"));
 });
 
 // Node refuses to start a program with such an argument, and its error quotes the argument.
@@ -664,10 +788,10 @@ test("a registry with a control character is refused without printing it", (t) =
   const registry = `https://user:${SECRET}@registry.example/\0`;
   assert.equal(publish({ dir: release(t), tag: "latest", registry }), 2);
   assertOneLine(err, /--registry must be a full URL/);
-  assert.ok(!err[0].includes(SECRET));
+  assertNoSecret(err[0]);
 });
 
-test("no credential in a registry that Windows cannot take is printed", (t) => {
+test("a registry that Windows cannot take is refused and not quoted", (t) => {
   const { err } = output(t);
   const { options } = windows(t, { npmBesideNode: false });
   const { spawn, started } = fakeSpawn();
@@ -676,8 +800,8 @@ test("no credential in a registry that Windows cannot take is printed", (t) => {
     assert.equal(publish({ dir, tag: "latest", registry, spawn, ...options }), 1);
     assert.deepEqual(started, []);
     assert.match(err.at(-1), /--registry.*Windows/);
-    assert.ok(!err.at(-1).includes(SECRET), err.at(-1));
   }
+  assertNoSecret(err.join("\n"));
 });
 
 test("a directory that cannot be read exits 1 and is named", (t) => {
@@ -704,11 +828,12 @@ test("a whole release is published by the npm on the PATH", posix, (t) => {
 });
 
 // T15
-test("a failure of npm exits 1 with its reason on one line", posix, (t) => {
+test("a failure of npm exits 1 with its status and code on one line", posix, (t) => {
   const npm = `console.error("npm error code E500\\nnpm error first\\rsecond\\u2028third");
   process.exit(1);`;
   const { status, stdout, stderr } = cli(t, ["--dir", release(t), "--tag", "latest"], npm);
   assert.equal(status, 1);
   assert.equal(stdout, "");
-  assert.match(stderr, /^[^\r\n\u2028]*npm view failed[^\r\n\u2028]*E500[^\r\n\u2028]*third[^\r\n\u2028]*\n$/);
+  assert.match(stderr, /^[^\r\n\u2028]*npm view failed[^\r\n\u2028]*exit status 1[^\r\n\u2028]*E500[^\r\n\u2028]*\n$/);
+  assert.doesNotMatch(stderr, /first|second|third/);
 });
