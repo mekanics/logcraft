@@ -578,17 +578,19 @@ test("on other platforms npm is started without a shell, arguments unchanged", (
 test("a path the Windows shell would change stops the run before npm is started", (t) => {
   const { err } = output(t);
   const { options } = windows(t, { npmBesideNode: false });
-  // Windows itself allows only the first two in a file name.
-  const names = ["0%PATH%.tgz", "0!PATH!.tgz"];
-  if (process.platform !== "win32") names.push('0" & calc & ".tgz', "0\ncalc.tgz");
+  const characters = ["%", "!", "\u007f", "\u0080", "\u0085", "\u009f", "\u2028", "\u2029", "\u200b", "\u202e"];
+  // Windows itself allows none of these in a file name.
+  if (process.platform !== "win32") characters.push('"', "\u0001", "\t", "\n", "\r", "\u001f");
+  const names = characters.map((character) => `0${character}x.tgz`);
   for (const name of names) {
     const { spawn, started } = fakeSpawn();
     const dir = release(t);
     // The main tarball is the last of the publish order: a late check would come after the others.
     renameSync(join(dir, "0.tgz"), join(dir, name));
     assert.equal(publish({ dir, tag: "latest", registry: REGISTRY, spawn, ...options }), 1);
-    assert.deepEqual(started, []);
+    assert.deepEqual(started, [], JSON.stringify(name));
     assert.match(err.at(-1), /Windows/);
+    assert.doesNotMatch(err.at(-1), /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
   }
 });
 
