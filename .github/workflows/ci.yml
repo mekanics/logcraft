@@ -111,3 +111,96 @@ jobs:
             echo "::error file=Cargo.toml::the packaged crate includes the paths above; narrow package.include"
             exit 1
           fi
+
+  npm:
+    name: npm packages (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            binary: target/release/logcraft
+          - os: macos-latest
+            binary: target/release/logcraft
+          - os: windows-latest
+            binary: target/release/logcraft.exe
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry + build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-npm-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-npm-
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # The first call of pnpm 12 downloads its binary. The tests do not let it do that.
+      - name: Install pnpm and Yarn
+        run: |
+          corepack enable
+          corepack install --global pnpm@12.31.0 yarn@4.18.1
+          pnpm --version
+
+      - name: Install Bun
+        if: matrix.os == 'ubuntu-latest'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Unit tests
+        if: matrix.os != 'windows-latest'
+        run: node --test "npm/test/*.test.mjs"
+
+      # The fixtures of the other unit tests need sh, zip and symbolic links.
+      - name: Unit tests of the publish script and the launcher
+        if: matrix.os == 'windows-latest'
+        run: node --test npm/test/publish.test.mjs npm/test/launcher.test.mjs
+
+      # The space in the path shows a missing quote. jq ends its lines with CRLF on Windows.
+      - name: Pack
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version' | tr -d '\r')"
+          tarballs="$RUNNER_TEMP/npm out"
+          node npm/pack.mjs --host-binary "$BINARY" --version "$version" --out "$tarballs"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TARBALLS=$tarballs" >> "$GITHUB_ENV"
+        env:
+          BINARY: ${{ matrix.binary }}
+
+      - name: Publish to a local registry
+        run: node npm/test/publish-e2e.mjs --host-binary "$BINARY"
+        env:
+          BINARY: ${{ matrix.binary }}
+
+      - name: Install and run with npm
+        run: node npm/test/e2e.mjs --registry local --tarballs "$TARBALLS" --version "$VERSION" --pm npm
+
+      - name: Install and run with pnpm
+        run: node npm/test/e2e.mjs --registry local --tarballs "$TARBALLS" --version "$VERSION" --pm pnpm
+
+      - name: Install and run with Yarn
+        if: matrix.os == 'ubuntu-latest'
+        run: node npm/test/e2e.mjs --registry local --tarballs "$TARBALLS" --version "$VERSION" --pm yarn
+
+      - name: Install and run with Bun
+        if: matrix.os == 'ubuntu-latest'
+        run: node npm/test/e2e.mjs --registry local --tarballs "$TARBALLS" --version "$VERSION" --pm bun
