@@ -188,6 +188,14 @@ rendered after the title. Auto-detected from the current git branch
 (`feat/123-…` → `#123`, `fix/GH-456-…` → `#456`, `feat/PROJ-101-…` →
 `PROJ-101`) and overridable with `--issue`. Optional.
 
+**Launcher** _(file: `npm/launcher/logcraft.js`)_ — the JavaScript file the
+[npm package](#m--r) (`logcraft-cli`) installs as `logcraft` (and
+`logcraft-cli`). It finds the binary in the installed
+[platform package](#m--r) (or at `LOGCRAFT_BINARY`) and runs it, forwarding
+arguments, stdin, stdout, stderr, and the exit code; exits 127 when it cannot
+find or start the binary. See
+[ADR-022](./adr/ADR-022-npm-distribution-with-platform-packages.md).
+
 ## M — R
 
 **Next version** _(CLI: `logcraft version`; code: `NextRelease`)_ — the
@@ -206,6 +214,13 @@ metadata (`+…`) is an error. See
 [ADR-011](./adr/ADR-011-versions-are-x-y-z-plus-msbuild-build.md) and
 [ADR-021](./adr/ADR-021-prerelease-versions.md).
 
+**npm package** _(package: `logcraft-cli`)_ — the main npm package users
+install (`logcraft-cli`, never the unrelated `logcraft` package on npm). It
+installs the [launcher](#g--l) as `logcraft` (and `logcraft-cli`) and lists the
+six [platform packages](#m--r) as `optionalDependencies`, with no install
+script. See
+[ADR-022](./adr/ADR-022-npm-distribution-with-platform-packages.md).
+
 **Order** _(config: `type_definitions.<type>.order`)_ — the position of a type's
 section within a release; lower sorts first. Defaults to the built-in order, or
 99 for unconfigured [custom types](#a--c).
@@ -219,6 +234,14 @@ unknown value exits 2 and names the accepted values.
 **Pending entry** — an [entry](#d--f) directly in `.changelogs/`, not shipped
 in any release. Distinct from a [carried entry](#a--c) in
 `.changelogs/prerelease/`. Called "unreleased" in CLI output.
+
+**Platform package** _(scope: `@logcraft-cli/*`)_ — one of the six npm packages
+(`@logcraft-cli/darwin-arm64`, `@logcraft-cli/darwin-x64`,
+`@logcraft-cli/linux-arm64-musl`, `@logcraft-cli/linux-x64-musl`,
+`@logcraft-cli/win32-arm64`, `@logcraft-cli/win32-x64`) holding the prebuilt
+`logcraft` binary for one OS and CPU. Installed automatically as an optional
+dependency of the [npm package](#m--r), never by hand. See
+[ADR-022](./adr/ADR-022-npm-distribution-with-platform-packages.md).
 
 **Prepend** — how bundling writes: the new release (`## [version] - date` and
 its [sections](#s--z)) goes immediately after the [file heading](#d--f) (and

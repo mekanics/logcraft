@@ -61,7 +61,7 @@ Two dist features are off while the repository is private:
 Revisit at go-public:
 
 - Enable installers (shell, PowerShell, Homebrew), attestations (#50), and `cargo binstall` metadata (#51).
-- Check whether dist's npm installer suits agent sandboxes (#60). It downloads from GitHub at install time, which fails under `--ignore-scripts` or without github.com access. The per-platform `optionalDependencies` pattern may be needed instead.
+- Check whether dist's npm installer suits agent sandboxes (#60). It downloads from GitHub at install time, which fails under `--ignore-scripts` or without github.com access. The per-platform `optionalDependencies` pattern may be needed instead. Resolved by [ADR-022](./ADR-022-npm-distribution-with-platform-packages.md): it does not; logcraft ships platform packages.
 
 ### D3: Build all 8 targets
 
