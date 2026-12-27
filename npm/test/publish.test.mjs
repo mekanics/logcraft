@@ -1168,6 +1168,22 @@ test("--dir through link/.. publishes the tarballs the operating system finds th
   assert.deepEqual(npm.calls, [...lookups(), ...publishes]);
 });
 
+// Publish script: --dir rule
+test("a --dir that goes through a file exits 1 and says it is not a directory", linkParent, (t) => {
+  const { err } = output(t);
+  const npm = fakeNpm();
+  const dir = release(t);
+  // realpath on macOS takes the second one for the directory of the file.
+  for (const path of [join(dir, "0.tgz"), `${dir}/0.tgz/..`]) {
+    assert.equal(publish({ dir: path, tag: "latest", run: npm.run }), 1);
+    assert.equal(
+      err.at(-1),
+      `publish: cannot read the directory ${path}: it is not a directory. Nothing was published.`,
+    );
+  }
+  assert.deepEqual(npm.calls, []);
+});
+
 const posix = {
   skip:
     process.platform === "win32" &&

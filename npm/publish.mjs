@@ -21,6 +21,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -159,8 +160,10 @@ function isHttpUrl(text) {
 /** Returns `{ name, version, tarball }` of each package of the release, in publish order. */
 function readRelease(dir, tag) {
   const packages = new Map();
-  for (const file of listTarballs(dir)) {
-    const manifest = readManifest(join(dir, file));
+  const { location, files } = listTarballs(dir);
+  for (const file of files) {
+    const tarball = join(location, file);
+    const manifest = readManifest(tarball, join(dir, file));
     const { name, version } = manifest;
     if (!PUBLISH_ORDER.includes(name)) {
       throw new PublishError(
@@ -178,8 +181,7 @@ function readRelease(dir, tag) {
         `${packages.get(name).file} and ${file} both hold ${name}. Keep one of them in ${dir}. ${NOTHING_PUBLISHED}`,
       );
     }
-    // An absolute path: npm can read a relative one as the name of a package.
-    packages.set(name, { name, version, file, tarball: resolve(dir, file) });
+    packages.set(name, { name, version, file, tarball });
   }
 
   const missing = PUBLISH_ORDER.filter((name) => !packages.has(name));
@@ -209,9 +211,17 @@ function checkDistTag(version, tag) {
   }
 }
 
+/**
+ * The names of the tarballs in `dir`, and its `location`: the real path, resolved by the file
+ * system. In `link/..` that follows the link first; `join`, `resolve` and plain `realpathSync`
+ * would drop `link/..` as text and name another directory, so tarballs are only opened and
+ * published from `location`. It is absolute: npm can read a relative path as a package name.
+ */
 function listTarballs(dir) {
   try {
-    return readdirSync(dir).filter((file) => file.endsWith(".tgz")).sort();
+    statSync(dir); // stricter than realpath, which accepts `file/..` on macOS
+    const location = realpathSync.native(dir);
+    return { location, files: readdirSync(location).filter((file) => file.endsWith(".tgz")).sort() };
   } catch (error) {
     const reason =
       { ENOENT: "it does not exist", ENOTDIR: "it is not a directory" }[error.code] ??
@@ -220,11 +230,11 @@ function listTarballs(dir) {
   }
 }
 
-/** The manifest in a tarball, with a name and a version npm can publish. */
-function readManifest(tarball) {
+/** The manifest in a tarball, with a name and a version npm can publish. Messages say `shown`. */
+function readManifest(tarball, shown) {
   const fail = (reason) =>
     new PublishError(
-      `${tarball}: cannot read package/package.json: ${reason}. Pack it again. ${NOTHING_PUBLISHED}`,
+      `${shown}: cannot read package/package.json: ${reason}. Pack it again. ${NOTHING_PUBLISHED}`,
     );
 
   const { status, stdout, error } = untarManifest(tarball);
