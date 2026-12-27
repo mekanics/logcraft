@@ -356,6 +356,20 @@ test("a refused plan leaves no tarball of an earlier run in the same directory",
 });
 
 // Packer interface: the packer owns <out>
+test("an input that cannot be read leaves no tarball of an earlier run", (t) => {
+  const dir = tempDir(t);
+  const out = join(dir, "out");
+  writeFileSync(join(dir, "file"), "");
+  symlinkSync("loop", join(dir, "loop"));
+  mkdirSync(out);
+  for (const binary of ["missing", "file/below", "loop", "."]) {
+    writeFileSync(join(out, "logcraft-cli-0.0.1.tgz"), "an earlier run\n");
+    const args = ["--host-binary", join(dir, binary), "--version", "9.9.9", "--out", out];
+    assertRefused(pack(args), out);
+  }
+});
+
+// Packer interface: the packer owns <out>
 test("a new version replaces the tarballs of an earlier run", (t) => {
   const release = buildRelease(t, { version: "1.2.3" });
   assertPacked(release.pack());
