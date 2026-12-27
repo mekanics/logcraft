@@ -101,7 +101,7 @@ export function publish({
         continue;
       }
       const result = run("npm", publishArgs);
-      if (result.status !== 0) {
+      if (result.status !== 0 || result.signal) {
         throw new PublishError(`${id}: npm publish failed: ${describeFailure(result)} ${RUN_AGAIN}`);
       }
       print("log", `${id}: published under ${tag}`);
@@ -316,15 +316,20 @@ function isNotFoundReport(stderr, { id, name, version }) {
 /** `404 Not Found - GET <url of the package> - <reason>`, with the reasons of npmjs.com and Verdaccio. */
 function isNotFoundRequest(text, name) {
   const url = /^404 Not Found - GET (https?:\/\/[^\s"'?#]+)(?: - (?:[Nn]ot[ _]found|no such package available))?$/.exec(text)?.[1];
-  return url !== undefined && url.replace(/%2f/i, "/").endsWith(`/${name}`);
+  return url !== undefined && url.replace(/%2f/i, "/").endsWith(`/${name}`) && !namesErrorCode(url);
 }
 
-/** Where npm wrote its log. The path is the user's own, but it must not read like an error code. */
+/** Whether a URL or path, the free parts of a report, holds something like `E500` or `ECONNRESET`. */
+function namesErrorCode(text) {
+  return /\b(?:code|errno)\s|\b[Ee][0-9]{3}\b|\bE[A-Z]{3}/.test(text);
+}
+
+/** Where npm wrote its log. */
 function isLogFileLine(text) {
   const path =
     /^A complete log of this run can be found in: ((?:[A-Za-z]:)?[\\/][^:"=]*)[0-9T_-]+Z-debug-[0-9]+\.log$/.exec(text)?.[1] ??
     /^Log files were not written due to an error writing to the directory: ((?:[A-Za-z]:)?[\\/][^:"=]*)$/.exec(text)?.[1];
-  return path !== undefined && !/\b(?:code|errno)\s/i.test(path);
+  return path !== undefined && !namesErrorCode(path);
 }
 
 /** npm's stderr, one element per line npm wrote. */
