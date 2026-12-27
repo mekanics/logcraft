@@ -238,7 +238,9 @@ class Sandbox {
     return {
       base,
       dir,
-      run: (command, args) => this.#start(command, args, { cwd: dir, env: usual }).ended,
+      /** `more`: `input` for the command to read from stdin, and `env`, extra variables. */
+      run: (command, args, more = {}) =>
+        this.#start(command, args, { cwd: dir, env: { ...usual, ...more.env }, input: more.input }).ended,
       runOnline: (command, args) => this.#start(command, args, { cwd: dir, env: online }).ended,
       /** For a command that stays. */
       start: (command, args) => this.#start(command, args, { cwd: dir, env: usual, timeout: 0 }),
@@ -246,22 +248,24 @@ class Sandbox {
   }
 
   /**
-   * Starts a command with the null device as stdin. `ended` resolves when it is over, also
-   * when it could not start; `output()` is what it has printed so far.
+   * Starts a command, with the null device as stdin unless there is `input`. `ended` resolves
+   * when it is over, also when it could not start; `output()` is what it has printed so far.
    */
-  #start(command, args, { cwd, env, timeout = COMMAND_TIMEOUT }) {
+  #start(command, args, { cwd, env, input, timeout = COMMAND_TIMEOUT }) {
     if (this.closing) return { ended: new Promise(() => {}), output: () => "" };
     const shell = WINDOWS && CMD_FILES.includes(command);
     const child = spawn(...(shell ? [[command, ...args.map(quoteForCmd)].join(" "), []] : [command, args]), {
       cwd,
       env,
       shell,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       windowsHide: true,
       // A process group of its own, so that what the command starts can be stopped with it.
       detached: !WINDOWS,
     });
     if (child.pid) this.#janitor.stdin.write(`+${child.pid}\n`);
+    // A command may end without reading its input.
+    child.stdin?.on("error", () => {}).end(input);
 
     const text = { stdout: "", stderr: "" };
     for (const stream of ["stdout", "stderr"]) {

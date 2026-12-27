@@ -130,7 +130,7 @@ await runScript(parse, async ({ registry: address, version, pm, tarballs }, sand
     if (result.status !== 0) throw new Error(`cannot publish the tarballs in ${tarballs}: ${describe(result)}`);
   }
 
-  const run = (place, [command, ...args], more) => place.run(command, [...args, ...more]);
+  const run = (place, [command, ...args], more, options) => place.run(command, [...args, ...more], options);
   const expect = (row, passes, expected, result) => check(row, pm, passes(result), expected, describe(result));
   const newProject = () => {
     const place = sandbox.place(registry);
@@ -186,7 +186,17 @@ await runScript(parse, async ({ registry: address, version, pm, tarballs }, sand
   const prompt = await logcraft("gen");
   const namesTitle = ({ status, stderr }) => status === 2 && stderr.includes("--title");
   expect("T20", namesTitle, "logcraft gen to exit 2 and to name --title on stderr", prompt);
-  ok("T20", pm, "logcraft gen without a terminal exits 2 and names --title");
+  // To logcraft, no stdin looks like the null device. So the installed launcher also runs a
+  // program that shows what arrives: Node, which every platform can start, with this script.
+  const marker = "a line on stdin\n";
+  writeFileSync(join(project.dir, "copy-stdin.cjs"), "process.stdin.pipe(process.stdout);\n");
+  const copied = await run(project, exec, ["logcraft", "copy-stdin.cjs"], {
+    input: marker,
+    env: { LOGCRAFT_BINARY: process.execPath },
+  });
+  const isCopy = ({ status, stdout }) => status === 0 && stdout === marker;
+  expect("T20", isCopy, `the launcher to forward stdin, so exit 0 and ${JSON.stringify(marker)} on stdout`, copied);
+  ok("T20", pm, "logcraft gen without a terminal exits 2 and names --title, and the launcher forwards stdin");
 
   // T21
   const report = await logcraft("status", "--format", "json");
