@@ -3,9 +3,10 @@
 //   node npm/pack.mjs --dist <dir> --plan <dist-manifest.json> --out <dir>
 //   node npm/pack.mjs --host-binary <path> --version <V> --out <dir>
 //
-// Package directories go to <out>/packages/, tarballs to <out>/. Exit 1 when it refuses
-// to pack, 2 when the invocation is wrong. Either way stderr gets one line, and a refused
-// run leaves nothing to publish in <out>.
+// Package directories go to <out>/packages/, tarballs to <out>/. This script owns <out>: it
+// refuses a directory that holds anything else, and removes its earlier output before it
+// starts, so <out> ends with the seven new tarballs or none. Exit 1 when it refuses to pack,
+// 2 when the command line is wrong (nothing on disk changes). Either way stderr gets one line.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -369,15 +370,31 @@ function packTarball(out, packageDir, { name, version }, { platform, spawn }) {
   return tarball;
 }
 
-/** Removes what this or an earlier run wrote to `out`, and nothing else. */
-function removeOutput(out) {
+/** True for what a run writes directly in `<out>`. */
+function isOwnOutput(entry) {
+  return entry.name === "packages"
+    ? entry.isDirectory()
+    : entry.isFile() && entry.name.startsWith(`${MAIN}-`) && entry.name.endsWith(".tgz");
+}
+
+/** Refuses an output directory that holds anything a run did not write. Changes nothing. */
+function checkOutput(out) {
   if (!existsSync(out)) return;
-  for (const file of readdirSync(out)) {
-    if (file.startsWith(`${MAIN}-`) && file.endsWith(".tgz")) rmSync(join(out, file));
+  const foreign = readdirSync(out, { withFileTypes: true })
+    .filter((entry) => !isOwnOutput(entry))
+    .map((entry) => entry.name)
+    .sort();
+  if (foreign.length > 0) {
+    throw new Error(
+      `${quote(out)} holds ${quote(foreign[0])}, which this script did not write; give --out a new or empty directory`,
+    );
   }
-  const names = [MAIN, ...Object.values(targets).map((platform) => platform.package)];
-  for (const name of names) {
-    rmSync(join(out, "packages", name), { recursive: true, force: true });
+}
+
+/** Removes the output of a run, this one or an earlier one. */
+function removeOutput(out) {
+  for (const entry of readdirSync(out, { withFileTypes: true })) {
+    if (isOwnOutput(entry)) rmSync(join(out, entry.name), { recursive: true });
   }
 }
 
@@ -390,9 +407,11 @@ const THIS_SYSTEM = { platform: process.platform, arch: process.arch, spawn: spa
 export function pack(argv, system = THIS_SYSTEM) {
   const flags = parseFlags(argv);
   const out = resolve(flags["--out"]);
+  checkOutput(out);
+  mkdirSync(out, { recursive: true });
+  removeOutput(out);
   try {
     const release = flags["--dist"] ? loadRelease(flags, system) : loadHostBinary(flags, system);
-    removeOutput(out);
     const packagesDir = join(out, "packages");
     const names = writePackages(packagesDir, release);
     return names.map((name) => {
