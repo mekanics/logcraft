@@ -45,24 +45,25 @@ blocks the page must contain; captured output comes from the scripts in
 
 - **H1**: Install logcraft
 - **Type**: How-to · **Persona**: SOLO, AGENT
-- **Lead**: Install logcraft from crates.io with `cargo install logcraft --locked` or `cargo binstall logcraft`, or download the archive for your platform from the latest GitHub Release and put `logcraft` on your `PATH`.
-- **Source of truth**: `README.md` (Installation), `docs/releasing.md` (What a release contains, target table, Publishing to crates.io), ADR-019 (crates.io trusted publishing), `Cargo.toml` (`rust-version`, `[package.metadata.binstall]`), the latest release assets.
+- **Lead**: Install logcraft from crates.io (`cargo install logcraft --locked` or `cargo binstall logcraft`), from npm (`pnpm add -D logcraft-cli` or `npx logcraft-cli`), or download the archive for your platform from the latest GitHub Release and put `logcraft` on your `PATH`.
+- **Source of truth**: `README.md` (Installation), `docs/releasing.md` (What a release contains, target table, Publishing to crates.io, Publishing to npm), ADR-019 (crates.io trusted publishing), ADR-022 (npm distribution with platform packages), `Cargo.toml` (`rust-version`, `[package.metadata.binstall]`), the latest release assets.
 - **Outline**:
   - H2 Install from crates.io — `cargo install logcraft --locked` (compiles; Rust 1.98 or newer); `cargo binstall logcraft` (downloads the release archive). Pinning a version.
+  - H2 Install from npm — `pnpm add -D logcraft-cli` (and npm, Yarn, Bun equivalents), `pnpm exec logcraft --version`, `npx logcraft-cli --version` (and `pnpm dlx`, `yarn dlx`, `bunx`); six `@logcraft-cli/*` optional dependencies (static musl on Linux); no install scripts; needs Node 18+ for the launcher only; `pnpm add -D logcraft-cli@next` for prereleases (`latest` never points at a prerelease); Yarn 4.18 `npmMinimalAgeGate` note; caution that `logcraft` on npm is not this tool.
   - H2 Download a release archive
     - H3 Linux — musl (static, recommended for containers and sandboxes) and gnu (glibc 2.28 or newer: RHEL 8, Rocky 8, Ubuntu 20.04 or newer).
     - H3 macOS — Apple silicon and Intel.
     - H3 Windows — x86_64 and ARM64 `.zip`.
   - H2 Build from the repository — `cargo install --git`, Rust 1.98 or newer; builds `main`, which can hold unreleased changes.
-  - H2 Check the installation — `logcraft --version` prints `logcraft {version}`.
-  - H2 Install in CI — link to the CI snippet; pin a version, do not use `latest` in CI.
+  - H2 Check the installation — `logcraft --version` (or `pnpm exec logcraft --version` in a pnpm project) prints `logcraft {version}`.
+  - H2 Install in CI — link to the CI snippet; pin a version, do not use `latest` in CI. With `logcraft-cli` as a devDependency, install from the lockfile including devDependencies and optional dependencies; no separate logcraft install is needed.
   - H2 Planned install channels — table, each row labelled Planned or Not planned yet, with its issue; then the warning about the `logcraft` packages on npm and PyPI.
 - **Key points**:
   - The archive extracts to a directory `logcraft-<target>/` holding `logcraft` (`logcraft.exe`), `README.md`, `LICENSE`, `CHANGELOG.md`.
   - Archive names carry no version; the version is in the URL. `releases/latest/download/<name>` always serves the latest release.
   - Each archive has a `.sha256`; `sha256.sum` covers the release.
   - `aarch64-pc-windows-msvc` is built but not executed in release verification (no arm64 Windows runner). Say so.
-  - Planned table, in the order the channels ship: the npm package `logcraft-cli` (#60); the GitHub Action that runs `logcraft check` (#58); the PyPI package `logcraft-cli` (#61); shell and PowerShell installers (#46). Homebrew, apt and other OS package managers are Not planned yet (#46). No commands for planned channels.
+  - Planned table, in the order the channels ship: the GitHub Action that runs `logcraft check` (#58); the PyPI package `logcraft-cli` (#61); shell and PowerShell installers (#46). Homebrew, apt and other OS package managers are Not planned yet (#46). No commands for planned channels.
   - The packages named `logcraft` on npm and PyPI are not this tool. Say so, and name `npx logcraft` and `uvx logcraft` as commands not to run.
 - **Examples**: the install blocks in [Snippets 6.1](06-snippets.md#61-install); the target table:
 
@@ -376,7 +377,7 @@ Eight pages, one template. Generated: the usage line and options table, from
 | `status` | Summarises pending entries by type and shows the next version. | Text with and without pending entries; JSON `{pending, by_type, bump, current_version, next_version}`; `null` meanings; exits 0 with nothing pending. | 3-entry text and JSON; empty text and JSON. |
 | `version` | Prints the next version and nothing else, for scripts and CI. | Exact output; exits 1 with nothing pending; JSON `{current_version, next_version, bump}`. | `2.0.0`; JSON; `Error: No unreleased entries found in .changelogs`. |
 | `check` | Validates every pending entry and, with `--base`, requires an entry for changes to `entry_required.paths`. | Problem codes table; entry requirement statuses; exit codes 0/1/2; JSON shape; `--allow-missing` requires `--base`; git 2.22+. | All `check` captures in [Snippets 6.5](06-snippets.md#65-error-message-examples). |
-| `agents` | Prints this project's changelog instructions as Markdown for `AGENTS.md`, `CLAUDE.md`, or a Cursor rule. | Built only from `config.yml` and flags; `--command` and `--base`; writes stdout only; never edits a file; output without `entry_required`. | Default output; `--command "cargo run --"` example. Do not use `npx logcraft` as an example: `npx` is a planned channel (#60). |
+| `agents` | Prints this project's changelog instructions as Markdown for `AGENTS.md`, `CLAUDE.md`, or a Cursor rule. | Built only from `config.yml` and flags; `--command` and `--base`; writes stdout only; never edits a file; output without `entry_required`. | Default output; `--command "cargo run --"` example. Do not use `npx logcraft` as an example: bare `npx logcraft` names an unrelated package on npm (use `pnpm exec logcraft` inside a project or `npx logcraft-cli` one-shot). |
 | `bundle` | Prepends one release section to the changelog file, writes the next version into every version file, and deletes the bundled entries. | Version resolution; `[VERSION]` argument rules; `--dry-run`, `--keep`, `--format json` (writes nothing); `commit: true`; file heading injection; what is never rewritten. | Dry run; real run; JSON; prerelease error; no-entries error. |
 
 ### `/docs/reference/config`
@@ -424,8 +425,8 @@ Eight pages, one template. Generated: the usage line and options table, from
 - **H1**: Exit codes and errors
 - **Type**: Reference · **Persona**: AGENT
 - **Lead**: Every command exits 0 on success, 1 on an error you fix in the repository, and 2 on a usage error or a missing flag; `check` also uses 2 when it could not check.
-- **Source of truth**: `src/error.rs` (`exit_code`), SAD `main.rs`, ADR-014 exit codes.
-- **Outline**: H2 Summary table, H2 `check` exit codes (0/1/2 with causes), H2 Missing flags (exit 2, message format), H2 Common errors (table: message, cause, fix), H2 `check` problem codes (`unparseable`, `misnamed_config`, `empty_title`, `missing_author`, `unknown_type`, `bump_below_default`).
+- **Source of truth**: `src/error.rs` (`exit_code`), SAD `main.rs`, ADR-014 exit codes, `npm/launcher/logcraft.js`, ADR-022.
+- **Outline**: H2 Summary table (including row for 127 from the npm launcher), H2 `check` exit codes (0/1/2 with causes), H2 Missing flags (exit 2, message format), H2 Common errors (table: message, cause, fix), H2 `check` problem codes (`unparseable`, `misnamed_config`, `empty_title`, `missing_author`, `unknown_type`, `bump_below_default`), H2 The npm launcher (exit 127 comes only from the npm launcher, never `logcraft` itself; 128 + signal number when killed by a signal, or 128 when Node cannot name the signal; the three `logcraft-cli:` stderr messages with control characters and line breaks escaped; `LOGCRAFT_BINARY` path override).
 - **Examples**: every capture in [Snippets 6.5](06-snippets.md#65-error-message-examples).
 - **Next**: Use logcraft from a coding agent.
 

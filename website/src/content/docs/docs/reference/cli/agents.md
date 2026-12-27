@@ -24,7 +24,7 @@ Print this project's changelog instructions for AGENTS.md as Markdown
 Usage: logcraft agents [OPTIONS]
 
 Options:
-      --command <COMMAND>  How to invoke logcraft in the printed commands (e.g. "npx logcraft", "cargo run --") [default: logcraft]
+      --command <COMMAND>  How to invoke logcraft in the printed commands (e.g. "pnpm exec logcraft", "cargo run --") [default: logcraft]
       --base <REF>         Base ref for the printed `check --base` command [default: origin/main]
   -h, --help               Print help
 ```
@@ -37,7 +37,7 @@ Options:
 
 | Name | Value | Default | Description |
 | --- | --- | --- | --- |
-| `--command` | `<COMMAND>` | `logcraft` | How to invoke logcraft in the printed commands (e.g. "npx logcraft", "cargo run --") |
+| `--command` | `<COMMAND>` | `logcraft` | How to invoke logcraft in the printed commands (e.g. "pnpm exec logcraft", "cargo run --") |
 | `--base` | `<REF>` | `origin/main` | Base ref for the printed `check --base` command |
 | `-h`, `--help` | — | — | Print help |
 

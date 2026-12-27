@@ -112,7 +112,7 @@ them.
 | TOML editing          | `toml_edit` 0.25          | Format-preserving reads and writes of `Cargo.toml` / `Cargo.lock` / `pyproject.toml` version fields, addressed by table path rather than pattern.                                      |
 | XML editing           | `roxmltree` 0.21          | Read-only parse of MSBuild project/props files; `node.range()` drives a byte splice of the version text, same technique as `package.json`. One tiny transitive (`memchr`). |
 | Tests                 | `tempfile`, `serial_test` | Command tests need a real directory and mutate the process CWD, so they must not run concurrently. No-TTY tests run the built binary.                                      |
-| CI                    | GitHub Actions            | `Check` runs `make check` (fmt, clippy `-D warnings`), `make typecheck`, `make test`. `MSRV` runs `cargo check --locked --bins` on `rust-version`; `Package` runs `cargo publish --dry-run --locked`. A Changelog workflow runs `logcraft check --base origin/<base>`. A dist-generated Release workflow runs on a `vX.Y.Z` tag; on a PR only its `plan` job runs. |
+| CI                    | GitHub Actions            | `Check` runs `make check` (fmt, clippy `-D warnings`), `make typecheck`, `make test`. `MSRV` runs `cargo check --locked --bins` on `rust-version`; `Package` runs `cargo publish --dry-run --locked`. `npm` runs unit tests and end-to-end tests against a local Verdaccio registry (all unit tests and npm, pnpm, Yarn, and Bun on Linux; all unit tests and npm and pnpm on macOS; publish and launcher unit tests and npm and pnpm on Windows). A Changelog workflow runs `logcraft check --base origin/<base>`. A dist-generated Release workflow runs on a `vX.Y.Z` tag; on a PR only its `plan` job runs. |
 | Dependency updates    | Renovate                  | Dependency currency without manual bumps.                                                                                                                                  |
 
 ## Key Components
@@ -553,18 +553,33 @@ dist from `dist-workspace.toml`; never edit it by hand.
 4. `host` collects the archives and checksums.
 5. Verify: `.github/workflows/release-verify.yml` checks every checksum and
    runs `logcraft --version` for each target it can execute, which must print
-   exactly `logcraft X.Y.Z`.
-6. `announce` creates the GitHub Release. It runs only if verify passed.
+   exactly `logcraft X.Y.Z`. Alongside it, `.github/workflows/npm-verify.yml`
+   (`custom-npm-verify`) packs the seven npm tarballs from the six release
+   archives shipped to npm with `node npm/pack.mjs` (checking each of those six
+   archives against its `.sha256`), and installs and runs five of the six
+   platform packages from a local registry with npm and pnpm
+   (`@logcraft-cli/win32-arm64` is built, not executed).
+6. `announce` creates the GitHub Release. It runs only if both verify jobs
+   passed.
 7. `publish-crate` (the `custom-publish-crate` job, defined in
    `.github/workflows/publish-crate.yml`) runs after `announce`. It publishes
    the crate to crates.io with trusted publishing, then installs it with
    `cargo install` and `cargo binstall` on three OSes. A prerelease is never
    published.
+8. `publish-npm` (the `custom-publish-npm` job, defined in
+   `.github/workflows/publish-npm.yml`) runs after `announce`, next to
+   `custom-publish-crate`. It publishes the six `@logcraft-cli/*` platform
+   packages first and `logcraft-cli` last with npm trusted publishing (under
+   `latest` for stable releases and `next` for prereleases), waits until the
+   public registry lists all seven packages, installs and runs three platform
+   packages on three OSes (the other three are checked for being listed), and
+   checks on Linux that provenance is attached to `logcraft-cli`.
 
 No Release exists until step 6. The procedure is in
 [docs/releasing.md](./releasing.md); the decisions are in
-[ADR-017](./adr/ADR-017-release-pipeline-with-dist.md) and
-[ADR-019](./adr/ADR-019-crates-io-trusted-publishing.md).
+[ADR-017](./adr/ADR-017-release-pipeline-with-dist.md),
+[ADR-019](./adr/ADR-019-crates-io-trusted-publishing.md), and
+[ADR-022](./adr/ADR-022-npm-distribution-with-platform-packages.md).
 
 ## ADR References
 
@@ -591,3 +606,4 @@ See `docs/adr/` for all architectural decision records.
 - [ADR-019](./adr/ADR-019-crates-io-trusted-publishing.md) — the crate is published to crates.io by trusted publishing, after `announce`
 - [ADR-020](./adr/ADR-020-static-website.md) — the website is a static Astro + Starlight site in `website/`, built from the latest release
 - [ADR-021](./adr/ADR-021-prerelease-versions.md) — prerelease versions are read, graduated, and computed with `--pre`
+- [ADR-022](./adr/ADR-022-npm-distribution-with-platform-packages.md) — logcraft is distributed on npm as `logcraft-cli` with per-platform `optionalDependencies`

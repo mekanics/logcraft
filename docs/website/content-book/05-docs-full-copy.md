@@ -553,11 +553,12 @@ after you change `.changelogs/config.yml`, and replace the old section. Its
 full output for a typical project is in
 [the AGENTS.md snippet](/docs/reference/cli/agents#output).
 
-To get logcraft into an agent's sandbox, run `cargo binstall logcraft` where
-Cargo is available, which downloads the release archive instead of compiling,
-or download the static Linux archive; see [Install logcraft](/docs/install).
-The npm package `logcraft-cli` (#60) and the PyPI package `logcraft-cli` (#61)
-are planned and not available yet. The packages named `logcraft` on npm and
-PyPI are not this tool.
+To get logcraft into an agent's sandbox:
+
+- **JS/TS projects**: add `logcraft-cli` as a devDependency (`pnpm add -D logcraft-cli`, or the equivalent with npm, Yarn, or Bun) and generate the instructions with `pnpm exec logcraft agents --command "pnpm exec logcraft"`. It has no install script, so it works when dependency install scripts are blocked.
+- **Rust projects and other sandboxes**: run `cargo binstall logcraft` where Cargo is available (downloads the release archive instead of compiling), or download the static Linux archive; see [Install logcraft](/docs/install).
+
+The PyPI package `logcraft-cli` (#61) is planned and not available yet. The
+packages named `logcraft` on npm and PyPI are not this tool.
 
 [Page copy ends]

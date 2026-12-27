@@ -1,6 +1,6 @@
 ---
 title: Install logcraft
-description: 'Install logcraft from crates.io with cargo install logcraft --locked or cargo binstall logcraft, or download the release archive for your platform.'
+description: 'Install logcraft from crates.io, from npm as logcraft-cli, or by downloading the release archive for your platform.'
 type: how-to
 sidebar:
   label: Install
@@ -10,7 +10,7 @@ next:
   label: Quickstart
 ---
 
-Install logcraft from crates.io with `cargo install logcraft --locked` or `cargo binstall logcraft`, or download the archive for your platform from the latest GitHub Release and put `logcraft` on your `PATH`.
+Install logcraft from crates.io (`cargo install logcraft --locked` or `cargo binstall logcraft`), from npm (`pnpm add -D logcraft-cli` or `npx logcraft-cli`), or download the archive for your platform from the latest GitHub Release and put `logcraft` on your `PATH`.
 
 Other channels are planned and listed at the end of this page.
 
@@ -31,6 +31,32 @@ cargo binstall logcraft
 ```
 
 Both put `logcraft` in Cargo's bin directory, `~/.cargo/bin` by default. To install a specific version, pass `--version <version>` to `cargo install`, or use `cargo binstall logcraft@<version>`.
+
+## Install from npm
+
+Install `logcraft-cli` as a devDependency, or run it one-shot without installing:
+
+```sh
+pnpm add -D logcraft-cli          # or: npm install -D logcraft-cli / yarn add -D logcraft-cli / bun add -d logcraft-cli
+pnpm exec logcraft --version      # run the installed binary inside the project
+npx logcraft-cli --version        # one-shot, no install: also pnpm dlx logcraft-cli, yarn dlx logcraft-cli, bunx logcraft-cli
+```
+
+`logcraft-cli` installs the prebuilt binary for your platform automatically from one of the six `@logcraft-cli/*` optional dependencies (using static musl builds on Linux, which run on every distribution including Alpine). No package has an install script, so installation works even when npm, pnpm, Yarn, or Bun blocks dependency install scripts.
+
+The npm package needs Node 18 or newer for its small launcher script; `logcraft` itself is still one native binary.
+
+To try a release candidate, install under the `next` dist-tag (`latest` never points at a prerelease):
+
+```sh
+pnpm add -D logcraft-cli@next
+```
+
+Yarn 4.18 refuses by default a version published less than a day ago. A Yarn user who wants a release on its first day sets `npmMinimalAgeGate` to `0` (or waits a day).
+
+:::caution[Do not run `npx logcraft`]
+The package named `logcraft` on npm is not this tool. Use `pnpm exec logcraft` inside a project that has `logcraft-cli` installed, or `npx logcraft-cli` for one-shot runs.
+:::
 
 ## Download a release archive
 
@@ -109,7 +135,7 @@ This builds the latest commit on `main`, which can hold changes that are not rel
 
 ## Check the installation
 
-Run `logcraft --version`. It prints the installed version:
+Run `logcraft --version` (or `pnpm exec logcraft --version` for a project installed with pnpm). It prints the installed version:
 
 ```console
 $ logcraft --version
@@ -120,13 +146,14 @@ logcraft {version}
 
 In CI, download a pinned version rather than `latest`, so a new release never changes a running pipeline. The GitHub Actions job in [Require entries in CI and git hooks](../guides/enforce-in-ci/#run-check-in-github-actions) installs the static Linux archive for a version set in `LOGCRAFT_VERSION` and checks its SHA-256.
 
+If `logcraft-cli` is a devDependency, install the project's dependencies from the lockfile, including devDependencies and optional dependencies. No separate logcraft install is needed.
+
 ## Planned install channels
 
 These channels are not available yet. Each has an open issue:
 
 | Channel | Status |
 | --- | --- |
-| npm package `logcraft-cli` | Planned ([#60](https://github.com/mekanics/logcraft/issues/60)) |
 | GitHub Action that runs `logcraft check` | Planned ([#58](https://github.com/mekanics/logcraft/issues/58)) |
 | PyPI package `logcraft-cli` | Planned ([#61](https://github.com/mekanics/logcraft/issues/61)) |
 | Shell and PowerShell installers | Planned ([#46](https://github.com/mekanics/logcraft/issues/46)) |

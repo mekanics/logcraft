@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.3.0/schemas/entry.schema.json
+title: Show "pnpm exec logcraft" as the example for agents --command; "npx logcraft" runs an unrelated npm package
+type: fix
+bump: patch
+author: Alexandre Joly
+issue_ref: '#60'
