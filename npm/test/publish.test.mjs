@@ -408,6 +408,13 @@ test("every E404 report that npm writes counts as not published", (t) => {
       .with(7, "\r\nnpm error A complete log of this run can be found in: C:\\Users\\Me Too\\_logs\\2026-12-27T07_45_03_907Z-debug-0.log")
       .map((line) => `${line.replace("npm error", "npm ERR!")}${line.endsWith(" 404") ? " " : ""}\r`),
     [...npm11.slice(0, 7), "npm error Log files were not written due to the config logs-max=0"],
+    [
+      ...npm11.slice(0, 7),
+      "npm error Log files were not written due to an error writing to the directory: /home/me/.npm/_logs",
+      "npm error You can rerun the command with `--loglevel=verbose` to see the logs in your terminal",
+    ],
+    // Words that only look like an error: a folder called code, and one called errors.
+    npm11.with(7, "npm error A complete log of this run can be found in: /home/me/code/errors/_logs/2026-12-27T07_45_03_907Z-debug-0.log"),
   ];
   const dir = release(t);
   for (const lines of reports) {
@@ -460,6 +467,74 @@ test("an E404 report with anything else in it does not count as not published", 
       assert.deepEqual(published, []);
     }
   }
+});
+
+// Publish script: reading npm view
+test("a second error code stops the run, wherever and however it is written", (t) => {
+  output(t);
+  const logDir = "npm error Log files were not written due to an error writing to the directory: /tmp/_logs";
+  const logFile = (dir) =>
+    `npm error A complete log of this run can be found in: ${dir}/2026-12-27T07_45_03_907Z-debug-0.log`;
+  const url = (address) => `npm error 404 Not Found - GET ${address}/logcraft-cli - Not found`;
+  const lines = [
+    // After an accepted beginning.
+    `${logDir} npm error CODE econnreset`,
+    `${logDir} npm error Code EcOnNrEsEt`,
+    `${logDir} npm error CODE EAI_AGAIN`,
+    `${logDir} npm error CODE eai_again`,
+    `${logDir}\tcode\teconnreset`,
+    `${logDir}   code   econnreset`,
+    `${logDir} yarn error code econnreset`,
+    `${logDir} npm warn econnreset`,
+    `${logDir} npm error unknowncode`,
+    `${logDir} errno -54`,
+    `${logDir} code cert_has_expired`,
+    `${logDir} e500`,
+    `${logDir}/econnreset`,
+    // Inside the free part of an accepted line, which still ends as it should.
+    logFile("/tmp/npm error CODE econnreset"),
+    logFile("/tmp/npm error Code cert_has_expired"),
+    logFile("/tmp/econnreset"),
+    logFile("/tmp/eTimedOut"),
+    logFile("/tmp/statusCode 500"),
+    // Letters that only look different: full width, and a long s.
+    logFile("/tmp/\uff45\uff43\uff4f\uff4e\uff4e\uff52\uff45\uff53\uff45\uff54"),
+    logFile("/tmp/econnre\u017fet"),
+    url("https://registry.example/econnreset"),
+    url("https://registry.example/code:econnreset"),
+    // Before an accepted line, or split across two.
+    `npm error Code econnreset ${logDir.slice("npm error ".length)}`,
+    "npm error econnreset 404 Not Found",
+    "npm error Code\nnpm error econnreset",
+    `${logDir} code\neconnreset`,
+    `${logDir} npm error Code\r\nnpm error 404 Not Found`,
+  ];
+  const start = "npm error code E404\nnpm error 404 Not Found\n";
+  const dir = release(t);
+  for (const line of lines) {
+    for (const answer of [
+      { stdout: "", stderr: `${start}${line}\n` },
+      { stdout: "", stderr: `npm error code E404\n${line}\nnpm error 404 Not Found\n` },
+      { stdout: line, stderr: start },
+    ]) {
+      const { status, published } = publishWithLastLookup(dir, { status: 1, ...answer });
+      assert.equal(status, 1, JSON.stringify(answer));
+      assert.deepEqual(published, []);
+    }
+  }
+});
+
+// Publish script: reading npm view
+test("a version that looks like an error code can be published", (t) => {
+  output(t);
+  const npm = fakeNpm({
+    view: (spec) => ({
+      status: 1,
+      stdout: "",
+      stderr: report(spec, "No match found for version 1.0.0-e500").join("\n"),
+    }),
+  });
+  assert.equal(publish({ dir: release(t, { version: "1.0.0-e500" }), tag: "next", run: npm.run }), 0);
 });
 
 // Publish script: reading npm view
