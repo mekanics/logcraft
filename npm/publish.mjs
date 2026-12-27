@@ -74,19 +74,19 @@ export function publish({ dir, tag, registry, run = runNpm }) {
 
     for (const { id, publishArgs } of release) {
       if (published.has(id)) {
-        console.log(`${id}: already published, skipping`);
+        print("log", `${id}: already published, skipping`);
         continue;
       }
       const result = run("npm", publishArgs);
       if (result.status !== 0) {
         throw new PublishError(`${id}: npm publish failed: ${npmReason(result)}. ${RUN_AGAIN}`);
       }
-      console.log(`${id}: published under ${tag}`);
+      print("log", `${id}: published under ${tag}`);
     }
     return 0;
   } catch (error) {
     if (!(error instanceof PublishError)) throw error;
-    console.error(oneLine(`publish: ${error.message}`));
+    print("error", `publish: ${error.message}`);
     return error.exitCode;
   }
 }
@@ -104,12 +104,13 @@ function checkOptions({ dir, tag, registry }) {
   // npm ignores a registry it cannot parse and would publish to the public one instead.
   if (registry !== undefined && !isHttpUrl(registry)) {
     throw new PublishError(
-      `--registry must be a full URL such as http://localhost:4873, not "${registry}". ${USAGE}`,
+      `--registry must be a full URL such as http://localhost:4873. ${USAGE}`,
       2,
     );
   }
 }
 
+/** The value is never printed: a password in it need not follow the rules of a URL. */
 function isHttpUrl(text) {
   return URL.canParse(text) && ["http:", "https:"].includes(new URL(text).protocol);
 }
@@ -275,8 +276,9 @@ export function spawnPlan(platform, command, args) {
 /** Between double quotes, cmd.exe leaves everything alone but a quote, `%` and a line break. */
 function quoteForCmd(argument) {
   if (/["%\u0000-\u001f]/.test(argument)) {
+    const name = isHttpUrl(argument) ? "the value of --registry" : `"${argument}"`;
     throw new PublishError(
-      `cannot pass "${argument}" to npm on Windows, where the shell gives a meaning to quotes, % and control characters. Use a directory and a registry URL without them.`,
+      `cannot pass ${name} to npm on Windows, where the shell gives a meaning to quotes, % and control characters. Use a directory and a registry URL without them.`,
     );
   }
   // The program reads \" as a quote inside the argument, so a last backslash is doubled.
@@ -311,6 +313,28 @@ function joinLines(text) {
     .replace(/\.$/, "");
 }
 
+/** Prints one line. Everything this script prints goes through here. */
+function print(method, text) {
+  console[method](oneLine(redact(text)));
+}
+
+// What credentials look like in a URL, a header, an .npmrc line or an environment variable.
+const CREDENTIALS = [
+  // `user:password@` or `token@` in a URL. Else a colon that starts no port starts a
+  // password with a slash in it. Any other `@` after a slash is part of the path.
+  [/(:\/\/)(?:[^\s/]*|[^\s/[]*:(?![0-9]+(?:[/?#'"\s]|$))\S*)@/g, "$1***@"],
+  [/npm_(?!(?:config|package|lifecycle)_)[A-Za-z0-9_-]+/gi, "npm_***"],
+  // A JSON Web Token, such as the OIDC token of a CI job.
+  [/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, "***"],
+  [/((?:_auth|token|password)\w{0,20}["']?\s{0,5}[=:]\s{0,5})(?:"[^"]*"|'[^']*'|\S+)/gi, "$1***"],
+  [/\b((?:bearer|basic)[\s:=]+)[^\s"',]+/gi, "$1***"],
+  [/(authorization["']?\s{0,5}[=:]\s{0,5}["']?)(?:(?:bearer|basic)\s+)?[^\s"',]+/gi, "$1***"],
+];
+
+function redact(text) {
+  return CREDENTIALS.reduce((result, [pattern, shown]) => result.replace(pattern, shown), text);
+}
+
 /** Shows control characters and line breaks escaped, so that no value can start a new line. */
 function oneLine(text) {
   const escape = (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
@@ -328,7 +352,10 @@ function cli() {
       },
     }));
   } catch (error) {
-    console.error(oneLine(`publish: ${joinLines(error.message)}. ${USAGE}`));
+    // The text of this error quotes the argument, which can be a misplaced registry.
+    const unexpected = error.code === "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL";
+    const reason = unexpected ? "found a value without a flag before it" : joinLines(error.message);
+    print("error", `publish: ${reason}. ${USAGE}`);
     return 2;
   }
   return publish(values);
