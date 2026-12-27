@@ -551,6 +551,15 @@ test("no credential in a wrong command line is printed", (t) => {
   }
 });
 
+// Node refuses to start a program with such an argument, and its error quotes the argument.
+test("a registry with a control character is refused without printing it", (t) => {
+  const { err } = output(t);
+  const registry = `https://user:${SECRET}@registry.example/\0`;
+  assert.equal(publish({ dir: release(t), tag: "latest", registry }), 2);
+  assertOneLine(err, /--registry must be a full URL/);
+  assert.ok(!err[0].includes(SECRET));
+});
+
 test("no credential in a registry that Windows cannot take is printed", (t) => {
   const { err } = output(t);
   const { options } = windows(t, { npmBesideNode: false });
