@@ -246,15 +246,17 @@ function readVerified(dist, artifact) {
 }
 
 /**
- * The archive member at exactly this path below `dir`, or undefined. It compares names
- * itself, because a case-insensitive disk also opens `LOGCRAFT`, and it follows no link.
+ * The regular file at exactly this path below `dir`, or undefined. It compares names itself,
+ * because a case-insensitive disk also opens `LOGCRAFT`. A link on the way is not followed:
+ * it is the result, with `isLink` set, so that the caller refuses it.
  */
 function findMember(dir, [name, ...rest]) {
   const entry = readdirSync(dir, { withFileTypes: true }).find((found) => found.name === name);
   if (!entry) return undefined;
   const path = join(dir, name);
-  if (rest.length > 0 && entry.isDirectory()) return findMember(path, rest);
-  return { path, isFile: rest.length === 0 && entry.isFile() };
+  if (entry.isSymbolicLink()) return { path, isLink: true };
+  if (rest.length > 0) return entry.isDirectory() ? findMember(path, rest) : undefined;
+  return entry.isFile() ? { path, isLink: false } : undefined;
 }
 
 /** The bytes of the executable the plan names, out of a verified archive. */
@@ -291,7 +293,7 @@ function extractExecutable(dist, artifact, { spawn }) {
 
     const stem = artifact.name.slice(0, -extension.length);
     const member = findMember(files, [stem, ...segments]) ?? findMember(files, segments);
-    if (!member?.isFile) {
+    if (!member || member.isLink) {
       throw new Error(`${name} does not contain the executable ${quote(path)}`);
     }
     return readFileSync(member.path);
