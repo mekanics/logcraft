@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, posix, win32 } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -361,7 +361,7 @@ test("a version npm would not keep as written is refused", (t) => {
 test("--host-binary packs the given file for this platform, and seven tarballs", (t) => {
   const dir = tempDir(t);
   const binary = join(dir, "built");
-  const out = join(dir, "out");
+  const out = join(dir, "my out");
   writeFileSync(binary, "the host binary\n");
   assertPacked(pack(["--host-binary", binary, "--version", "9.9.9", "--out", out]));
 
@@ -376,33 +376,65 @@ test("--host-binary packs the given file for this platform, and seven tarballs",
   }
 });
 
-// T8
-test("npm gets the output directory as one argument on Windows, where it needs a shell", async () => {
-  const { npmPackCommand } = await import("../pack.mjs");
-  const out = "C:\\my out & more";
-  const packageDir = win32.join(out, "packages", "@logcraft-cli", "win32-x64");
-  const { command, args, options } = npmPackCommand({ platform: "win32", packageDir, out });
+/**
+ * Packs a host binary on a pretended platform, in this process. Returns the calls that
+ * reached the spawn function, which writes the tarball npm would write.
+ */
+async function packOn(t, platform) {
+  const { pack: packInProcess } = await import("../pack.mjs");
+  const dir = tempDir(t);
+  const binary = join(dir, "built");
+  const out = join(dir, "my out & more");
+  writeFileSync(binary, "the host binary\n");
 
-  // npm is npm.cmd there. The shell splits the line at spaces and acts on characters such as &.
-  assert.equal(options.shell, true);
-  const [npm, ...rest] = [command, ...args].join(" ").split(" ");
-  assert.equal(npm, "npm");
-  assert.equal(rest.length, 3);
-  assert.deepEqual(rest.slice(0, 2), ["pack", "--pack-destination"]);
-  assert.match(rest[2], /^[.\\]+$/);
-  assert.equal(win32.resolve(options.cwd, rest[2]), out);
+  const calls = [];
+  const spawn = (command, args, options) => {
+    calls.push({ command, args, options });
+    const { name, version } = JSON.parse(readFileSync(join(options.cwd, "package.json"), "utf8"));
+    const destination = [command, ...args].join(" ").split(" ").at(-1);
+    writeFileSync(join(resolve(options.cwd, destination), tarballName(name, version)), "");
+    return { status: 0, signal: null, stderr: "" };
+  };
+  packInProcess(["--host-binary", binary, "--version", "9.9.9", "--out", out], {
+    platform,
+    arch: "x64",
+    spawn,
+  });
+  assert.deepEqual(
+    calls.map(({ options }) => options.cwd).sort(),
+    ALL_PACKAGES.map((name) => join(out, "packages", name)).sort(),
+  );
+  return { out, calls };
+}
+
+// T8
+test("on Windows npm starts through a shell, with no outside path in the line", async (t) => {
+  const { out, calls } = await packOn(t, "win32");
+  for (const { command, args, options } of calls) {
+    // npm is npm.cmd there. A shell splits the line at spaces and acts on characters such as &.
+    assert.equal(options.shell, true);
+    assert.deepEqual(args, []);
+    const [npm, subcommand, flag, destination, ...rest] = command.split(" ");
+    assert.deepEqual([npm, subcommand, flag, rest], ["npm", "pack", "--pack-destination", []]);
+    assert.match(destination, /^[./\\]+$/);
+    assert.equal(resolve(options.cwd, destination), out);
+  }
+  assert.equal(
+    readFileSync(join(out, "packages/@logcraft-cli/win32-x64/bin/logcraft.exe"), "utf8"),
+    "the host binary\n",
+  );
 });
 
 // T8
-test("npm starts without a shell on macOS and Linux", async () => {
-  const { npmPackCommand } = await import("../pack.mjs");
-  const out = "/my out & more";
-  const packageDir = posix.join(out, "packages", "logcraft-cli");
+test("on macOS and Linux npm starts without a shell", async (t) => {
   for (const platform of ["darwin", "linux"]) {
-    const { command, args, options } = npmPackCommand({ platform, packageDir, out });
-    assert.equal(options.shell, false);
-    assert.equal(command, "npm");
-    assert.equal(posix.resolve(options.cwd, args.at(-1)), out);
+    const { out, calls } = await packOn(t, platform);
+    for (const { command, args, options } of calls) {
+      assert.ok(!options.shell);
+      assert.equal(command, "npm");
+      assert.deepEqual(args.slice(0, -1), ["pack", "--pack-destination"]);
+      assert.equal(resolve(options.cwd, args.at(-1)), out);
+    }
   }
 });
 
