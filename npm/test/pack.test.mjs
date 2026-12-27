@@ -1,0 +1,385 @@
+// The packer: what it writes from release archives, and what it refuses to pack.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const PACKER = fileURLToPath(new URL("../pack.mjs", import.meta.url));
+const { targets, notShipped } = JSON.parse(
+  readFileSync(new URL("../targets.json", import.meta.url), "utf8"),
+);
+const PLATFORM_PACKAGES = Object.values(targets).map((target) => target.package);
+const ALL_PACKAGES = ["logcraft-cli", ...PLATFORM_PACKAGES];
+
+function tempDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), "logcraft-pack-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { encoding: "utf8", ...options });
+  assert.equal(result.status, 0, `${command} ${args.join(" ")}: ${result.error ?? result.stderr}`);
+  return result.stdout;
+}
+
+const pack = (args, env = {}) =>
+  spawnSync(process.execPath, [PACKER, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+
+const fakeBinary = (target) => `fake logcraft for ${target}\n`;
+
+/**
+ * A release as dist leaves it: one archive and one `.sha256` per target, and the plan.
+ * Like the real ones, a `.tar.gz` holds its files in a directory and a `.zip` at the top level.
+ * `putExecutable(path, target)` replaces how the executable is written before archiving.
+ */
+function buildRelease(t, { version = "1.2.3", putExecutable } = {}) {
+  const root = tempDir(t);
+  const dist = join(root, "dist");
+  mkdirSync(dist);
+  const write =
+    putExecutable ?? ((path, target) => writeFileSync(path, fakeBinary(target), { mode: 0o755 }));
+
+  const artifacts = {};
+  for (const target of [...Object.keys(targets), ...Object.keys(notShipped)]) {
+    const windows = target.includes("-windows-");
+    const exe = windows ? "logcraft.exe" : "logcraft";
+    const stem = `logcraft-${target}`;
+    const name = `${stem}${windows ? ".zip" : ".tar.gz"}`;
+    const staged = join(root, "staged", stem);
+    mkdirSync(staged, { recursive: true });
+    writeFileSync(join(staged, "LICENSE"), "license\n");
+    write(join(staged, exe), target);
+    if (windows) run("zip", ["-q", "-r", join(dist, name), "."], { cwd: staged });
+    else run("tar", ["-czf", join(dist, name), "-C", dirname(staged), stem]);
+
+    const digest = createHash("sha256").update(readFileSync(join(dist, name))).digest("hex");
+    writeFileSync(join(dist, `${name}.sha256`), `${digest} *${name}\n\n`);
+    artifacts[name] = {
+      name,
+      kind: "executable-zip",
+      target_triples: [target],
+      checksum: `${name}.sha256`,
+      assets: [
+        { name: "LICENSE", path: "LICENSE", kind: "license" },
+        { name: "logcraft", path: exe, kind: "executable" },
+      ],
+    };
+    artifacts[`${name}.sha256`] = {
+      name: `${name}.sha256`,
+      kind: "checksum",
+      target_triples: [target],
+    };
+  }
+
+  const plan = {
+    releases: [{ app_name: "logcraft", app_version: version, artifacts: Object.keys(artifacts) }],
+    artifacts,
+  };
+  const out = join(root, "out");
+  return {
+    dist,
+    out,
+    plan,
+    artifact: (target) =>
+      Object.values(artifacts).find(
+        ({ kind, target_triples }) => kind === "executable-zip" && target_triples[0] === target,
+      ),
+    pack(env) {
+      const planFile = join(root, "dist-manifest.json");
+      writeFileSync(planFile, JSON.stringify(plan));
+      return pack(["--dist", dist, "--plan", planFile, "--out", out], env);
+    },
+  };
+}
+
+const manifest = (out, name) =>
+  JSON.parse(readFileSync(join(out, "packages", name, "package.json"), "utf8"));
+
+const tarballName = (name, version) => `${name.replace("@", "").replace("/", "-")}-${version}.tgz`;
+
+const tarballs = (out) =>
+  existsSync(out)
+    ? readdirSync(out)
+        .filter((file) => file.endsWith(".tgz"))
+        .sort()
+    : [];
+
+function assertPacked(result) {
+  assert.equal(result.status, 0, result.stderr);
+}
+
+/** Exit 1, one line on stderr that contains every `named` text, and no tarball. */
+function assertRefused(result, out, ...named) {
+  assert.equal(result.status, 1, `stdout: ${result.stdout}\nstderr: ${result.stderr}`);
+  assert.match(result.stderr, /^[^\p{Cc}\p{Zl}\p{Zp}]+\n$/u);
+  for (const text of named) {
+    assert.ok(result.stderr.includes(text), `${JSON.stringify(result.stderr)} names ${text}`);
+  }
+  assert.deepEqual(tarballs(out), []);
+}
+
+// T8
+test("every package, and every pin of the main package, has the version of the plan", (t) => {
+  const release = buildRelease(t, { version: "1.2.3" });
+  assertPacked(release.pack());
+
+  for (const name of ALL_PACKAGES) {
+    assert.equal(manifest(release.out, name).name, name);
+    assert.equal(manifest(release.out, name).version, "1.2.3");
+  }
+  assert.deepEqual(
+    manifest(release.out, "logcraft-cli").optionalDependencies,
+    Object.fromEntries(PLATFORM_PACKAGES.map((name) => [name, "1.2.3"])),
+  );
+});
+
+// T8
+test("the main package installs the launcher as logcraft and as logcraft-cli", (t) => {
+  const release = buildRelease(t);
+  assertPacked(release.pack());
+  assert.deepEqual(manifest(release.out, "logcraft-cli").bin, {
+    logcraft: "bin/logcraft.js",
+    "logcraft-cli": "bin/logcraft.js",
+  });
+
+  // The packed launcher runs from the tarball alone, without the repository around it.
+  const dir = tempDir(t);
+  run("tar", ["-xzf", join(release.out, "logcraft-cli-1.2.3.tgz"), "-C", dir]);
+  const launcher = spawnSync(process.execPath, [join(dir, "package/bin/logcraft.js")], {
+    encoding: "utf8",
+    env: { ...process.env, LOGCRAFT_BINARY: "" },
+  });
+  assert.equal(launcher.status, 127);
+  assert.match(launcher.stderr, /^logcraft-cli: /);
+});
+
+// T8
+test("seven tarballs are written, and stdout names each with its package", (t) => {
+  const release = buildRelease(t, { version: "1.2.3-rc.1" });
+  const result = release.pack();
+  assertPacked(result);
+
+  const expected = ALL_PACKAGES.map((name) => tarballName(name, "1.2.3-rc.1"));
+  assert.deepEqual(tarballs(release.out), [...expected].sort());
+  assert.deepEqual(
+    result.stdout.trimEnd().split("\n").sort(),
+    ALL_PACKAGES.map(
+      (name, index) => `packed ${name}@1.2.3-rc.1 ${join(release.out, expected[index])}`,
+    ).sort(),
+  );
+});
+
+// T9
+test("each platform tarball holds the executable of its own target, mode 755", (t) => {
+  const release = buildRelease(t);
+  assertPacked(release.pack());
+
+  for (const [target, { package: name, os, cpu, exe }] of Object.entries(targets)) {
+    const tarball = join(release.out, tarballName(name, "1.2.3"));
+    const entry = `package/bin/${exe}`;
+    assert.equal(run("tar", ["-xOzf", tarball, entry]), fakeBinary(target));
+    const listing = run("tar", ["-tvzf", tarball]).split("\n");
+    assert.match(
+      listing.find((line) => line.endsWith(entry)),
+      /^-rwxr-xr-x/,
+    );
+    assert.deepEqual(manifest(release.out, name).os, [os]);
+    assert.deepEqual(manifest(release.out, name).cpu, [cpu]);
+  }
+});
+
+// T9
+test("an archive that does not match its checksum is refused by name", (t) => {
+  const release = buildRelease(t);
+  const { name } = release.artifact("x86_64-unknown-linux-musl");
+  const bytes = readFileSync(join(release.dist, name));
+  bytes[bytes.length - 1] ^= 1;
+  writeFileSync(join(release.dist, name), bytes);
+  assertRefused(release.pack(), release.out, name);
+});
+
+// T9
+test("a checksum file without a digest is refused", (t) => {
+  const release = buildRelease(t);
+  const { checksum } = release.artifact("aarch64-apple-darwin");
+  writeFileSync(join(release.dist, checksum), "\n");
+  assertRefused(release.pack(), release.out, checksum);
+});
+
+// T9
+test("an archive without the executable of the plan is refused by name", (t) => {
+  const release = buildRelease(t);
+  const artifact = release.artifact("aarch64-apple-darwin");
+  artifact.assets.find(({ kind }) => kind === "executable").path = "renamed";
+  assertRefused(release.pack(), release.out, artifact.name, "renamed");
+});
+
+// T9
+test("a link in place of the executable is refused, not followed out of the archive", (t) => {
+  const outside = join(tempDir(t), "outside");
+  writeFileSync(outside, "not from the archive\n");
+  const release = buildRelease(t, {
+    putExecutable: (path, target) =>
+      target === "aarch64-apple-darwin"
+        ? symlinkSync(outside, path)
+        : writeFileSync(path, fakeBinary(target)),
+  });
+  assertRefused(release.pack(), release.out, release.artifact("aarch64-apple-darwin").name);
+});
+
+// T9
+test("an archive or executable path that leaves its directory is refused", (t) => {
+  const release = buildRelease(t);
+  const artifact = release.artifact("aarch64-apple-darwin");
+  const { name } = artifact;
+  artifact.name = `../dist/${name}`;
+  assertRefused(release.pack(), release.out, artifact.name);
+
+  artifact.name = name;
+  const executable = artifact.assets.find(({ kind }) => kind === "executable");
+  executable.path = "../../logcraft";
+  assertRefused(release.pack(), release.out, executable.path);
+});
+
+// T10
+test("a mapped target without an archive in the plan is refused by name", (t) => {
+  const release = buildRelease(t);
+  const target = "aarch64-pc-windows-msvc";
+  const { name } = release.artifact(target);
+  delete release.plan.artifacts[name];
+  release.plan.releases[0].artifacts = release.plan.releases[0].artifacts.filter(
+    (id) => id !== name,
+  );
+  assertRefused(release.pack(), release.out, target);
+});
+
+// T10
+test("no tarball stays behind when npm fails on a later package", (t) => {
+  const release = buildRelease(t);
+  const shim = tempDir(t);
+  // Packs for real until it reaches this package, so tarballs exist when it fails.
+  writeFileSync(
+    join(shim, "npm"),
+    `#!/bin/sh
+case "$PWD" in */win32-x64) echo "npm error boom" >&2; exit 1 ;; esac
+PATH="\${PATH#*:}" exec npm "$@"
+`,
+  );
+  chmodSync(join(shim, "npm"), 0o755);
+  const result = release.pack({ PATH: `${shim}${delimiter}${process.env.PATH}` });
+  assertRefused(result, release.out, targets["x86_64-pc-windows-msvc"].package, "boom");
+});
+
+// T10
+test("a failed run leaves no tarball of an earlier run in the same directory", (t) => {
+  const release = buildRelease(t, { version: "1.2.3" });
+  assertPacked(release.pack());
+  release.plan.releases[0].app_version = "1.2.4";
+  const { name } = release.artifact("aarch64-apple-darwin");
+  appendFileSync(join(release.dist, name), "x");
+  assertRefused(release.pack(), release.out, name);
+});
+
+// T11
+test("a plan with two releases is refused", (t) => {
+  const release = buildRelease(t);
+  release.plan.releases.push({ ...release.plan.releases[0], app_name: "other" });
+  assertRefused(release.pack(), release.out, "release");
+});
+
+// T11
+test("a plan for another app is refused by name", (t) => {
+  const release = buildRelease(t);
+  release.plan.releases[0].app_name = "other";
+  assertRefused(release.pack(), release.out, "other");
+});
+
+// T11
+test("a plan target that is neither mapped nor listed as not shipped is refused by name", (t) => {
+  // The second name exists on every JavaScript object, the third would add lines to the message.
+  for (const [target, shown] of [
+    ["x86_64-unknown-freebsd", "x86_64-unknown-freebsd"],
+    ["constructor", "constructor"],
+    ["evil\npacked logcraft-cli@1.2.3 /ok \u001b[2K", "evil"],
+  ]) {
+    const release = buildRelease(t);
+    release.artifact("x86_64-unknown-linux-gnu").target_triples = [target];
+    assertRefused(release.pack(), release.out, shown);
+  }
+});
+
+// T11
+test("two archives for one target are refused by the name of the target", (t) => {
+  const release = buildRelease(t);
+  const target = "aarch64-apple-darwin";
+  release.artifact("x86_64-unknown-linux-gnu").target_triples = [target];
+  assertRefused(release.pack(), release.out, target);
+});
+
+// T11
+test("a version npm would not keep as written is refused", (t) => {
+  for (const version of ["v1.2.3", "1.2.3+build", "../../1.2.3", "1.2.3\n", "1.2.3.", null]) {
+    const release = buildRelease(t, { version });
+    assertRefused(release.pack(), release.out, "version");
+  }
+});
+
+// T8
+test("--host-binary packs the given file for this platform, and seven tarballs", (t) => {
+  const dir = tempDir(t);
+  const binary = join(dir, "built");
+  const out = join(dir, "out");
+  writeFileSync(binary, "the host binary\n");
+  assertPacked(pack(["--host-binary", binary, "--version", "9.9.9", "--out", out]));
+
+  assert.deepEqual(
+    tarballs(out),
+    ALL_PACKAGES.map((name) => tarballName(name, "9.9.9")).sort(),
+  );
+  for (const { package: name, os, cpu, exe } of Object.values(targets)) {
+    const packed = readFileSync(join(out, "packages", name, "bin", exe), "utf8");
+    const isHost = os === process.platform && cpu === process.arch;
+    assert.equal(packed === "the host binary\n", isHost, name);
+  }
+});
+
+test("a missing, unknown, or misplaced flag exits 2 and is named", (t) => {
+  const out = join(tempDir(t), "out");
+  for (const [args, flag] of [
+    [["--dist", "d", "--out", out], "--plan"],
+    [["--dist", "d", "--plan", "p"], "--out"],
+    [["--host-binary", "b", "--out", out], "--version"],
+    [["--out", out], "--host-binary"],
+    [["--dist", "d", "--out", out, "--plan"], "--plan"],
+    [["--dist", "d", "--plan", "--out", out], "--plan"],
+    [["--dist", "d", "--plan", "p", "--out", out, "--dry-run"], "--dry-run"],
+    [["--dist", "d", "--plan", "p", "--out", out, "--version", "1.2.3"], "--version"],
+    [["--dist", "d", "--plan", "p", "--out", out, "--evil\nok"], "--evil"],
+  ]) {
+    const result = pack(args);
+    assert.equal(result.status, 2, `${args.join(" ")}: ${result.stderr}`);
+    assert.match(result.stderr, /^[^\p{Cc}]+\n$/u);
+    assert.ok(result.stderr.includes(flag), `${result.stderr} names ${flag}`);
+    assert.ok(!existsSync(out), "the output directory is not created");
+  }
+});
