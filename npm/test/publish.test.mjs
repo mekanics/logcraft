@@ -238,6 +238,72 @@ test("a version with a line break is refused, on one line", (t) => {
   assertOneLine(err, /\.tgz.*version/);
 });
 
+/** Runs a release where one tarball has the given extra manifest fields. Nothing may be started. */
+function refusedManifest(t, file, fields, tag = "latest") {
+  const { err } = output(t);
+  const npm = fakeNpm();
+  const version = tag === "next" ? "1.0.0-rc.1" : "1.0.0";
+  const dir = release(t, { version });
+  pack(t, dir, `${file}.tgz`, { name: NAMES[file], version, ...fields });
+  assert.equal(publish({ dir, tag, run: npm.run }), 1, JSON.stringify(fields));
+  assert.deepEqual(npm.calls, []);
+  assertOneLine(err, new RegExp(`${file}\\.tgz.*Nothing was published`));
+  t.mock.restoreAll();
+  return err[0];
+}
+
+// T15
+test("a private package stops the run before anything is published", (t) => {
+  // npm refuses every value that is not false, 0 or empty, not only true.
+  for (const [file, value] of [[0, true], [3, true], [0, "false"], [0, 1]]) {
+    assert.match(refusedManifest(t, file, { private: value }), /private/);
+  }
+});
+
+test("a package that says it is not private is published", (t) => {
+  output(t);
+  const npm = fakeNpm();
+  const dir = release(t);
+  pack(t, dir, "0.tgz", { name: main, version: "1.0.0", private: false });
+  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 0);
+});
+
+// T12: npm takes the `tag` of a manifest over --tag, so a release candidate could become latest.
+test("a manifest that sets its own dist-tag stops the run before anything is published", (t) => {
+  assert.match(refusedManifest(t, 0, { tag: "latest" }, "next"), /tag/);
+});
+
+// T15
+test("a manifest that npm cannot read stops the run before anything is published", (t) => {
+  assert.match(refusedManifest(t, 0, { main: {} }), /main/);
+  assert.match(refusedManifest(t, 0, { readme: 5 }), /readme/);
+  // Semantic Versioning allows these two; npm does not.
+  assert.match(refusedManifest(t, 0, { version: "99999999999999999999.0.0" }), /version/);
+  assert.match(refusedManifest(t, 0, { version: `1.0.0-${"a".repeat(300)}` }), /version/);
+});
+
+// T15
+test("provenance that npm cannot make here stops the run before anything is published", (t) => {
+  const tokens = ["ACTIONS_ID_TOKEN_REQUEST_URL", "SIGSTORE_ID_TOKEN"];
+  const before = tokens.map((name) => process.env[name]);
+  t.after(() =>
+    tokens.forEach((name, index) => {
+      delete process.env[name];
+      if (before[index] !== undefined) process.env[name] = before[index];
+    }),
+  );
+  for (const name of tokens) delete process.env[name];
+  const fields = { publishConfig: { provenance: true } };
+  assert.match(refusedManifest(t, 0, fields), /provenance/);
+
+  process.env.ACTIONS_ID_TOKEN_REQUEST_URL = REGISTRY;
+  output(t);
+  const npm = fakeNpm();
+  const dir = release(t);
+  pack(t, dir, "0.tgz", { name: main, version: "1.0.0", ...fields });
+  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 0);
+});
+
 test("a package that is already on the registry is skipped", (t) => {
   const { out } = output(t);
   const done = NAMES[2];
