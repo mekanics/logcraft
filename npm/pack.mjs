@@ -20,11 +20,12 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const APP = "logcraft";
 const { main: MAIN, targets, notShipped } = JSON.parse(readSource("targets.json"));
@@ -405,6 +406,42 @@ function checkOutput(out) {
   }
 }
 
+/** True when `path` or what it links to is `dir` or below it, however either is spelled. */
+function isInside(path, dir) {
+  const identify = (file) => {
+    try {
+      return statSync(file, { bigint: true });
+    } catch {
+      return undefined; // a path that cannot be read is reported when it is read
+    }
+  };
+  const root = identify(dir);
+  const start = resolve(path);
+  for (let current of existsSync(start) ? [start, realpathSync(start)] : [start]) {
+    for (;;) {
+      const stats = identify(current);
+      if (stats && stats.dev === root?.dev && stats.ino === root.ino) return true;
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  }
+  return false;
+}
+
+/** Refuses inputs inside `<out>`, which the cleanup would delete before they are read. */
+function checkInputs(flags, out) {
+  if (!existsSync(out)) return;
+  const inputs = ["--dist", "--plan", "--host-binary"].filter((flag) => flags[flag]);
+  const inside = inputs.find((flag) => isInside(flags[flag], out));
+  if (inside) {
+    throw new UsageError(`${inside} is inside --out, which is cleaned before the run; move one of them`);
+  }
+  if (isInside(fileURLToPath(import.meta.url), out)) {
+    throw new UsageError("--out contains this script and is cleaned before the run; give another directory");
+  }
+}
+
 /** Removes the output of a run, this one or an earlier one. Links are unlinked, not followed. */
 function removeOutput(out) {
   const own = listOutput(out).filter(isOwnOutput);
@@ -423,6 +460,7 @@ export function pack(argv, system = THIS_SYSTEM) {
   const flags = parseFlags(argv);
   const out = resolve(flags["--out"]);
   checkOutput(out);
+  checkInputs(flags, out);
   mkdirSync(out, { recursive: true });
   removeOutput(out);
   try {
@@ -445,6 +483,9 @@ export function pack(argv, system = THIS_SYSTEM) {
 }
 
 function run(args) {
+  // A signal must not end the run between two tarballs. The one npm gets from Ctrl-C makes
+  // npm fail, which cleans up; one that only reaches this process lets the run finish.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => {});
   try {
     for (const line of pack(args)) console.log(oneLine(line));
     return 0;
