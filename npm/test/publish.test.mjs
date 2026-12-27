@@ -285,6 +285,27 @@ test("a manifest that sets its own dist-tag stops the run before anything is pub
   assert.match(refusedManifest(t, 0, { tag: "latest" }, "next"), /tag/);
 });
 
+// T12, and Publish script: a manifest may not override the command line
+test("a manifest that sets where or how it is published is refused, whatever the value", (t) => {
+  const fields = [
+    ["tag", { tag: "latest" }],
+    ["publishConfig.tag", { publishConfig: { tag: "latest" } }],
+    ["publishConfig.registry", { publishConfig: { registry: "https://registry.npmjs.org/" } }],
+    ["publishConfig.access", { publishConfig: { access: "public" } }],
+    // npm takes the registry of a scope over --registry.
+    ["publishConfig.<scope>:registry", { publishConfig: { "@logcraft-cli:registry": REGISTRY } }],
+    ["publishConfig.registry", { publishConfig: { registry: "" } }],
+    ["tag", { tag: null }],
+  ];
+  for (const file of [0, 3]) {
+    for (const [field, extra] of fields) {
+      const line = refusedManifest(t, file, extra);
+      assert.ok(line.includes(`(${NAMES[file]})`), line);
+      assert.ok(line.includes(`"${field}"`), line);
+    }
+  }
+});
+
 // T15
 test("a manifest that npm cannot read stops the run before anything is published", (t) => {
   assert.match(refusedManifest(t, 0, { main: {} }), /main/);
