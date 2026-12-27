@@ -22,7 +22,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const APP = "logcraft";
 const { main: MAIN, targets, notShipped } = JSON.parse(readSource("targets.json"));
@@ -97,14 +98,12 @@ function parseFlags(args) {
 }
 
 /** Runs a tool that must succeed. `subject` is what it works on, for the message. */
-function runTool(command, args, { cwd, subject }) {
-  const options = { cwd, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] };
-  // On Windows npm is a .cmd file, which only a shell can start. `args` never holds a
-  // value from outside, so there is nothing to quote.
-  const result =
-    process.platform === "win32" && command === "npm"
-      ? spawnSync([command, ...args].join(" "), { ...options, shell: true })
-      : spawnSync(command, args, options);
+function runTool({ command, args, options }, subject) {
+  const result = spawnSync(command, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "ignore", "pipe"],
+    ...options,
+  });
   if (result.error?.code === "ENOENT") {
     throw new Error(`cannot run ${command}: install it or add it to PATH`);
   }
@@ -226,7 +225,7 @@ function extractExecutable(dist, artifact) {
     const files = join(work, "files");
     mkdirSync(files);
     const [command, args] = EXTRACTORS[extension](`../archive${extension}`);
-    runTool(command, args, { cwd: files, subject: name });
+    runTool({ command, args, options: { cwd: files } }, name);
 
     const stem = artifact.name.slice(0, -extension.length);
     const found = [join(files, stem, path), join(files, path)].find(existsSync);
@@ -330,12 +329,27 @@ function writePackages(packagesDir, { version, binaries }) {
   return [...platforms.map(([, platform]) => platform.package), MAIN];
 }
 
+/**
+ * How to start `npm pack` for one package directory below `out`: what `spawnSync` takes.
+ *
+ * On Windows npm is `npm.cmd`, which Node only starts through a shell, and a shell splits
+ * and interprets its line. So the line holds no path from outside: the package directory is
+ * the working directory, and `out` is written relative to it (`..\..`).
+ */
+export function npmPackCommand({ platform, packageDir, out }) {
+  const { relative } = platform === "win32" ? win32 : posix;
+  const args = ["pack", "--pack-destination", relative(packageDir, out)];
+  if (platform !== "win32") {
+    return { command: "npm", args, options: { cwd: packageDir, shell: false } };
+  }
+  // One string, because Node warns on stderr about arguments next to `shell: true`.
+  const command = ["npm", ...args].join(" ");
+  return { command, args: [], options: { cwd: packageDir, shell: true } };
+}
+
 /** Runs `npm pack` on one package directory. Returns the path of the tarball. */
 function packTarball(out, packageDir, name, version) {
-  runTool("npm", ["pack", "--pack-destination", relative(packageDir, out)], {
-    cwd: packageDir,
-    subject: name,
-  });
+  runTool(npmPackCommand({ platform: process.platform, packageDir, out }), name);
   const tarball = join(out, `${name.replace("@", "").replace("/", "-")}-${version}.tgz`);
   // npm can succeed without writing a file, for example with npm_config_dry_run=true.
   if (!existsSync(tarball)) throw new Error(`npm pack wrote no ${tarball}`);
@@ -376,9 +390,17 @@ function pack(flags) {
   }
 }
 
-try {
-  for (const line of pack(parseFlags(process.argv.slice(2)))) console.log(oneLine(line));
-} catch (error) {
-  console.error(oneLine(`pack.mjs: ${error.message}`));
-  process.exitCode = error instanceof UsageError ? 2 : 1;
+function run(args) {
+  try {
+    for (const line of pack(parseFlags(args))) console.log(oneLine(line));
+    return 0;
+  } catch (error) {
+    console.error(oneLine(`pack.mjs: ${error.message}`));
+    return error instanceof UsageError ? 2 : 1;
+  }
+}
+
+const script = process.argv[1];
+if (script && import.meta.url === pathToFileURL(realpathSync(script)).href) {
+  process.exitCode = run(process.argv.slice(2));
 }
