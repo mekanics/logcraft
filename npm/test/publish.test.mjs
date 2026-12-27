@@ -30,12 +30,12 @@ function pack(t, dir, file, manifest) {
   const source = tempDir(t);
   mkdirSync(join(source, "package"));
   writeFileSync(join(source, "package", "package.json"), JSON.stringify(manifest));
-  const { status, stderr } = spawnSync(
-    "tar",
-    ["-czf", join(dir, file), "-C", source, "package/package.json"],
-    { encoding: "utf8" },
-  );
-  assert.equal(status, 0, stderr);
+  // No path in the arguments: GNU tar reads the `C:` of a Windows path as a remote host.
+  const { status, stdout, stderr } = spawnSync("tar", ["-czf", "-", "package/package.json"], {
+    cwd: source,
+  });
+  assert.equal(status, 0, String(stderr));
+  writeFileSync(join(dir, file), stdout);
 }
 
 /** A directory with one tarball per package: `0.tgz` is the main one, `1.tgz` the first platform. */
@@ -168,10 +168,10 @@ test("a tarball that is not an archive stops the run before anything is publishe
   const { err } = output(t);
   const npm = fakeNpm();
   const dir = release(t);
-  writeFileSync(join(dir, "bad\nname.tgz"), "not an archive");
+  writeFileSync(join(dir, "bad\u2028name.tgz"), "not an archive");
   assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
   assert.deepEqual(npm.published, []);
-  assertOneLine(err, /bad\\u000aname\.tgz.*package\/package\.json/);
+  assertOneLine(err, /bad\\u2028name\.tgz.*package\/package\.json/);
 });
 
 // T15

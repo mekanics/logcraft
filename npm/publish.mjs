@@ -7,7 +7,7 @@
 // because packages already on the registry are skipped.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, stripVTControlCharacters } from "node:util";
@@ -174,11 +174,7 @@ function readManifest(tarball) {
       `${tarball}: cannot read package/package.json: ${reason}. Pack it again. ${NOTHING_PUBLISHED}`,
     );
 
-  const { status, stdout, stderr, error } = spawnSync(
-    "tar",
-    ["-xzOf", resolve(tarball), "package/package.json"],
-    { encoding: "utf8" },
-  );
+  const { status, stdout, stderr, error } = untarManifest(tarball);
   if (error) throw fail(error.message);
   if (status !== 0) throw fail(joinLines(stderr) || `tar exited with status ${status}`);
 
@@ -193,6 +189,25 @@ function readManifest(tarball) {
     throw fail("it has no name or no version");
   }
   return { name, version };
+}
+
+/**
+ * Runs `tar` with the tarball as its standard input: GNU tar, which Git for Windows puts on
+ * the PATH, reads the `C:` of a path as the name of a remote host.
+ */
+function untarManifest(tarball) {
+  let file;
+  try {
+    file = openSync(tarball, "r");
+    return spawnSync("tar", ["-xzOf", "-", "package/package.json"], {
+      encoding: "utf8",
+      stdio: [file, "pipe", "pipe"],
+    });
+  } catch (error) {
+    return { error };
+  } finally {
+    if (file !== undefined) closeSync(file);
+  }
 }
 
 /** Asks the registry. Throws unless the answer is a clear yes or no. */
