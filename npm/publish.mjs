@@ -57,15 +57,20 @@ export function publish({ dir, tag, registry, run = runNpm }) {
   try {
     checkOptions({ dir, tag, registry });
     const registryArgs = registry === undefined ? [] : ["--registry", registry];
-    // Every tarball is read and checked before the first one is published.
-    for (const { name, version, tarball } of readRelease(dir, tag)) {
-      const id = `${name}@${version}`;
+    // Every tarball and command is checked before the first package is published.
+    const release = readRelease(dir, tag).map(({ name, version, tarball }) => ({
+      id: `${name}@${version}`,
+      version,
+      publishArgs: ["publish", tarball, "--access", "public", "--tag", tag, ...registryArgs],
+    }));
+    for (const { publishArgs } of release) spawnPlan(process.platform, "npm", publishArgs);
+
+    for (const { id, version, publishArgs } of release) {
       if (isPublished(run, id, version, registryArgs)) {
         console.log(`${id}: already published, skipping`);
         continue;
       }
-      const args = ["publish", tarball, "--access", "public", "--tag", tag, ...registryArgs];
-      const result = run("npm", args);
+      const result = run("npm", publishArgs);
       if (result.status !== 0) {
         throw new PublishError(`${id}: npm publish failed: ${npmReason(result)}. ${RUN_AGAIN}`);
       }
@@ -229,10 +234,34 @@ function npmReason({ status, stderr }) {
   return joinLines((errors.length > 0 ? errors : lines).join("\n")) || `npm exited with status ${status}`;
 }
 
+/**
+ * What to spawn for a command: `{ command, args, shell }`.
+ *
+ * On Windows npm is `npm.cmd`, which Node only starts through a shell. The arguments are
+ * then part of one command line, because Node joins an array without quoting it.
+ */
+export function spawnPlan(platform, command, args) {
+  if (platform !== "win32") return { command, args, shell: false };
+  return { command: [command, ...args.map(quoteForCmd)].join(" "), args: [], shell: true };
+}
+
+/** Between double quotes, cmd.exe leaves everything alone but a quote, `%` and a line break. */
+function quoteForCmd(argument) {
+  if (/["%\u0000-\u001f]/.test(argument)) {
+    throw new PublishError(
+      `cannot pass "${argument}" to npm on Windows, where the shell gives a meaning to quotes, % and control characters. Use a directory and a registry URL without them.`,
+    );
+  }
+  // The program reads \" as a quote inside the argument, so a last backslash is doubled.
+  return `"${argument.replace(/\\+$/, "$&$&")}"`;
+}
+
 /** Runs npm. In a terminal, `npm publish` gets it, so that npm can ask for a one-time password. */
 function runNpm(command, args) {
   const interactive = args[0] === "publish" && process.stdin.isTTY && process.stdout.isTTY;
-  const { status, signal, stdout, stderr, error } = spawnSync(command, args, {
+  const plan = spawnPlan(process.platform, command, args);
+  const { status, signal, stdout, stderr, error } = spawnSync(plan.command, plan.args, {
+    shell: plan.shell,
     encoding: "utf8",
     maxBuffer: Infinity,
     stdio: interactive ? "inherit" : ["ignore", "pipe", "pipe"],
