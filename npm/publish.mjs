@@ -34,6 +34,9 @@ const VERSION = new RegExp(
   `^${NUMBER}\\.${NUMBER}\\.${NUMBER}(?<prerelease>-${IDENTIFIER}(?:\\.${IDENTIFIER})*)?$`,
 );
 
+// Control and format characters, and the line and paragraph separators.
+const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
 /** A failure with a message for the user, made of allowed parts only, and an exit code. */
 class PublishError extends Error {
   constructor(message, exitCode = 1) {
@@ -134,7 +137,7 @@ function checkOptions({ dir, tag, registry }) {
 }
 
 function isHttpUrl(text) {
-  if (!URL.canParse(text) || /[\u0000-\u001f\u007f]/.test(text)) return false;
+  if (!URL.canParse(text) || CONTROL.test(text)) return false;
   return ["http:", "https:"].includes(new URL(text).protocol);
 }
 
@@ -361,13 +364,13 @@ function spawnPlan(command, args, { platform, execPath }) {
 
 /**
  * Between double quotes, cmd.exe leaves everything alone but a quote, `%`, a line break and,
- * where delayed expansion is on, `!`.
+ * where delayed expansion is on, `!`. All control and format characters are refused with them.
  */
 function quoteForCmd(argument) {
-  if (/["%!\u0000-\u001f]/.test(argument)) {
+  if (/["%!]/.test(argument) || CONTROL.test(argument)) {
     const name = isHttpUrl(argument) ? "the value of --registry" : argument;
     throw new PublishError(
-      `cannot pass ${name} to npm on Windows, where the shell gives a meaning to quotes, %, ! and control characters. Use a directory and a registry URL without them.`,
+      `cannot pass ${name} to npm on Windows, where the shell gives a meaning to quotes, %, ! and invisible characters. Use a directory and a registry URL without them.`,
     );
   }
   // The program reads \" as a quote inside the argument, so a last backslash is doubled.
@@ -427,7 +430,7 @@ function npmRunner({ spawn, platform, execPath }) {
 /** Prints one line: control characters and line breaks in a path are shown escaped. */
 function print(method, text) {
   const escape = (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, "0")}`;
-  console[method](text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, escape));
+  console[method](text.replace(new RegExp(CONTROL, "gu"), escape));
 }
 
 function cli() {
