@@ -1,6 +1,7 @@
 // The npm launcher: which binary it runs and which exit code it reports.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
@@ -67,4 +68,16 @@ test("a binary killed by a signal exits 128 plus the signal number", () => {
 test("a binary that cannot be started exits 127", () => {
   const error = Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
   assert.equal(exitCodeFor({ error }), 127);
+});
+
+// T6
+test("a path with a line break still gives a one-line message", () => {
+  const { stderr } = spawnSync(process.execPath, [require.resolve("../launcher/logcraft.js")], {
+    env: { ...process.env, LOGCRAFT_BINARY: "/missing/logcraft\n" },
+    encoding: "utf8",
+  });
+  assert.match(
+    stderr,
+    /^logcraft-cli: cannot run \/missing\/logcraft[^\r\n]* to the path of a logcraft binary\.\n$/,
+  );
 });
