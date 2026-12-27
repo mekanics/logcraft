@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, posix, win32 } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -360,6 +360,36 @@ test("--host-binary packs the given file for this platform, and seven tarballs",
     const packed = readFileSync(join(out, "packages", name, "bin", exe), "utf8");
     const isHost = os === process.platform && cpu === process.arch;
     assert.equal(packed === "the host binary\n", isHost, name);
+  }
+});
+
+// T8
+test("npm gets the output directory as one argument on Windows, where it needs a shell", async () => {
+  const { npmPackCommand } = await import("../pack.mjs");
+  const out = "C:\\my out & more";
+  const packageDir = win32.join(out, "packages", "@logcraft-cli", "win32-x64");
+  const { command, args, options } = npmPackCommand({ platform: "win32", packageDir, out });
+
+  // npm is npm.cmd there. The shell splits the line at spaces and acts on characters such as &.
+  assert.equal(options.shell, true);
+  const [npm, ...rest] = [command, ...args].join(" ").split(" ");
+  assert.equal(npm, "npm");
+  assert.equal(rest.length, 3);
+  assert.deepEqual(rest.slice(0, 2), ["pack", "--pack-destination"]);
+  assert.match(rest[2], /^[.\\]+$/);
+  assert.equal(win32.resolve(options.cwd, rest[2]), out);
+});
+
+// T8
+test("npm starts without a shell on macOS and Linux", async () => {
+  const { npmPackCommand } = await import("../pack.mjs");
+  const out = "/my out & more";
+  const packageDir = posix.join(out, "packages", "logcraft-cli");
+  for (const platform of ["darwin", "linux"]) {
+    const { command, args, options } = npmPackCommand({ platform, packageDir, out });
+    assert.equal(options.shell, false);
+    assert.equal(command, "npm");
+    assert.equal(posix.resolve(options.cwd, args.at(-1)), out);
   }
 });
 
