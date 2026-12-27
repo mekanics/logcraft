@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -26,8 +27,9 @@ const { targets, notShipped } = JSON.parse(
 const PLATFORM_PACKAGES = Object.values(targets).map((target) => target.package);
 const ALL_PACKAGES = ["logcraft-cli", ...PLATFORM_PACKAGES];
 
+/** Its real path, because the packer prints real paths and the macOS temp directory is a link. */
 function tempDir(t) {
-  const dir = mkdtempSync(join(tmpdir(), "logcraft-pack-test-"));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "logcraft-pack-test-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -127,12 +129,12 @@ function assertPacked(result) {
   assert.equal(result.status, 0, result.stderr);
 }
 
-/** Every path below `dir` with the content of each file. */
+/** Every path below `dir` with the bytes of each file. */
 const snapshot = (dir) =>
   Object.fromEntries(
     readdirSync(dir, { recursive: true, withFileTypes: true }).map((entry) => {
       const path = join(entry.parentPath, entry.name);
-      return [path, entry.isFile() ? readFileSync(path, "utf8") : null];
+      return [path, entry.isFile() ? readFileSync(path, "latin1") : null];
     }),
   );
 
@@ -473,6 +475,122 @@ test("an input inside the output directory exits 2 and is not deleted by the cle
     assert.ok(result.stderr.startsWith(`pack.mjs: ${flag} `), result.stderr);
     assert.deepEqual(snapshot(dir), before);
   }
+});
+
+// Packer interface: paths are resolved by the file system. These tests write `link/..` in
+// template strings, because join() would collapse it before the packer sees it.
+test("--out through link/.. that names a link is refused, and no other directory changes", (t) => {
+  const dir = tempDir(t);
+  mkdirSync(join(dir, "sub", "child"), { recursive: true });
+  mkdirSync(join(dir, "sibling"));
+  mkdirSync(join(dir, "out"));
+  symlinkSync("sub/child", join(dir, "alias"));
+  symlinkSync(join(dir, "sibling"), join(dir, "sub", "out"));
+  writeFileSync(join(dir, "out", "logcraft-cli-0.0.1.tgz"), "unrelated\n");
+  writeFileSync(join(dir, "built"), "the host binary\n");
+
+  const before = snapshot(dir);
+  for (const version of ["9.9.9", "not-a-version"]) {
+    const args = ["--host-binary", join(dir, "built"), "--version", version];
+    assertOneLineFailure(pack([...args, "--out", `${dir}/alias/../out`]), "link");
+    assert.deepEqual(snapshot(dir), before);
+  }
+});
+
+// Packer interface: paths are resolved by the file system
+test("--out through link/.. writes where the operating system would, and nowhere else", (t) => {
+  const dir = tempDir(t);
+  mkdirSync(join(dir, "sub", "child"), { recursive: true });
+  mkdirSync(join(dir, "out"));
+  symlinkSync("sub/child", join(dir, "alias"));
+  writeFileSync(join(dir, "out", "logcraft-cli-0.0.1.tgz"), "unrelated\n");
+  writeFileSync(join(dir, "built"), "the host binary\n");
+
+  const args = ["--host-binary", join(dir, "built"), "--version", "9.9.9"];
+  const result = pack([...args, "--out", `${dir}/alias/../out`]);
+  assertPacked(result);
+  assert.equal(tarballs(join(dir, "sub", "out")).length, 7);
+  assert.ok(result.stdout.includes(` ${join(dir, "sub", "out", "logcraft-cli-9.9.9.tgz")}\n`));
+  assert.deepEqual(readdirSync(join(dir, "out")), ["logcraft-cli-0.0.1.tgz"]);
+});
+
+// Packer interface: paths are resolved by the file system
+test("an input that link/.. places inside the output directory exits 2, unchanged", (t) => {
+  const dir = tempDir(t);
+  const out = join(dir, "out");
+  const release = join(out, "packages", "release");
+  mkdirSync(join(release, "child"), { recursive: true });
+  symlinkSync("out/packages/release/child", join(dir, "nested"));
+  writeFileSync(join(release, "input"), "{}\n");
+  writeFileSync(join(out, "logcraft-cli-0.0.1.tgz"), "an earlier run\n");
+
+  const before = snapshot(dir);
+  const input = `${dir}/nested/../input`;
+  for (const [args, flag] of [
+    [["--host-binary", input, "--version", "9.9.9"], "--host-binary"],
+    [["--dist", dir, "--plan", input], "--plan"],
+    [["--dist", `${dir}/nested/..`, "--plan", join(dir, "plan.json")], "--dist"],
+  ]) {
+    const result = pack([...args, "--out", out]);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /^[^\p{Cc}]+\n$/u);
+    assert.ok(result.stderr.startsWith(`pack.mjs: ${flag} `), result.stderr);
+    assert.deepEqual(snapshot(dir), before);
+  }
+});
+
+// Packer interface: paths are resolved by the file system
+test("--dist through link/.. reads the directory the operating system would open", (t) => {
+  const release = buildRelease(t);
+  const dir = dirname(release.dist);
+  const plan = join(dir, "dist-manifest.json");
+  writeFileSync(plan, JSON.stringify(release.plan));
+  mkdirSync(join(dir, "sub", "child"), { recursive: true });
+  mkdirSync(join(dir, "sub", "dist"));
+  symlinkSync("sub/child", join(dir, "alias"));
+
+  // `dist` holds the release, but the path names the empty `sub/dist`.
+  const before = snapshot(release.dist);
+  const args = ["--dist", `${dir}/alias/../dist`, "--plan", plan, "--out", release.out];
+  assertRefused(pack(args), release.out, join(dir, "sub", "dist"));
+  assert.deepEqual(snapshot(release.dist), before);
+  assert.deepEqual(readdirSync(join(dir, "sub", "dist")), []);
+});
+
+// Packer interface: paths are resolved by the file system, a usage error changes nothing
+test("a .. after a part that does not exist exits 2 and names the flag", (t) => {
+  const dir = tempDir(t);
+  const out = join(dir, "out");
+  mkdirSync(out);
+  writeFileSync(join(out, "logcraft-cli-0.0.1.tgz"), "an earlier run\n");
+  writeFileSync(join(dir, "built"), "the host binary\n");
+  const binary = join(dir, "built");
+
+  const before = snapshot(dir);
+  for (const [input, output, flag] of [
+    [binary, `${dir}/missing/../out`, "--out"],
+    [binary, `${dir}/missing/../../new`, "--out"],
+    [binary, `${binary}/../out`, "--out"], // a file, not a directory
+    [`${dir}/missing/../built`, out, "--host-binary"],
+  ]) {
+    const result = pack(["--host-binary", input, "--version", "9.9.9", "--out", output]);
+    assert.equal(result.status, 2, `${output}: ${result.stderr}`);
+    assert.match(result.stderr, /^[^\p{Cc}]+\n$/u);
+    assert.ok(result.stderr.startsWith(`pack.mjs: ${flag} `), result.stderr);
+    assert.deepEqual(snapshot(dir), before);
+  }
+});
+
+// Packer interface: paths are resolved by the file system
+test("a release packs when the directory above it is reached through a link", (t) => {
+  const release = buildRelease(t);
+  const link = join(tempDir(t), "link");
+  symlinkSync(dirname(release.dist), link);
+  writeFileSync(join(link, "dist-manifest.json"), JSON.stringify(release.plan));
+
+  const plan = join(link, "dist-manifest.json");
+  assertPacked(pack(["--dist", join(link, "dist"), "--plan", plan, "--out", join(link, "out")]));
+  assert.equal(tarballs(release.out).length, 7);
 });
 
 // Packer interface: the packer owns <out>
