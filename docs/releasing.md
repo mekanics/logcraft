@@ -128,7 +128,7 @@ crates.io versions can be yanked, never deleted. If a published version is bad, 
 Publishing is automatic. `release.yml` runs two custom jobs for npm:
 
 - **`custom-npm-verify`** (`.github/workflows/npm-verify.yml`) runs **before** `announce`, next to `custom-release-verify`. Job `pack` builds the seven tarballs from the six release archives shipped to npm using `node npm/pack.mjs` (checking each of those six archives against its `.sha256`, skipping the two glibc Linux archives, and checking that every platform package in `npm/targets.json` is covered by the runner list in `pack`) and uploads them as `npm-tarballs`. Job `verify` installs and runs five of the six platform packages from a local Verdaccio registry with npm and pnpm on `ubuntu-latest`, `ubuntu-22.04-arm`, `macos-latest`, `macos-15-intel`, and `windows-latest`. `@logcraft-cli/win32-arm64` is built, not executed (no arm64 Windows runner). If `custom-npm-verify` fails, `announce` does not run, no GitHub Release is created, and nothing is published anywhere.
-- **`custom-publish-npm`** (`.github/workflows/publish-npm.yml`) runs **after** `announce`, next to `custom-publish-crate`. Job `read-plan` picks the dist-tag `latest` for stable releases and `next` for prereleases (`latest` never moves on a prerelease). Job `publish` runs in the GitHub environment `release` with npm trusted publishing (OIDC; requires npm 11.5.1 or newer, no stored token) and runs `node npm/publish.mjs --dir tarballs --tag "$TAG"`. Job `smoke` waits up to 10 minutes until the public registry lists all seven packages, installs and runs three platform packages with npm and pnpm on `ubuntu-latest`, `macos-latest`, and `windows-latest` (the other three are checked for being listed, not executed), and checks on Linux that provenance is attached.
+- **`custom-publish-npm`** (`.github/workflows/publish-npm.yml`) runs **after** `announce`, next to `custom-publish-crate`. Job `read-plan` picks the dist-tag `latest` for stable releases and `next` for prereleases (`latest` never moves on a prerelease). Job `publish` runs in the GitHub environment `release` with npm trusted publishing (OIDC; requires npm 11.5.1 or newer, no stored token) and runs `node npm/publish.mjs --dir tarballs --tag "$TAG"`. Job `smoke` waits up to 10 minutes until the public registry lists all seven packages, installs and runs three platform packages with npm and pnpm on `ubuntu-latest`, `macos-latest`, and `windows-latest` (the other three are checked for being listed, not executed), and checks on Linux that provenance is attached to `logcraft-cli`.
 
 `npm/publish.mjs` checks all seven packages on the registry before publishing the first and stops if any answer is unclear. It publishes the six `@logcraft-cli/*` platform packages first and `logcraft-cli` last, skipping any version already on the registry so re-running a failed job is safe. Unless `--registry` is given, it leaves the choice of registry to npm and notices a different registry only when that registry's address appears in a "not found" answer; before publishing by hand, check that `npm config get registry` prints `https://registry.npmjs.org/`. It refuses any tarball whose manifest sets `publishConfig` or a top-level `tag`, or whose `private` is true (any truthy value; `private: false` is accepted), and refuses a prerelease under `--tag latest`.
 
@@ -150,11 +150,11 @@ Three rules apply to the trusted publisher setup:
 ### When publishing fails
 
 - **`custom-npm-verify` fails**: no GitHub Release exists. Follow [Recovering from a failed run](#recovering-from-a-failed-run).
-- **A lookup failure in `custom-publish-npm`**: `npm/publish.mjs` could not tell whether a version exists on npm, so nothing was published. Its error message names the read-only `npm view <name>@<V> version` command to run to see npm's explanation. Fix the cause and use **Re-run failed jobs**.
+- **A lookup failure in `custom-publish-npm`**: `npm/publish.mjs` could not tell whether a version exists on npm, so nothing was published. Run `npm view <name>@<version> version` (adding `--registry <url>` when one was used) to see npm's answer. Fix the cause and use **Re-run failed jobs**.
 - **A publish failure in `custom-publish-npm`**: the GitHub Release exists and npm is behind. In CI, `npm/publish.mjs` prints only its own fixed wording, package names, versions, local paths, npm's exit status, and npm's error codes; it never prints npm's own output, because that could hold credentials. Fix the cause from the package name and error code in the log, then use **Re-run failed jobs** on that workflow run. It is safe because `publish` skips packages already on the registry. Do not use **Re-run all jobs**, because the GitHub Release already exists and `announce` would fail.
 - **A `smoke` failure in `custom-publish-npm`**: the packages are already published on npm (npm is not behind). Investigate the failing smoke leg and re-run the failed job.
 
-As a last resort, if automated publishing cannot be fixed in time, download the `npm-tarballs` artifact, check that `npm config get registry` prints `https://registry.npmjs.org/`, log in with `npm login`, and run `node npm/publish.mjs --dir <tarballs> --tag <latest|next>` in an ordinary terminal without redirecting output. Do not run `npm publish <tarball>` directly to diagnose a failure: that is a real publish without the script's `--access public --tag <tag>` flags and prerelease guard. Any package published by hand has no OIDC provenance, so the `smoke` job's provenance check will fail for that version.
+As a last resort, if automated publishing cannot be fixed in time, download the `npm-tarballs` artifact, check that `npm config get registry` prints `https://registry.npmjs.org/`, log in with `npm login`, and run `node npm/publish.mjs --dir <tarballs> --tag <latest|next>` in an ordinary terminal without redirecting output. Do not run `npm publish <tarball>` directly to diagnose a failure: that is a real publish without the script's `--access public --tag <tag>` flags and prerelease guard. The `smoke` job checks provenance of `logcraft-cli` only: a platform package published by hand does not fail that check, but publishing `logcraft-cli` by hand has no OIDC provenance, so the provenance check fails for that version.
 
 ### Deprecate, never unpublish
 
@@ -164,7 +164,7 @@ If a bad version reached npm, deprecate it and release a fixed patch version:
 npm deprecate logcraft-cli@<V> "<reason>"
 ```
 
-Do not unpublish: npm allows unpublishing only for 72 hours, and a version number can never be reused.
+This project never unpublishes. A version number, once used, can never be used again.
 
 ### Releasing without npm
 
@@ -179,7 +179,7 @@ For an urgent release when the npm jobs themselves are broken:
 
 npm trusted publishing cannot create a package, so each package's first version (`0.4.0`) is published once by hand from the pull-request branch by a maintainer with two-factor authentication. Keep `dist` and `out` as two separate directories, and give `--out` a directory used for nothing else: `npm/pack.mjs` treats a directory named `packages` and files named `logcraft-cli-*.tgz` inside `--out` as its own earlier output and deletes them before packing (any other entry makes it refuse). `--out` must not be a symbolic link, no input (`--dist`, `--plan`, `--host-binary`) may lie inside `--out`, and two packers must not run into the same directory at once.
 
-1. Release `0.4.0` from `main` by the usual procedure above, before merging the npm pull request, so the GitHub Release `v0.4.0` exists.
+1. Release `0.4.0` from `main` by the usual procedure above, before merging the npm pull request, so the GitHub Release `v0.4.0` exists. Step 8's check for `custom-publish-npm` does not apply to that release because the npm jobs are not on `main` yet. Once the Release exists, switch back to the npm pull-request branch before packing.
 2. Create the npm organisation `logcraft-cli` (free for public packages), with 2FA enabled on the account.
 3. Download the `v0.4.0` release archives:
 
@@ -209,7 +209,7 @@ npm trusted publishing cannot create a package, so each package's first version 
 
 7. Merge the pull request.
 8. Register the trusted publisher (the table above) on all seven packages, allowing direct publishing on each.
-9. Within 2 days, cut a release candidate (`logcraft bundle --pre rc`, then tag and push it). It runs the full pipeline and publishes under `next`. That is the first automated publish.
+9. Within 2 days, cut a release candidate by following the usual procedure above (release branch, `cargo run -- bundle --pre rc` in place of `cargo run -- bundle`, commit, pull request, merge, and tag the merge commit on `main`). It runs the full pipeline and publishes under `next`. That is the first automated publish.
 
 If npm rejects the name `logcraft-cli` at step 5 (its similar-name check cannot be tested in advance), stop: the six platform packages are already published and harmless, and the main package name has to be decided again.
 

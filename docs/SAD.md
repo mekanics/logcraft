@@ -573,7 +573,7 @@ dist from `dist-workspace.toml`; never edit it by hand.
    `latest` for stable releases and `next` for prereleases), waits until the
    public registry lists all seven packages, installs and runs three platform
    packages on three OSes (the other three are checked for being listed), and
-   checks on Linux that provenance is attached.
+   checks on Linux that provenance is attached to `logcraft-cli`.
 
 No Release exists until step 6. The procedure is in
 [docs/releasing.md](./releasing.md); the decisions are in
