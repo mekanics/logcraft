@@ -65,16 +65,16 @@ accident. Each is revisited if its premise changes.
    `Cargo.toml` workspace rules (#70), and they are documented as current.
    The current version is never typed: pages write `{version}` and the build
    fills it in. See [Maintenance](content-book/09-maintenance.md#93-release-gating).
-2. **Install copy names the channels that exist, crates.io first.**
+2. **Install copy names the channels that exist, crates.io and npm first.**
    `cargo install logcraft --locked` and `cargo binstall logcraft` (#51,
-   shipped in 0.3.0), as `README.md` leads with them; then the GitHub Release
-   archive, and `cargo install --git` for unreleased changes. The planned
-   channels (the npm package `logcraft-cli` #60, a GitHub Action that runs
-   `check` #58, the PyPI package `logcraft-cli` #61, shell and PowerShell
-   installers #46) appear only on the install page, under "Planned", with
-   their issue numbers. Homebrew, apt and other OS package managers are
-   listed there as "Not planned yet" (#46). The install page also warns that
-   the packages named `logcraft` on npm and PyPI are not this tool.
+   shipped in 0.3.0), and the npm package `logcraft-cli` (#60, shipped in
+   0.4.0), as `README.md` leads with them; then the GitHub Release archive,
+   and `cargo install --git` for unreleased changes. The planned channels (a
+   GitHub Action that runs `check` #58, the PyPI package `logcraft-cli` #61,
+   shell and PowerShell installers #46) appear only on the install page, under
+   "Planned", with their issue numbers. Homebrew, apt and other OS package
+   managers are listed there as "Not planned yet" (#46). The install page also
+   warns that the packages named `logcraft` on npm and PyPI are not this tool.
 3. **No social proof we do not have.** No star counts, logos, user counts, or
    quotes. The proof is that logcraft releases itself with logcraft, and the
    reader can check that in the repository.

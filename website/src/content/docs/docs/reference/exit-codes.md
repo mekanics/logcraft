@@ -22,6 +22,7 @@ Errors go to stderr, prefixed with `Error: ` for logcraft's own errors and `erro
 | 1 | An error in the repository: fix a file or the config, then run again | No pending entries for `version` or `bundle`; an entry file that cannot be read; a version file that is missing or rejected; an invalid version; `check` found a problem |
 | 2 | A usage error: the command line is wrong or incomplete | A missing flag for `gen` without a terminal; an unknown flag or `--format` value; an invalid `--bump`; `--allow-missing` without `--base` |
 | 2 | `check` could not check | An unknown base ref, a shallow clone, no git repository, an invalid config |
+| 127 | The npm launcher could not find or start the binary | Unsupported platform, optional platform package skipped (`--omit=optional` or `--no-optional`), or binary cannot be started (npm channel only; `logcraft` itself never exits 127) |
 
 ## `check` exit codes
 
@@ -194,3 +195,17 @@ Use a listed type, or add the custom type to `type_definitions`.
 ```
 
 Raise `bump` to the default or higher. A higher bump than the default is fine.
+
+## The npm launcher
+
+When you run logcraft through the npm package `logcraft-cli`, a small Node launcher finds and runs the platform binary. Arguments, stdin, stdout, stderr, and the exit code of `logcraft` pass through unchanged. If `logcraft` is killed by a signal, the launcher exits 128 plus the signal number.
+
+Exit code **127** comes only from the npm launcher; `logcraft` itself exits only 0, 1, or 2. On exit 127, the launcher prints one line on stderr starting with `logcraft-cli:` (a line break or control character in a path is shown escaped). The three messages are:
+
+```text
+logcraft-cli: no prebuilt logcraft binary for <platform>-<arch>. Supported: darwin-arm64, darwin-x64, linux-arm64, linux-x64, win32-arm64, win32-x64. Other ways to install: https://mekanics.github.io/logcraft/docs/install/ Or set LOGCRAFT_BINARY to the path of a logcraft binary.
+logcraft-cli: the package <package> is not installed. It is an optional dependency of logcraft-cli, and your package manager skipped it (for example with --omit=optional or --no-optional). Reinstall with optional dependencies. Or set LOGCRAFT_BINARY to the path of a logcraft binary.
+logcraft-cli: cannot run <path>: <OS error message>. Or set LOGCRAFT_BINARY to the path of a logcraft binary.
+```
+
+Set `LOGCRAFT_BINARY=<path>` to make the launcher run a specific binary instead. Give the path of a real `logcraft` binary, not a bare command name such as `logcraft` (which is looked up on `PATH` and could find the launcher itself).

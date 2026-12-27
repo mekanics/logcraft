@@ -16,6 +16,16 @@ cargo binstall logcraft
 
 `--locked` builds with the dependency versions the release was tested with. `cargo install` needs Rust 1.98 or newer (the MSRV). `cargo binstall` downloads the archive from GitHub Releases instead of compiling.
 
+**From npm** (needs Node 18 or newer for the small launcher; no install scripts):
+
+```sh
+pnpm add -D logcraft-cli          # or: npm install -D logcraft-cli / yarn add -D logcraft-cli / bun add -d logcraft-cli
+pnpm exec logcraft --version
+npx logcraft-cli --version        # one-shot, no install
+```
+
+The package named `logcraft` on npm is not this tool. Do not run `npx logcraft` outside a project that has `logcraft-cli` installed.
+
 Two alternatives work too.
 
 **Prebuilt archive from GitHub Releases.** Pick the archive for your platform (`logcraft-<target>.tar.gz`, or `.zip` on Windows) and check it:
@@ -140,7 +150,7 @@ Globs are CWD-relative. `*` stays within one directory, `**` crosses directories
 ```sh
 logcraft agents                                  # print the instructions
 logcraft agents >> AGENTS.md                     # append them to a file
-logcraft agents --command "npx logcraft"         # how the printed commands invoke logcraft
+logcraft agents --command "pnpm exec logcraft"   # how the printed commands invoke logcraft
 logcraft agents --command "cargo run --" --base origin/develop
 ```
 
