@@ -13,6 +13,7 @@
 
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -289,7 +290,14 @@ function isPublished(run, { id, name, version }, registryArgs) {
   if (finished && status === 0 && stderr.trim() === "" && stdout.replace(/\r?\n$/, "") === version) {
     return true;
   }
-  if (finished && status !== 0 && stdout.trim() === "" && isNotFoundReport(stderr, { id, name, version })) {
+  if (
+    finished &&
+    status !== 0 &&
+    stdout.trim() === "" &&
+    isNotFoundReport(stderr, { id, name, version }) &&
+    // A version can look like an error code itself, such as 1.0.0-e500.
+    namesOnlyE404(`${stdout}\n${stderr}`.replaceAll(version, "-"))
+  ) {
     return false;
   }
   const problem =
@@ -328,23 +336,64 @@ function isNotFoundReport(stderr, { id, name, version }) {
   );
 }
 
-/** `404 Not Found - GET <url of the package> - <reason>`, with the reasons of npmjs.com and Verdaccio. */
+// The URL and the path are the only free text in a report. Both are held to a narrow form, so
+// that no sentence fits into them: a path has single spaces only, and none in its last part.
+const URL_FORM = "https?://[A-Za-z0-9._~:@*%/[\\]-]+";
+const WORD = "[\\p{L}\\p{M}\\p{N}._~@+()-]+";
+const PATH_FORM = `(?:[A-Za-z]:)?(?:[\\\\/]${WORD}(?: ${WORD})*)*[\\\\/]${WORD}`;
+// With the reasons of npmjs.com and Verdaccio.
+const NOT_FOUND_REQUEST = new RegExp(
+  `^404 Not Found - GET (${URL_FORM})(?: - (?:[Nn]ot[ _]found|no such package available))?$`,
+);
+const LOG_FILE = new RegExp(
+  `^A complete log of this run can be found in: ${PATH_FORM}[\\\\/][0-9T_-]+Z-debug-[0-9]+\\.log$`,
+  "u",
+);
+const NO_LOG_FILE = new RegExp(
+  `^Log files were not written due to an error writing to the directory: ${PATH_FORM}$`,
+  "u",
+);
+
+/** `404 Not Found - GET <url of the package> - <reason>` */
 function isNotFoundRequest(text, name) {
-  const url = /^404 Not Found - GET (https?:\/\/[^\s"'?#]+)(?: - (?:[Nn]ot[ _]found|no such package available))?$/.exec(text)?.[1];
-  return url !== undefined && url.replace(/%2f/i, "/").endsWith(`/${name}`) && !namesErrorCode(url);
+  const url = NOT_FOUND_REQUEST.exec(text)?.[1];
+  return url !== undefined && url.replace(/%2f/i, "/").endsWith(`/${name}`);
 }
 
-/** Whether a URL or path, the free parts of a report, holds something like `E500` or `ECONNRESET`. */
-function namesErrorCode(text) {
-  return /\b(?:code|errno)\s|\b[Ee][0-9]{3}\b|\bE[A-Z]{3}/.test(text);
-}
-
-/** Where npm wrote its log. */
+/** Where npm wrote its log, or could not. */
 function isLogFileLine(text) {
-  const path =
-    /^A complete log of this run can be found in: ((?:[A-Za-z]:)?[\\/][^:"=]*)[0-9T_-]+Z-debug-[0-9]+\.log$/.exec(text)?.[1] ??
-    /^Log files were not written due to an error writing to the directory: ((?:[A-Za-z]:)?[\\/][^:"=]*)$/.exec(text)?.[1];
-  return path !== undefined && !namesErrorCode(path);
+  return LOG_FILE.test(text) || NO_LOG_FILE.test(text);
+}
+
+// Every way to name an error code, in any letter case and at any place: a word such as `code`
+// with what follows it, also on the next line; an HTTP status; a known name standing alone.
+const NAMES = [
+  ...Object.keys(constants.errno),
+  // The codes of npm 10 to 12 and of the packages it ships with, by family.
+  "EAI_[A-Z]+",
+  "E(?:BAD|CONN|INVALID|NO|PATCH|PUBLISH|QUERY|TOOMANY|UNKNOWN|UNSUPPORTED)[A-Z]{3,}",
+  "E(?:AUTHIP|INTEGRITY|JSONPARSE|MAXREDIRECT|NEEDAUTH|OTP|PRIVATE|RESOLVE|TARGET|USAGE)",
+  "E[A-Z]+TIMEOUT",
+  "[A-Z_]*ERR_[A-Z_]+",
+  "[A-Z_]+_ERROR",
+  "FETCH_ABORTED|CERT_[A-Z_]+|DEPTH_ZERO_[A-Z_]+|SELF_SIGNED_[A-Z_]+|UNABLE_TO_[A-Z_]+",
+].join("|");
+const ERROR_CODE_MENTIONS = [
+  /(?:code|errno)[\s"'`:=,;()[\]{}<>|*]+([^\s"'`:=,;()[\]{}<>|*]*)/gi,
+  /(?<![a-z0-9])(e[0-9]{3}(?:e[a-z0-9]*)?)(?![a-z0-9])/gi,
+  new RegExp(`(?<![a-z0-9])(${NAMES})(?![a-z0-9])`, "gi"),
+  /(?<![A-Za-z0-9])(E[A-Z]{3,}[A-Z0-9_]*)/g,
+  // `npm error <text>` within a line, where only the start of a line may have it.
+  /[^\r\n]\b((?:npm|yarn|pnpm)\s+(?:err|warn))/gi,
+];
+
+/** Whether E404 is the only error code in an output, however another one would be written. */
+function namesOnlyE404(output) {
+  // Brings letters that only look different, such as full-width ones, to their plain form.
+  const plain = output.normalize("NFKC");
+  return ERROR_CODE_MENTIONS.every((mention) =>
+    [...plain.matchAll(mention)].every(([, code]) => code === "E404"),
+  );
 }
 
 /** npm's stderr, one element per line npm wrote. */
