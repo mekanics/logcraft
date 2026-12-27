@@ -12,7 +12,17 @@
 // value stays out of every message.
 
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -280,7 +290,7 @@ function untarManifest(tarball) {
  */
 function isPublished(run, { id, name, version }, registry) {
   const args = ["view", id, "version", ...registryArgs(registry)];
-  const result = run("npm", args, { env: lookupEnv(process.env) });
+  const result = withLogsDir((logsDir) => run("npm", args, { env: lookupEnv(process.env, logsDir) }));
   const { status, signal, stdout, stderr } = result;
   if (Number.isInteger(status) && !signal) {
     if (status === 0 && stderr === "" && stdout.replace(/\r?\n$/, "") === version) return true;
@@ -296,6 +306,32 @@ function isPublished(run, { id, name, version }, registry) {
   throw new PublishError(
     `${id}: ${problem} Cannot tell whether it is already published.${hint} ${NOTHING_PUBLISHED} ${RUN_AGAIN}`,
   );
+}
+
+/**
+ * Calls `use` with a new, empty folder for npm's log, and removes the folder afterwards. npm
+ * writes no log there, but it deletes the older logs of its log folder, which by default is
+ * the one of the user.
+ */
+function withLogsDir(use) {
+  let dir;
+  try {
+    // An absolute path, because TMPDIR may be a relative one.
+    dir = mkdtempSync(resolve(tmpdir(), "logcraft-npm-logs-"));
+  } catch {
+    throw new PublishError(
+      `cannot create a folder for npm's log in the temporary directory of the system. Check that TMPDIR (TEMP on Windows) names one that can be written to. ${NOTHING_PUBLISHED}`,
+    );
+  }
+  try {
+    return use(dir);
+  } finally {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // A folder left behind in the temporary directory is no reason to stop.
+    }
+  }
 }
 
 /**
@@ -393,22 +429,21 @@ function quoteForCmd(argument) {
 
 /**
  * The environment of a lookup, with the npm settings that decide how it is reported. With
- * `logs_max` at 0 npm writes no log file, so its report names none. It also deletes the logs
- * of earlier runs from its log folder.
+ * `logs_max` at 0 npm writes no log file, so its report holds no path of one.
  */
-function lookupEnv(env) {
+function lookupEnv(env, logsDir) {
   const settings = {
     npm_config_color: "false",
     npm_config_heading: "npm",
     npm_config_json: "false",
     npm_config_loglevel: "error",
+    npm_config_logs_dir: logsDir,
     npm_config_logs_max: "0",
     npm_config_update_notifier: "false",
   };
-  const replaced = new Set([...Object.keys(settings), "npm_config_logs_dir"]);
   // npm reads a setting in any letter case, with `-` or `_`.
   const others = Object.entries(env).filter(
-    ([name]) => !replaced.has(name.toLowerCase().replaceAll("-", "_")),
+    ([name]) => !(name.toLowerCase().replaceAll("-", "_") in settings),
   );
   return { ...Object.fromEntries(others), ...settings, NODE_NO_WARNINGS: "1" };
 }
