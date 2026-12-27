@@ -60,6 +60,12 @@ function osErrorMessage(error) {
   return known ? known.join(": ") : error.message;
 }
 
+/** Prints one line on stderr: a line break in a path is shown escaped, never written. */
+function printError(message) {
+  const escape = (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
+  console.error(message.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, escape));
+}
+
 function run() {
   const { path, error } = resolveBinary({
     platform: process.platform,
@@ -68,13 +74,13 @@ function run() {
     resolve: require.resolve,
   });
   if (error) {
-    console.error(error);
+    printError(error);
     return 127;
   }
 
   const result = spawnSync(path, process.argv.slice(2), { stdio: "inherit", shell: false });
   if (result.error) {
-    console.error(`${main}: cannot run ${path}: ${osErrorMessage(result.error)}. ${ESCAPE_HATCH}`);
+    printError(`${main}: cannot run ${path}: ${osErrorMessage(result.error)}. ${ESCAPE_HATCH}`);
   }
   return exitCodeFor(result);
 }

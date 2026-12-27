@@ -13,12 +13,18 @@ function distTargets(toml) {
   assert.notEqual(start, -1, "dist-workspace.toml has no [dist] table");
   const table = lines
     .slice(start + 1)
-    .map((line) => line.replace(/^\s*#.*$/, ""))
+    .map((line) => line.replace(/#.*$/, ""))
     .join("\n")
     .split(/^\[/m)[0];
   const array = table.match(/^targets\s*=\s*\[([^\]]*)\]/m);
   assert.ok(array, "the [dist] table of dist-workspace.toml has no targets array");
-  return [...array[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  const entries = array[1].split(",").map((entry) => entry.trim());
+  if (entries.at(-1) === "") entries.pop(); // trailing comma
+  return entries.map((entry) => {
+    const string = entry.match(/^(?:"([^"\\]+)"|'([^']+)')$/);
+    assert.ok(string, `cannot read the dist target ${entry} in dist-workspace.toml`);
+    return string[1] ?? string[2];
+  });
 }
 
 // T7
