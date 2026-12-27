@@ -420,6 +420,8 @@ test("an E404 report with anything else in it does not count as not published", 
     "npm error A complete log of this run can be found in: /npm error code E500/2026-12-27T07_45_03_907Z-debug-0.log",
     "npm error A complete log of this run can be found in: /tmp/ECONNRESET/2026-12-27T07_45_03_907Z-debug-0.log",
     "npm error 404 Not Found - GET https://registry.npmjs.org/e500/logcraft-cli - Not found",
+    "npm error 404 Not Found - GET https://registry\u0007.npmjs.org/logcraft-cli - Not found",
+    "npm error A complete log of this run can be found in: /tmp\u001b/2026-12-27T07_45_03_907Z-debug-0.log",
     "\u001b[31mnpm error code E500\u001b[0m",
     "something else",
   ];
