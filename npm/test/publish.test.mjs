@@ -65,6 +65,12 @@ function fakeNpm({ view = () => NOT_FOUND, publish: answer = () => OK } = {}) {
   return { run, calls, published };
 }
 
+function pretendWindows(t) {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+}
+
 /** Collects what `publish()` prints; every element is one print. */
 function output(t) {
   const out = [];
@@ -346,9 +352,7 @@ test("on Windows a path the shell cannot take stops the run before anything is p
   const dir = release(t);
   // The last tarball of the publish order, so a late check would publish the others first.
   renameSync(join(dir, "0.tgz"), join(dir, "0%PATH%.tgz"));
-  const platform = Object.getOwnPropertyDescriptor(process, "platform");
-  t.after(() => Object.defineProperty(process, "platform", platform));
-  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  pretendWindows(t);
   assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
   assert.deepEqual(npm.published, []);
   assertOneLine(err, /0%PATH%\.tgz.*Windows/);
@@ -388,6 +392,80 @@ test("a --registry that is not a URL exits 2", (t) => {
     const { status, stderr } = cli(t, ["--dir", "x", "--tag", "next", "--registry", registry]);
     assert.equal(status, 2);
     assert.match(stderr, /--registry/);
+  }
+});
+
+// Every credential in these tests is made up and holds this text.
+const SECRET = "s3cret";
+
+test("no credential in what npm says is printed", (t) => {
+  const { out, err } = output(t);
+  const said = [
+    `request to https://user:${SECRET}@registry.example/x failed`,
+    `request to https://${SECRET}@registry.example/x failed`,
+    `request to https://user:${SECRET}/${SECRET}@registry.example/x failed`,
+    `request to https://user:1234${SECRET}@[::1]:4873/x failed`,
+    `token npm_${SECRET} is expired`,
+    `//registry.example/:_authToken=${SECRET}`,
+    `//registry.example/:_auth = "${SECRET} ${SECRET}"`,
+    `//registry.example/:_password=${SECRET}==`,
+    `{"_authToken":"${SECRET}"}`,
+    `NODE_AUTH_TOKEN=${SECRET}`,
+    `Authorization: Basic ${SECRET}`,
+    `authorization: ${SECRET}`,
+    `{ authorization: [ 'Bearer ${SECRET}' ] }`,
+    `sent Bearer ${SECRET}`,
+    `OIDC token eyJ${SECRET}.eyJ${SECRET}.${SECRET}`,
+  ];
+  const dir = release(t);
+  for (const text of said) {
+    const failure = { status: 1, stdout: "", stderr: `npm error code E401\nnpm error ${text}\n` };
+    const answer = { status: 0, stdout: text, stderr: "" };
+    for (const npm of [
+      fakeNpm({ view: () => failure }),
+      fakeNpm({ view: () => answer }),
+      fakeNpm({ publish: () => failure }),
+    ]) {
+      assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
+      assert.ok(![...out, ...err].join("\n").includes(SECRET), err.at(-1));
+    }
+    assert.match(err.at(-1), /npm publish failed.*E401/);
+  }
+});
+
+test("the address in an npm error stays readable", (t) => {
+  const { err } = output(t);
+  const text = "request to http://user:pw@localhost:4873/@logcraft-cli%2fdarwin-arm64 failed";
+  const stderr = `npm error code E500\nnpm error ${text}\n`;
+  const npm = fakeNpm({ view: () => ({ status: 1, stdout: "", stderr }) });
+  assert.equal(publish({ dir: release(t), tag: "latest", run: npm.run }), 1);
+  assertOneLine(err, /@localhost:4873\/@logcraft-cli%2fdarwin-arm64 failed/);
+});
+
+test("no credential in a wrong command line is printed", (t) => {
+  const wrong = [
+    ["--registry", `ftp://user:${SECRET}@registry.example`],
+    ["--registry", `user:${SECRET}@registry.example`],
+    ["--registry", `https://user:${SECRET}/x@registry.example`],
+    ["--registry", REGISTRY, `user:${SECRET}@registry.example`],
+    ["--tag", `https://user:${SECRET}@registry.example`],
+  ];
+  for (const args of wrong) {
+    const { status, stdout, stderr } = cli(t, ["--dir", "x", "--tag", "next", ...args]);
+    assert.equal(status, 2);
+    assert.ok(!(stdout + stderr).includes(SECRET), stderr);
+  }
+});
+
+test("no credential in a registry that Windows cannot take is printed", (t) => {
+  const { err } = output(t);
+  const npm = fakeNpm();
+  const dir = release(t);
+  pretendWindows(t);
+  for (const registry of [`https://user:${SECRET}%21@registry.example`, `https://u:${SECRET} %@r.example`]) {
+    assert.equal(publish({ dir, tag: "latest", registry, run: npm.run }), 1);
+    assert.match(err.at(-1), /--registry.*Windows/);
+    assert.ok(!err.at(-1).includes(SECRET), err.at(-1));
   }
 });
 
