@@ -50,8 +50,10 @@ export function distTagFor(version) {
   return VERSION.exec(version).groups.prerelease ? "next" : "latest";
 }
 
+/** Semantic Versioning with the limits of npm: 256 characters, and numbers that are exact. */
 function isVersion(text) {
-  return VERSION.test(text);
+  const numbers = VERSION.test(text) && text.split("-")[0].split(".").map(Number);
+  return Boolean(numbers) && text.length <= 256 && numbers.every(Number.isSafeInteger);
 }
 
 /**
@@ -217,7 +219,26 @@ function readManifest(tarball) {
   if (!isVersion(version)) {
     throw fail("its version is not one npm can publish, such as 1.0.0 or 1.0.0-rc.1");
   }
+  const refusal = refusalOfNpm(manifest);
+  if (refusal) {
+    throw new PublishError(
+      `${tarball}: ${refusal}. Change its package.json and pack it again. ${NOTHING_PUBLISHED}`,
+    );
+  }
   return { name, version };
+}
+
+/** Why `npm publish` would refuse this manifest or publish it otherwise than asked, if it would. */
+function refusalOfNpm({ private: isPrivate, tag, main: entry, readme, publishConfig }) {
+  if (isPrivate) return 'it is marked "private", which npm refuses to publish';
+  if (tag) return 'it sets "tag", which npm uses instead of --tag';
+  if (entry && typeof entry !== "string") return '"main" must be a string';
+  if (readme && typeof readme !== "string") return '"readme" must be a string';
+  const { ACTIONS_ID_TOKEN_REQUEST_URL, SIGSTORE_ID_TOKEN } = process.env;
+  if (publishConfig?.provenance && !ACTIONS_ID_TOKEN_REQUEST_URL && !SIGSTORE_ID_TOKEN) {
+    return "it asks for provenance, which npm can only make in GitHub Actions or GitLab CI with an OIDC token";
+  }
+  return undefined;
 }
 
 /**
