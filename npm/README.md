@@ -41,7 +41,7 @@ The package needs Node 18 or newer for its small launcher script; `logcraft` its
 ## Environment and exit codes
 
 - **`LOGCRAFT_BINARY`**: set this to the path of a real `logcraft` binary to make the launcher run that binary instead. Give a path, not a bare command name such as `logcraft` (which is looked up on `PATH` and could find the launcher itself).
-- **Exit 127**: the launcher exits 127 with one line on stderr starting `logcraft-cli:` when your platform has no prebuilt binary, when the optional platform package was skipped (for example with `--omit=optional` or `--no-optional`), or when the binary cannot be started. `logcraft` itself exits only 0, 1, or 2; if killed by a signal, the launcher exits 128 plus the signal number.
+- **Exit 127**: the launcher exits 127 with one line on stderr starting `logcraft-cli:` when your platform has no prebuilt binary, when the optional platform package was skipped (for example with `--omit=optional` or `--no-optional`), or when the binary cannot be started. `logcraft` itself exits only 0, 1, or 2; if killed by a signal, the launcher exits 128 plus the signal number (or 128 when Node cannot name the signal, such as some Linux real-time signals).
 
 ## Links
 

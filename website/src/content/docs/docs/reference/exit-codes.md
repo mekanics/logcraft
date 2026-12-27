@@ -198,7 +198,7 @@ Raise `bump` to the default or higher. A higher bump than the default is fine.
 
 ## The npm launcher
 
-When you run logcraft through the npm package `logcraft-cli`, a small Node launcher finds and runs the platform binary. Arguments, stdin, stdout, stderr, and the exit code of `logcraft` pass through unchanged. If `logcraft` is killed by a signal, the launcher exits 128 plus the signal number.
+When you run logcraft through the npm package `logcraft-cli`, a small Node launcher finds and runs the platform binary. Arguments, stdin, stdout, stderr, and the exit code of `logcraft` pass through unchanged. If `logcraft` is killed by a signal, the launcher exits 128 plus the signal number (or 128 when Node cannot name the signal, such as some Linux real-time signals).
 
 Exit code **127** comes only from the npm launcher; `logcraft` itself exits only 0, 1, or 2. On exit 127, the launcher prints one line on stderr starting with `logcraft-cli:` (a line break or control character in a path is shown escaped). The three messages are:
 
