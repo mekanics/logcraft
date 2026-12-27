@@ -30,7 +30,7 @@ logcraft finds the version by its position in the file, not by searching for a p
 $ logcraft bundle
 Updated CHANGELOG.md
 Updated package.json
-Deleted 1 entry file(s) from .changelogs/
+Deleted 1 entry file from .changelogs/
 ```
 
 ## Node.js
@@ -62,7 +62,7 @@ $ logcraft bundle
 Updated CHANGELOG.md
 Updated Cargo.toml
 Updated Cargo.lock
-Deleted 1 entry file(s) from .changelogs/
+Deleted 1 entry file from .changelogs/
 ```
 
 A registry or git crate with the same name is never changed, and every other line of the lock stays as it is. Lockfile versions 1 to 4 work. A lock that has no entry for a crate it should change fails with `no [[package]] entry for <name> without a source; run cargo generate-lockfile`.

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+use crate::format::counted;
 use crate::release::CurrentSource;
 
 /// A `gen` flag the invocation left unset. Declaration order is the CLI order.
@@ -92,7 +93,7 @@ pub enum ChangelogError {
 
     /// `check` found problems; the report is already on stdout. `summarized` is true when
     /// that report ends with its own summary line (the text format), so stderr stays empty.
-    #[error("check failed: {problems} problem(s)")]
+    #[error("check failed: {}", counted(*.problems, "problem", "problems"))]
     CheckFailed { problems: usize, summarized: bool },
 
     /// `check` could not decide, so it must not pass.
@@ -128,16 +129,16 @@ pub enum ChangelogError {
 }
 
 fn carried_on_stable_message(count: usize, current: &str, origin: &CurrentSource) -> String {
-    let noun = if count == 1 { "entry" } else { "entries" };
+    let entries = counted(count, "entry", "entries");
     match origin {
         CurrentSource::File(path) => format!(
-            ".changelogs/prerelease/ holds {count} {noun} but the current version {current} in {} \
+            ".changelogs/prerelease/ holds {entries} but the current version {current} in {} \
              is not a prerelease; bundle the final release explicitly or move the entries back to \
              .changelogs/",
             path.display()
         ),
         CurrentSource::Config => format!(
-            ".changelogs/prerelease/ holds {count} {noun} but current_version {current} in \
+            ".changelogs/prerelease/ holds {entries} but current_version {current} in \
              .changelogs/config.yml is not a prerelease; set it to the last prerelease you bundled, \
              bundle the final release explicitly, or move the entries back to .changelogs/"
         ),

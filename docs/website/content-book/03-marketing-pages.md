@@ -88,19 +88,19 @@ These changes need a changelog entry and none was added:
   src/index.js
 Add one with: logcraft gen --title "<what changed for users>" --type <feat|fix|breaking|chore|docs>
 Or add a `Changelog: skip` trailer to a commit in the range.
-FAILED: 1 problem(s)
+FAILED: 1 problem
 
 $ logcraft gen --title "Greet users by name" --type feat
 Created .changelogs/20261207140529-1-greet-users-by-name.yml
 
 $ logcraft check --base main
 Entry requirement satisfied.
-OK: 1 entries checked
+OK: 1 entry checked
 
 $ logcraft bundle
 Updated CHANGELOG.md
 Updated package.json
-Deleted 1 entry file(s) from .changelogs/
+Deleted 1 entry file from .changelogs/
 ```
 
 ### Section 2 — The problem
@@ -212,7 +212,7 @@ entry_required:
 ```console
 $ logcraft check --base main
 Entry requirement satisfied.
-OK: 1 entries checked
+OK: 1 entry checked
 ```
 
 **3. One command at release.**
@@ -239,7 +239,7 @@ $ logcraft bundle --dry-run
 
 [dry-run] Would update package.json to 2.0.0
 
-[dry-run] Would delete 3 entry file(s):
+[dry-run] Would delete 3 entry files:
   .changelogs/20261207140124-123-add-dark-mode-to-the-dashboard.yml
   .changelogs/20261207140124-124-fix-the-login-redirect-loop-after-a-sess.yml
   .changelogs/20261207140124-PROJ-101-require-node-js-20-or-newer.yml

@@ -110,10 +110,10 @@ accident. Each is revisited if its premise changes.
    Constraints section still lists crates.io with `cargo binstall` (#51) among
    the channels to come; it shipped in 0.3.0. The site treats all three as
    shipped.
-4. **CLI output wording.** Real output says `OK: 1 entries checked`,
-   `FAILED: 1 problem(s)`, and `Deleted 1 entry file(s)`. The site shows
-   output verbatim, so these appear on the home page. Consider pluralising
-   correctly before launch; the captures in this book must then be re-run.
+4. **CLI output wording.** Settled in #140: counts agree with their noun
+   (`OK: 1 entry checked`, `FAILED: 1 problem`, `Deleted 1 entry file`). 0.3.0
+   and earlier print `1 entries` and `problem(s)`. The captures in this book
+   show the new wording.
 5. **`check --base` and an uncommitted entry.** `check --base` reads commits,
    so an entry that `gen` just wrote but nobody committed reports `missing`,
    and the `remedy` tells the agent to run `gen` again, which creates a

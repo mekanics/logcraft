@@ -184,10 +184,30 @@ fn no_changelogs_dir_checks_zero_entries() {
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
-        stdout(&output).contains("0 entries checked"),
+        stdout(&output).contains("OK: 0 entries checked"),
         "{}",
         stdout(&output)
     );
+}
+
+/// #140: the summary line agrees with its count, passing or failing. Zero is the test above.
+#[test]
+fn text_summary_agrees_with_its_count() {
+    let sandbox = Sandbox::bare();
+    let summary = || {
+        let text = stdout(&sandbox.logcraft(&["check"]));
+        text.lines().last().unwrap_or_default().to_string()
+    };
+
+    sandbox.write(".changelogs/20260101000000-a.yml", VALID_ENTRY);
+    assert_eq!(summary(), "OK: 1 entry checked");
+    sandbox.write(".changelogs/20260101000001-b.yml", VALID_ENTRY);
+    assert_eq!(summary(), "OK: 2 entries checked");
+
+    sandbox.write(".changelogs/20260101000000-a.yml", "title: [unclosed\n");
+    assert_eq!(summary(), "FAILED: 1 problem");
+    sandbox.write(".changelogs/20260101000001-b.yml", "title: [unclosed\n");
+    assert_eq!(summary(), "FAILED: 2 problems");
 }
 
 /// T28: no stdin, no terminal, and it still runs to completion.
@@ -218,7 +238,7 @@ fn unparseable_entry_fails() {
         ".changelogs/20260101000000-a.yml"
     );
     assert_eq!(report["entries"][0]["problems"][0]["code"], "unparseable");
-    assert_eq!(stderr(&output), "Error: check failed: 1 problem(s)\n");
+    assert_eq!(stderr(&output), "Error: check failed: 1 problem\n");
 }
 
 /// T1: a missing required key is unparseable too.
@@ -271,7 +291,7 @@ fn every_problem_of_every_entry_is_reported() {
     let report = json(&output);
     assert_eq!(report["entries"].as_array().unwrap().len(), 1);
     assert_eq!(codes(&report), vec!["empty_title", "bump_below_default"]);
-    assert_eq!(stderr(&output), "Error: check failed: 2 problem(s)\n");
+    assert_eq!(stderr(&output), "Error: check failed: 2 problems\n");
 }
 
 /// A misnamed `config.yaml` means logcraft ignores the whole config, so it fails `check`.
@@ -333,7 +353,7 @@ fn src_change_without_entry_fails_naming_paths_and_remedy() {
         .as_str()
         .unwrap()
         .starts_with("logcraft gen"));
-    assert_eq!(stderr(&output), "Error: check failed: 1 problem(s)\n");
+    assert_eq!(stderr(&output), "Error: check failed: 1 problem\n");
 }
 
 /// T9: the text report names the paths, the `gen` command, and the trailer opt-out.
@@ -363,10 +383,10 @@ fn text_failure_prints_its_summary_once() {
 
     assert_eq!(output.status.code(), Some(1));
     let (out, err) = (stdout(&output), stderr(&output));
-    assert!(out.ends_with("FAILED: 1 problem(s)\n"), "{out}");
+    assert!(out.ends_with("FAILED: 1 problem\n"), "{out}");
     assert_eq!(err, "", "stdout already ends with the summary: {out}");
     assert_eq!(
-        format!("{out}{err}").matches("1 problem(s)").count(),
+        format!("{out}{err}").matches("1 problem").count(),
         1,
         "stdout: {out}\nstderr: {err}"
     );
@@ -828,7 +848,7 @@ fn moving_an_entry_into_prerelease_is_not_a_missing_entry() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let text = stdout(&output);
     assert!(!text.contains("need a changelog entry"), "{text}");
-    assert!(text.contains("OK: 1 entries checked"), "{text}");
+    assert!(text.contains("OK: 1 entry checked"), "{text}");
 }
 
 /// #137 R4: a symlinked `.changelogs/prerelease` is a problem `check` names, with the

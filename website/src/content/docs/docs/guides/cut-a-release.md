@@ -61,7 +61,7 @@ $ logcraft bundle --dry-run
 
 [dry-run] Would update package.json to 2.0.0
 
-[dry-run] Would delete 3 entry file(s):
+[dry-run] Would delete 3 entry files:
   .changelogs/<timestamp>-123-add-dark-mode-to-the-dashboard.yml
   .changelogs/<timestamp>-124-fix-the-login-redirect-loop-after-a-sess.yml
   .changelogs/<timestamp>-PROJ-101-require-node-js-20-or-newer.yml
@@ -79,7 +79,7 @@ The `# Changelog` line appears because this project has no `CHANGELOG.md` yet; `
 $ logcraft bundle
 Updated CHANGELOG.md
 Updated package.json
-Deleted 3 entry file(s) from .changelogs/
+Deleted 3 entry files from .changelogs/
 ```
 
 It did three things:
@@ -124,7 +124,7 @@ $ logcraft version --pre rc
 $ logcraft bundle --pre rc
 Updated CHANGELOG.md
 Updated package.json
-Moved 1 entry file(s) to .changelogs/prerelease/
+Moved 1 entry file to .changelogs/prerelease/
 ```
 
 The prerelease lists only the pending entries and, unless `--keep` is passed, moves them into `.changelogs/prerelease/` as **carried** entries. Add another entry (`fix`) and cut the next candidate:
@@ -138,7 +138,7 @@ Next version: 0.10.0 (minor bump)
 $ logcraft bundle --pre rc
 Updated CHANGELOG.md
 Updated package.json
-Moved 1 entry file(s) to .changelogs/prerelease/
+Moved 1 entry file to .changelogs/prerelease/
 ```
 
 When ready for the final release, run a plain `logcraft bundle`. It rolls up carried plus pending entries into `0.10.0` and, unless `--keep` is passed, deletes both and removes `.changelogs/prerelease/` if empty. With `--keep`, it moves the carried entries back to `.changelogs/` instead (see [Keep the entry files](#keep-the-entry-files)):
@@ -147,7 +147,7 @@ When ready for the final release, run a plain `logcraft bundle`. It rolls up car
 $ logcraft bundle
 Updated CHANGELOG.md
 Updated package.json
-Deleted 2 entry file(s) from .changelogs/
+Deleted 2 entry files from .changelogs/
 ```
 
 With an empty `version_files`, `bundle --pre` prints `Set current_version: "<v>" in .changelogs/config.yml` so you can update `current_version` by hand. Until [#138](https://github.com/mekanics/logcraft/issues/138), writing a prerelease to `pyproject.toml` or an MSBuild file exits 1 (`<path>: prerelease versions are not supported in this format yet`).
@@ -190,7 +190,7 @@ Or set `commit: true` in `.changelogs/config.yml`. `bundle` then creates one com
 $ logcraft bundle
 Updated CHANGELOG.md
 Updated package.json
-Deleted 1 entry file(s) from .changelogs/
+Deleted 1 entry file from .changelogs/
 Committed chore: release 0.4.0
 ```
 
@@ -209,7 +209,7 @@ With `commit: true`, `bundle --dry-run` names the commit it would create, for ex
 $ logcraft bundle --keep
 Updated CHANGELOG.md
 Updated package.json
-Kept 1 entry file(s) (--keep flag set)
+Kept 1 entry file (--keep flag set)
 ```
 
 A later `bundle` releases the kept entries again. Delete them yourself once you no longer need them.
@@ -220,8 +220,8 @@ A final release with `--keep` also moves the carried entries back from `.changel
 $ logcraft bundle --keep
 Updated CHANGELOG.md
 Updated package.json
-Kept 2 entry file(s) (--keep flag set)
-Moved 1 carried entry file(s) back to .changelogs/
+Kept 2 entry files (--keep flag set)
+Moved 1 carried entry file back to .changelogs/
 ```
 
 If a pending entry has the same file name as a carried one, `bundle --keep` exits 1, naming both files, and changes nothing. A prerelease with `--keep` moves nothing.

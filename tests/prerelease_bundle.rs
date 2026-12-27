@@ -180,7 +180,7 @@ fn bundle_pre_ships_prereleases_and_the_final_release_rolls_them_up() {
     assert!(!root.join(".changelogs/20260101000001-a.yml").exists());
     assert!(!root.join(".changelogs/20260101000002-b.yml").exists());
     assert!(
-        stdout(&rc1).contains("Moved 2 entry file(s) to .changelogs/prerelease/"),
+        stdout(&rc1).contains("Moved 2 entry files to .changelogs/prerelease/"),
         "got: {}",
         stdout(&rc1)
     );
@@ -393,7 +393,7 @@ fn bundle_pre_dry_run_lists_moves_and_changes_nothing() {
     assert_exit(&output, 0);
     let text = stdout(&output);
     assert!(
-        text.contains("[dry-run] Would move 1 entry file(s) to .changelogs/prerelease/"),
+        text.contains("[dry-run] Would move 1 entry file to .changelogs/prerelease/"),
         "got:\n{text}"
     );
     assert!(
@@ -1361,7 +1361,7 @@ fn bundle_final_keep_moves_carried_entries_back_so_the_next_bundle_releases_them
         "the emptied prerelease directory is removed"
     );
     assert!(
-        stdout(&keep).contains("Moved 1 carried entry file(s) back to .changelogs/"),
+        stdout(&keep).contains("Moved 1 carried entry file back to .changelogs/"),
         "got: {}",
         stdout(&keep)
     );
@@ -1406,7 +1406,7 @@ fn bundle_final_keep_dry_run_lists_the_move_back_and_changes_nothing() {
     assert_exit(&output, 0);
     assert!(
         stdout(&output).contains(
-            "[dry-run] Would move 2 carried entry file(s) back to .changelogs/\n  \
+            "[dry-run] Would move 2 carried entry files back to .changelogs/\n  \
              .changelogs/prerelease/20260101000001-a.yml\n  \
              .changelogs/prerelease/20260101000002-b.yml\n"
         ),

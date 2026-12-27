@@ -7,7 +7,7 @@ use crate::entry::{
     prerelease_dir_is_not_real, scan_entries, Scanned, PRERELEASE_DIR, PRERELEASE_DIR_NOT_REAL,
 };
 use crate::error::ChangelogError;
-use crate::format::{to_json, CheckOutput};
+use crate::format::{counted, to_json, CheckOutput};
 use crate::git::{is_shallow, range_changes};
 
 pub struct CheckArgs {
@@ -150,9 +150,15 @@ fn render_text(output: &CheckOutput) -> String {
     }
 
     lines.push(if output.ok {
-        format!("OK: {} entries checked", output.checked)
+        format!(
+            "OK: {} checked",
+            counted(output.checked, "entry", "entries")
+        )
     } else {
-        format!("FAILED: {} problem(s)", output.problem_count())
+        format!(
+            "FAILED: {}",
+            counted(output.problem_count(), "problem", "problems")
+        )
     });
     lines.join("\n")
 }

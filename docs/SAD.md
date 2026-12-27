@@ -291,7 +291,7 @@ them.
 - **Interfaces**: `EntryView`, `ListOutput`, `StatusOutput`, `VersionOutput`,
   `BundleOutput`, `CheckOutput`, `to_json(&T)`, `group_entries(&[Entry], &Config)`,
   `render_markdown(...)`, `FILE_HEADING`, `has_file_heading(&str)`,
-  `compose_changelog(existing, section)`.
+  `compose_changelog(existing, section)`, `counted(count, one, many)`.
 - **Data ownership**: none. Pure functions — no IO, which is why this module
   carries the densest tests.
 - **Rule**: `render_markdown` emits a release only. An entry with no author
