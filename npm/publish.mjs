@@ -23,7 +23,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -290,14 +290,11 @@ function untarManifest(tarball) {
  */
 function isPublished(run, { id, name, version }, registry) {
   const args = ["view", id, "version", ...registryArgs(registry)];
-  const { result, logsDir } = withLogsDir((dir) => ({
-    result: run("npm", args, { env: lookupEnv(process.env, dir) }),
-    logsDir: dir,
-  }));
+  const result = withLogsDir((logsDir) => run("npm", args, { env: lookupEnv(process.env, logsDir) }));
   const { status, signal, stdout, stderr } = result;
   if (Number.isInteger(status) && !signal) {
     if (status === 0 && stderr === "" && stdout.replace(/\r?\n$/, "") === version) return true;
-    const known = { id, name, version, registry, logsDir };
+    const known = { id, name, version, registry };
     if (status !== 0 && stdout === "" && isNotFoundReport(npmLines(stderr), known)) return false;
   }
   const problem =
@@ -311,11 +308,15 @@ function isPublished(run, { id, name, version }, registry) {
   );
 }
 
-/** Calls `use` with a new, empty folder for npm's log, and removes the folder afterwards. */
+/**
+ * Calls `use` with a new, empty folder for npm's log, and removes the folder afterwards. npm
+ * writes no log there, but it deletes the older logs of its log folder, which by default is
+ * the one of the user.
+ */
 function withLogsDir(use) {
   let dir;
   try {
-    // An absolute path, because that is how npm writes it.
+    // An absolute path, because TMPDIR may be a relative one.
     dir = mkdtempSync(resolve(tmpdir(), "logcraft-npm-logs-"));
   } catch {
     throw new PublishError(
@@ -328,20 +329,17 @@ function withLogsDir(use) {
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
     } catch {
-      // A log left behind in the temporary directory is no reason to stop.
+      // A folder left behind in the temporary directory is no reason to stop.
     }
   }
 }
 
-// The name npm gives a log file: the time and a number, and no words.
-const LOG_NAME = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}_[0-9]{2}_[0-9]{2}_[0-9]{3}Z-debug-0\.log$/;
-
 /**
  * Whether `lines` are npm's report that a package or a version does not exist. Every line
  * must equal one that is built here, from the fixed text of npm 10 to 12 and from values
- * this script knows. Only the name of the log file varies.
+ * this script knows. None holds a path: npm hides parts of the paths it writes.
  */
-function isNotFoundReport(lines, { id, name, version, registry, logsDir }) {
+function isNotFoundReport(lines, { id, name, version, registry }) {
   const request = `404 Not Found - GET ${writtenByNpm(registry ?? PUBLIC_REGISTRY)}/${name.replace("/", "%2f")}`;
   const texts = [
     // The package does not exist, in the words of npmjs.com, of Verdaccio, and of neither.
@@ -357,15 +355,13 @@ function isNotFoundReport(lines, { id, name, version, registry, logsDir }) {
   ];
   const [first, ...rest] = lines;
   const matches = (prefix, separator) => {
-    const known = new Set(["", `${prefix} ${separator}`, ...texts.map((text) => `${prefix} ${text}`)]);
-    const logFile = `${prefix} A complete log of this run can be found in: ${logsDir}${sep}`;
-    return (
-      first === `${prefix} code E404` &&
-      rest.every(
-        (line) =>
-          known.has(line) || (line.startsWith(logFile) && LOG_NAME.test(line.slice(logFile.length))),
-      )
-    );
+    const known = new Set([
+      "",
+      `${prefix} ${separator}`,
+      ...texts.map((text) => `${prefix} ${text}`),
+      `${prefix} Log files were not written due to the config logs-max=0`,
+    ]);
+    return first === `${prefix} code E404` && rest.every((line) => known.has(line));
   };
   // npm 10.0 to 10.5 begin a line in another way, and end an empty one with a space.
   return matches("npm error", "404") || matches("npm ERR!", "404 ");
@@ -431,7 +427,10 @@ function quoteForCmd(argument) {
   return `"${argument.replace(/\\+$/, "$&$&")}"`;
 }
 
-/** The environment of a lookup, with the npm settings that decide how it is reported. */
+/**
+ * The environment of a lookup, with the npm settings that decide how it is reported. With
+ * `logs_max` at 0 npm writes no log file, so its report holds no path of one.
+ */
 function lookupEnv(env, logsDir) {
   const settings = {
     npm_config_color: "false",
@@ -439,7 +438,7 @@ function lookupEnv(env, logsDir) {
     npm_config_json: "false",
     npm_config_loglevel: "error",
     npm_config_logs_dir: logsDir,
-    npm_config_logs_max: "10",
+    npm_config_logs_max: "0",
     npm_config_update_notifier: "false",
   };
   // npm reads a setting in any letter case, with `-` or `_`.
