@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const APP = "logcraft";
@@ -39,6 +39,7 @@ const FLAGS = {
 };
 const RELEASE_FLAGS = ["--dist", "--plan", "--out"];
 const HOST_FLAGS = ["--host-binary", "--version", "--out"];
+const INPUT_FLAGS = ["--dist", "--plan", "--host-binary"];
 
 const OS_NAMES = { darwin: "macOS", linux: "Linux", win32: "Windows" };
 const EXTRACTORS = {
@@ -97,6 +98,43 @@ function parseFlags(args) {
     throw new UsageError(`missing ${missing.map((flag) => `${flag} ${FLAGS[flag]}`).join(", ")}`);
   }
   return flags;
+}
+
+/**
+ * The real location of a path from the command line, resolved by the file system: `link/..`
+ * is the parent of what the link names. Text functions (`resolve`, `join`, `normalize`) and
+ * plain `realpathSync`, which starts with `resolve`, would drop `link/..` instead and name
+ * another place. Only the result of this function may go to them.
+ *
+ * What cannot be opened gets the real location of its nearest ancestor plus the remaining
+ * names, and `error` says why.
+ */
+function locate(flag, path) {
+  try {
+    statSync(path); // stricter than realpath, which accepts `file/..` on macOS
+    return { path: realpathSync.native(path) };
+  } catch (error) {
+    // dirname and basename only cut the text at the last separator.
+    const name = basename(path);
+    if (name === "..") {
+      throw new UsageError(`${flag} has a ".." after ${quote(dirname(path))}, which is not a directory`);
+    }
+    if (dirname(path) === path) throw error;
+    const parent = locate(flag, dirname(path)).path;
+    return { path: name === "." ? parent : join(parent, name), error };
+  }
+}
+
+/**
+ * Refuses an `<out>` that is a link, before it is resolved: cleaning up through it would
+ * delete files in a directory nobody named. `link/` and `link/.` count as the link.
+ */
+function refuseLink(out) {
+  const trailing = sep === "\\" ? /(?:[\\/]\.?)+$/ : /(?:\/\.?)+$/;
+  const stats = lstatSync(out.replace(trailing, "") || out, { throwIfNoEntry: false });
+  if (stats?.isSymbolicLink()) {
+    throw new Error(`${quote(out)} is a symbolic link; give --out the directory itself`);
+  }
 }
 
 /** Runs a tool that must succeed. `subject` is what it works on, for the message. */
@@ -241,7 +279,7 @@ function extractExecutable(dist, artifact, { spawn }) {
     );
   }
 
-  const work = mkdtempSync(join(tmpdir(), "logcraft-pack-"));
+  const work = mkdtempSync(join(realpathSync.native(tmpdir()), "logcraft-pack-"));
   try {
     // A copy under a fixed name: the bytes that were verified, and no file name that
     // tar or unzip could take for an option, a remote host or a pattern.
@@ -263,7 +301,7 @@ function extractExecutable(dist, artifact, { spawn }) {
 }
 
 /** The release mode: every platform package gets the executable from its archive. */
-function loadRelease({ "--dist": dist, "--plan": planFile }, system) {
+function loadRelease(dist, planFile, system) {
   const { version, archives } = readPlan(planFile);
   const binaries = Object.keys(targets).map((target) => [
     target,
@@ -273,7 +311,7 @@ function loadRelease({ "--dist": dist, "--plan": planFile }, system) {
 }
 
 /** The local mode: the given binary for this platform, a placeholder for the others. */
-function loadHostBinary({ "--host-binary": path, "--version": version }, { platform, arch }) {
+function loadHostBinary(path, version, { platform, arch }) {
   checkVersion(version, "--version");
   const isHost = ({ os, cpu }) => os === platform && cpu === arch;
   if (!Object.values(targets).some(isHost)) {
@@ -379,16 +417,10 @@ function isOwnOutput(entry) {
     : entry.isFile() && entry.name.startsWith(`${MAIN}-`) && entry.name.endsWith(".tgz");
 }
 
-/**
- * The entries of `<out>`, or none when it does not exist. Refuses a link: cleaning up
- * through it would delete files in a directory nobody named.
- */
+/** The entries of `<out>`, or none when it does not exist. */
 function listOutput(out) {
   const stats = lstatSync(out, { throwIfNoEntry: false });
   if (!stats) return [];
-  if (stats.isSymbolicLink()) {
-    throw new Error(`${quote(out)} is a symbolic link; give --out the directory itself`);
-  }
   if (!stats.isDirectory()) throw new Error(`${quote(out)} is not a directory`);
   return readdirSync(out, { withFileTypes: true });
 }
@@ -406,38 +438,31 @@ function checkOutput(out) {
   }
 }
 
-/** True when `path` or what it links to is `dir` or below it, however either is spelled. */
+/** True when `path` is `dir` or below it. Both are real paths. */
 function isInside(path, dir) {
+  // Compares files, not names: a mount can give one directory two real paths.
   const identify = (file) => {
     try {
       return statSync(file, { bigint: true });
     } catch {
-      return undefined; // a path that cannot be read is reported when it is read
+      return undefined; // does not exist, so it is not `dir`
     }
   };
   const root = identify(dir);
-  const start = resolve(path);
-  for (let current of existsSync(start) ? [start, realpathSync(start)] : [start]) {
-    for (;;) {
-      const stats = identify(current);
-      if (stats && stats.dev === root?.dev && stats.ino === root.ino) return true;
-      const parent = dirname(current);
-      if (parent === current) break;
-      current = parent;
-    }
+  for (let current = path; ; current = dirname(current)) {
+    const stats = identify(current);
+    if (stats && stats.dev === root?.dev && stats.ino === root.ino) return true;
+    if (dirname(current) === current) return false;
   }
-  return false;
 }
 
 /** Refuses inputs inside `<out>`, which the cleanup would delete before they are read. */
-function checkInputs(flags, out) {
-  if (!existsSync(out)) return;
-  const inputs = ["--dist", "--plan", "--host-binary"].filter((flag) => flags[flag]);
-  const inside = inputs.find((flag) => isInside(flags[flag], out));
+function checkInputs(paths, out) {
+  const inside = INPUT_FLAGS.find((flag) => paths[flag] && isInside(paths[flag], out));
   if (inside) {
     throw new UsageError(`${inside} is inside --out, which is cleaned before the run; move one of them`);
   }
-  if (isInside(fileURLToPath(import.meta.url), out)) {
+  if (isInside(realpathSync.native(fileURLToPath(import.meta.url)), out)) {
     throw new UsageError("--out contains this script and is cleaned before the run; give another directory");
   }
 }
@@ -458,13 +483,25 @@ const THIS_SYSTEM = { platform: process.platform, arch: process.arch, spawn: spa
  */
 export function pack(argv, system = THIS_SYSTEM) {
   const flags = parseFlags(argv);
-  const out = resolve(flags["--out"]);
+  // From here on only real paths: `flags` still holds the text of the command line.
+  const out = locate("--out", flags["--out"]).path;
+  const paths = {};
+  const errors = [];
+  for (const flag of INPUT_FLAGS.filter((name) => flags[name])) {
+    const { path, error } = locate(flag, flags[flag]);
+    paths[flag] = path;
+    if (error) errors.push(`cannot read ${flag} ${quote(flags[flag])}: ${error.message}`);
+  }
+  refuseLink(flags["--out"]);
   checkOutput(out);
-  checkInputs(flags, out);
+  checkInputs(paths, out);
   mkdirSync(out, { recursive: true });
   removeOutput(out);
   try {
-    const release = flags["--dist"] ? loadRelease(flags, system) : loadHostBinary(flags, system);
+    if (errors.length > 0) throw new Error(errors[0]);
+    const release = paths["--dist"]
+      ? loadRelease(paths["--dist"], paths["--plan"], system)
+      : loadHostBinary(paths["--host-binary"], flags["--version"], system);
     const packagesDir = join(out, "packages");
     const names = writePackages(packagesDir, release);
     return names.map((name) => {
