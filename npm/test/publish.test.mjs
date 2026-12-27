@@ -414,7 +414,7 @@ test("an npm view that answers something else than the version stops the run", (
   const npm = fakeNpm({ view: () => ({ status: 0, stdout: "9.9.9\nfoo\n", stderr: "" }) });
   assert.equal(publish({ dir: release(t), tag: "latest", run: npm.run }), 1);
   assert.deepEqual(npm.published, []);
-  assertOneLine(err, /9\.9\.9/);
+  assertOneLine(err, /logcraft-cli\/[a-z0-9-]+@1\.0\.0: npm view did not answer with the version/);
 });
 
 /** The `npm view` calls of a release where nothing is published yet. */

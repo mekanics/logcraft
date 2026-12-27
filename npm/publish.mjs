@@ -71,6 +71,7 @@ export function publish({
     // Every tarball and command is checked before the first package is published.
     const release = readRelease(dir, tag).map(({ name, version, tarball }) => ({
       id: `${name}@${version}`,
+      name,
       version,
       publishArgs: ["publish", tarball, "--access", "public", "--tag", tag, ...registryArgs],
     }));
@@ -78,9 +79,7 @@ export function publish({
 
     // The registry is asked about every package first: one unclear answer publishes nothing.
     const published = new Set(
-      release
-        .filter(({ id, version }) => isPublished(run, id, version, registryArgs))
-        .map(({ id }) => id),
+      release.filter((entry) => isPublished(run, entry, registryArgs)).map(({ id }) => id),
     );
 
     for (const { id, publishArgs } of release) {
@@ -230,38 +229,71 @@ function untarManifest(tarball) {
   }
 }
 
-/** Asks the registry. Throws unless the answer is a clear yes or no. */
-function isPublished(run, id, version, registryArgs) {
+/**
+ * Asks the registry. Only two answers are clear: success with exactly the version, and
+ * failure with nothing but an E404 report. Throws on any other one.
+ */
+function isPublished(run, { id, name, version }, registryArgs) {
   const result = run("npm", ["view", id, "version", ...registryArgs]);
-  if (saysNotFound(result)) return false;
-  const answer = result.stdout.trim();
-  if (result.status === 0 && answer === version) return true;
+  const { status, signal, stdout, stderr } = result;
+  const finished = Number.isInteger(status) && !signal;
+  if (finished && status === 0 && stderr.trim() === "" && stdout.replace(/\r?\n$/, "") === version) {
+    return true;
+  }
+  if (finished && status !== 0 && stdout.trim() === "" && isNotFoundReport(stderr, { id, name, version })) {
+    return false;
+  }
   const problem =
-    result.status === 0
-      ? `npm view answered "${answer}" instead of the version`
-      : `npm view failed: ${npmReason(result)}`;
+    status === 0 ? "npm view did not answer with the version" : `npm view failed: ${npmReason(result)}`;
   throw new PublishError(
     `${id}: ${problem}. Cannot tell whether it is already published. ${NOTHING_PUBLISHED} ${RUN_AGAIN}`,
   );
 }
 
-/** npm's stderr, one element per line npm wrote. */
-function npmLines(stderr) {
-  return stripVTControlCharacters(stderr).split(/\r?\n/);
+/**
+ * Whether every line is one that npm 10 to 12 write when a package or a version does not
+ * exist. A line this function does not know makes the report unclear, whatever it says.
+ */
+function isNotFoundReport(stderr, { id, name, version }) {
+  const known = new Set([
+    "404",
+    "404 Not Found",
+    `404 No match found for version ${version}`,
+    `404  '${id}' is not in this registry.`,
+    `404  The requested resource '${id}' could not be found or you do not have permission to access it.`,
+    "404 Note that you can also install from a",
+    "404 tarball, folder, http url, or git url.",
+    "Log files were not written due to the config logs-max=0",
+    "You can rerun the command with `--loglevel=verbose` to see the logs in your terminal",
+  ]);
+  const [first, ...rest] = npmLines(stderr).filter((line) => line !== "");
+  return (
+    /^npm (?:error|ERR!) code E404$/.test(first) &&
+    rest.every((line) => {
+      // `.` matches no line break of any kind, so nothing can hide behind one.
+      const text = /^npm (?:error|ERR!) (.*?) ?$/.exec(line)?.[1];
+      return text !== undefined && (known.has(text) || isNotFoundRequest(text, name) || isLogFileLine(text));
+    })
+  );
 }
 
-/**
- * Whether npm ran to its end and E404 is its only error code. The code must be on npm's own
- * `code` line, because other lines can quote text of the registry. Another code anywhere
- * makes the answer unclear.
- */
-function saysNotFound({ status, signal, stdout, stderr }) {
-  if (!Number.isInteger(status) || status === 0 || signal) return false;
-  if (!npmLines(stderr).some((line) => /^npm (?:error|ERR!) code E404$/.test(line))) return false;
-  const output = stripVTControlCharacters(`${stdout}\n${stderr}`);
-  const named = output.matchAll(/(?:npm (?:error|ERR!)\s+(?:code|errno):?|"code":)\s*['"]?([^\s'",]+)/g);
-  const bare = output.matchAll(/\b(E[1-5][0-9]{2})\b/g);
-  return [...named, ...bare].every(([, code]) => code === "E404");
+/** `404 Not Found - GET <url of the package> - <reason>`, with the reasons of npmjs.com and Verdaccio. */
+function isNotFoundRequest(text, name) {
+  const url = /^404 Not Found - GET (https?:\/\/[^\s"'?#]+)(?: - (?:[Nn]ot[ _]found|no such package available))?$/.exec(text)?.[1];
+  return url !== undefined && url.replace(/%2f/i, "/").endsWith(`/${name}`);
+}
+
+/** Where npm wrote its log. The path is the user's own, but it must not read like an error code. */
+function isLogFileLine(text) {
+  const path =
+    /^A complete log of this run can be found in: ((?:[A-Za-z]:)?[\\/][^:"=]*)[0-9T_-]+Z-debug-[0-9]+\.log$/.exec(text)?.[1] ??
+    /^Log files were not written due to an error writing to the directory: ((?:[A-Za-z]:)?[\\/][^:"=]*)$/.exec(text)?.[1];
+  return path !== undefined && !/\b(?:code|errno)\s/i.test(path);
+}
+
+/** npm's stderr, one element per line npm wrote. */
+function npmLines(stderr) {
+  return stderr.split(/\r?\n/);
 }
 
 /** What npm said went wrong, without its notices and stack traces. */
@@ -304,13 +336,32 @@ function quoteForCmd(argument) {
   return `"${argument.replace(/\\+$/, "$&$&")}"`;
 }
 
+// npm settings that change how a lookup is reported. isPublished() knows only one form.
+const LOOKUP_SETTINGS = {
+  npm_config_color: "false",
+  npm_config_heading: "npm",
+  npm_config_json: "false",
+  npm_config_loglevel: "error",
+  npm_config_update_notifier: "false",
+};
+
+/** The environment of a lookup. npm reads a setting in any letter case, with `-` or `_`. */
+function lookupEnv(env) {
+  const others = Object.entries(env).filter(
+    ([name]) => !(name.toLowerCase().replaceAll("-", "_") in LOOKUP_SETTINGS),
+  );
+  return { ...Object.fromEntries(others), ...LOOKUP_SETTINGS, NODE_NO_WARNINGS: "1" };
+}
+
 /** Runs npm. In a terminal, `npm publish` gets it, so that npm can ask for a one-time password. */
 function npmRunner({ spawn, platform, execPath }) {
   return (command, args) => {
     const interactive = args[0] === "publish" && process.stdin.isTTY && process.stdout.isTTY;
     const plan = spawnPlan(command, args, { platform, execPath });
+    const env = args[0] === "view" ? lookupEnv(process.env) : process.env;
     const { status, signal, stdout, stderr, error } = spawn(plan.command, plan.args, {
       shell: plan.shell,
+      env,
       encoding: "utf8",
       maxBuffer: Infinity,
       stdio: interactive ? "inherit" : ["ignore", "pipe", "pipe"],
