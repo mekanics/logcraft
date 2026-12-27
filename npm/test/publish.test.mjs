@@ -155,6 +155,17 @@ test("the main package is not published after a platform package failed", (t) =>
 });
 
 // T15
+test("an npm publish that was interrupted counts as a failure", (t) => {
+  const { err } = output(t);
+  for (const end of [{ status: null }, { status: 0, signal: "SIGTERM" }]) {
+    const npm = fakeNpm({ publish: () => ({ ...OK, ...end }) });
+    assert.equal(publish({ dir: release(t), tag: "latest", run: npm.run }), 1);
+    assert.equal(npm.published.length, 1);
+    assert.match(err.at(-1), /npm publish failed: it was stopped before it ended/);
+  }
+});
+
+// T15
 test("the main package is published last, whatever the order of the files", (t) => {
   output(t);
   const npm = fakeNpm();
@@ -407,6 +418,8 @@ test("an E404 report with anything else in it does not count as not published", 
     "npm error 404 Not Found - GET https://registry.npmjs.org/another-package - Not found",
     "npm error 404  'another-package@1.0.0' is not in this registry.",
     "npm error A complete log of this run can be found in: /npm error code E500/2026-12-27T07_45_03_907Z-debug-0.log",
+    "npm error A complete log of this run can be found in: /tmp/ECONNRESET/2026-12-27T07_45_03_907Z-debug-0.log",
+    "npm error 404 Not Found - GET https://registry.npmjs.org/e500/logcraft-cli - Not found",
     "\u001b[31mnpm error code E500\u001b[0m",
     "something else",
   ];
