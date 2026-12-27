@@ -135,7 +135,7 @@ Updated package.json
 Deleted 3 entry files from .changelogs/
 ```
 
-With `--keep`, `Kept <n> entry files (--keep flag set)` replaces the `Deleted` or `Moved` line. With a count of 1, each of these lines says `entry file`. A final release with carried entries prints `Moved <n> carried entry files back to .changelogs/` right after it. Then, with an empty `version_files`, comes `Set current_version: "<version>" in .changelogs/config.yml`, and with `commit: true` a last line `Committed chore: release <version>`; the commit records each move back as a rename. The dry run of a final `--keep` with carried entries prints `[dry-run] Would move <n> carried entry files back to .changelogs/` followed by each carried path.
+With `--keep`, `Kept <n> entry files (--keep flag set)` replaces the `Deleted` or `Moved` line. A final release with carried entries prints `Moved <n> carried entry files back to .changelogs/` right after it. Then, with an empty `version_files`, comes `Set current_version: "<version>" in .changelogs/config.yml`, and with `commit: true` a last line `Committed chore: release <version>`; the commit records each move back as a rename. The dry run of a final `--keep` with carried entries prints `[dry-run] Would move <n> carried entry files back to .changelogs/` followed by each carried path. With a count of 1, a line that counts files says `entry file`.
 
 `bundle --pre rc`:
 
