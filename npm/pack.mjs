@@ -1,0 +1,384 @@
+// Turns release archives and a version into the npm packages and their tarballs.
+//
+//   node npm/pack.mjs --dist <dir> --plan <dist-manifest.json> --out <dir>
+//   node npm/pack.mjs --host-binary <path> --version <V> --out <dir>
+//
+// Package directories go to <out>/packages/, tarballs to <out>/. Exit 1 when it refuses
+// to pack, 2 when the invocation is wrong. Either way stderr gets one line, and a refused
+// run leaves nothing to publish in <out>.
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+
+const APP = "logcraft";
+const { main: MAIN, targets, notShipped } = JSON.parse(readSource("targets.json"));
+
+const FLAGS = {
+  "--dist": "<dir>",
+  "--plan": "<dist-manifest.json>",
+  "--host-binary": "<path>",
+  "--version": "<V>",
+  "--out": "<dir>",
+};
+const RELEASE_FLAGS = ["--dist", "--plan", "--out"];
+const HOST_FLAGS = ["--host-binary", "--version", "--out"];
+
+const OS_NAMES = { darwin: "macOS", linux: "Linux", win32: "Windows" };
+const EXTRACTORS = {
+  ".tar.gz": (archive) => ["tar", ["-xzf", archive]],
+  ".zip": (archive) => ["unzip", ["-q", "-o", archive]],
+};
+
+/** The invocation is wrong: exit 2 instead of 1. */
+class UsageError extends Error {}
+
+/** A file of this repository, by its path relative to `npm/`. */
+function readSource(path) {
+  return readFileSync(new URL(path, import.meta.url));
+}
+
+/** Quotes a value from outside, so that it cannot be read as part of the message. */
+function quote(value) {
+  return String(JSON.stringify(value));
+}
+
+/** Shows control, format and line-separator characters escaped: one message, one line. */
+function oneLine(text) {
+  return text.replace(
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    (char) => `\\u{${char.codePointAt(0).toString(16)}}`,
+  );
+}
+
+function parseFlags(args) {
+  const flags = {};
+  for (let i = 0; i < args.length; i += 1) {
+    const flag = args[i];
+    if (!Object.hasOwn(FLAGS, flag)) {
+      throw new UsageError(`unknown argument ${quote(flag)}`);
+    }
+    if (Object.hasOwn(flags, flag)) throw new UsageError(`${flag} is given twice`);
+    const value = args[i + 1];
+    if (!value || value.startsWith("--")) {
+      throw new UsageError(`${flag} needs a value: ${flag} ${FLAGS[flag]}`);
+    }
+    flags[flag] = value;
+    i += 1;
+  }
+
+  const given = Object.keys(flags);
+  const mode = [RELEASE_FLAGS, HOST_FLAGS].find((names) =>
+    given.some((flag) => flag !== "--out" && names.includes(flag)),
+  );
+  if (!mode) {
+    throw new UsageError("missing --dist <dir> (a release) or --host-binary <path> (a local build)");
+  }
+  const extra = given.find((flag) => !mode.includes(flag));
+  if (extra) throw new UsageError(`${extra} does not go with ${mode[0]}`);
+  const missing = mode.filter((flag) => !given.includes(flag));
+  if (missing.length > 0) {
+    throw new UsageError(`missing ${missing.map((flag) => `${flag} ${FLAGS[flag]}`).join(", ")}`);
+  }
+  return flags;
+}
+
+/** Runs a tool that must succeed. `subject` is what it works on, for the message. */
+function runTool(command, args, { cwd, subject }) {
+  const options = { cwd, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] };
+  // On Windows npm is a .cmd file, which only a shell can start. `args` never holds a
+  // value from outside, so there is nothing to quote.
+  const result =
+    process.platform === "win32" && command === "npm"
+      ? spawnSync([command, ...args].join(" "), { ...options, shell: true })
+      : spawnSync(command, args, options);
+  if (result.error?.code === "ENOENT") {
+    throw new Error(`cannot run ${command}: install it or add it to PATH`);
+  }
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const reason = result.signal ?? `exit ${result.status}`;
+    const detail = result.stderr.trim().split(/\s*[\r\n]+\s*/).join("; ").slice(0, 500);
+    throw new Error(`${command} failed on ${subject} (${reason}): ${detail}`);
+  }
+}
+
+/**
+ * The version goes into file names, and npm rewrites some spellings (`v1.2.3`, `1.2.3+build`),
+ * after which the pins of the main package would match nothing.
+ */
+function checkVersion(version, source) {
+  const number = "(?:0|[1-9]\\d*)";
+  const id = `(?:${number}|\\d*[A-Za-z-][0-9A-Za-z-]*)`;
+  const semver = new RegExp(`^${number}\\.${number}\\.${number}(?:-${id}(?:\\.${id})*)?$`);
+  if (typeof version !== "string" || !semver.test(version)) {
+    throw new Error(`${source} is ${quote(version)}, not a version like 1.2.3 or 1.2.3-rc.1`);
+  }
+  return version;
+}
+
+/** The version and the archive of every shipped target, by the rules of release-verify.yml. */
+function readPlan(path) {
+  let plan;
+  try {
+    plan = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error(`cannot read the plan ${quote(path)}: ${error.message}`);
+  }
+
+  const releases = plan?.releases;
+  if (!Array.isArray(releases) || releases.length !== 1) {
+    const count = Array.isArray(releases) ? releases.length : "no";
+    throw new Error(`the plan has ${count} releases; expected exactly one, named ${APP}`);
+  }
+  const [release] = releases;
+  if (release?.app_name !== APP) {
+    throw new Error(`the plan releases ${quote(release?.app_name)}; expected ${APP}`);
+  }
+  const version = checkVersion(release.app_version, "the version in the plan");
+
+  const ids = Array.isArray(release.artifacts) ? release.artifacts : [];
+  const archives = new Map();
+  for (const artifact of ids.map((id) => plan.artifacts?.[id])) {
+    if (artifact?.kind !== "executable-zip") continue;
+    const target = artifact.target_triples?.[0];
+    if (!Object.hasOwn(targets, target) && !Object.hasOwn(notShipped, target)) {
+      throw new Error(
+        `the plan builds the target ${quote(target)}, which npm/targets.json does not know; add it to "targets" or "notShipped"`,
+      );
+    }
+    if (archives.has(target)) {
+      throw new Error(`the plan has more than one archive for the target ${target}`);
+    }
+    archives.set(target, artifact);
+  }
+
+  const missing = Object.keys(targets).filter((target) => !archives.has(target));
+  if (missing.length > 0) {
+    throw new Error(
+      `the plan has no archive for ${missing.join(", ")}; build it, or move it to "notShipped" in npm/targets.json`,
+    );
+  }
+  return { version, archives };
+}
+
+/** A plan names files in the dist directory; anything that leaves it is refused. */
+function checkFileName(name, what) {
+  if (typeof name !== "string" || !/^[^/\\:]+$/.test(name) || name === "." || name === "..") {
+    throw new Error(`${what} in the plan is ${quote(name)}, not a plain file name`);
+  }
+  return name;
+}
+
+/** The bytes of an archive, once they match its checksum file. */
+function readVerified(dist, artifact) {
+  const name = checkFileName(artifact.name, "an archive name");
+  const checksum = checkFileName(artifact.checksum, `the checksum file of ${quote(name)}`);
+  const bytes = readFileSync(join(dist, name));
+  const [want] = readFileSync(join(dist, checksum), "utf8").trim().split(/\s+/);
+  if (!/^[0-9a-f]{64}$/i.test(want)) {
+    throw new Error(`${quote(checksum)} does not start with a sha256 digest`);
+  }
+  const got = createHash("sha256").update(bytes).digest("hex");
+  if (got !== want.toLowerCase()) {
+    throw new Error(
+      `${quote(name)} does not match its checksum: sha256 is ${got}, ${quote(checksum)} says ${want}; download the release again`,
+    );
+  }
+  return bytes;
+}
+
+/** The bytes of the executable the plan names, out of a verified archive. */
+function extractExecutable(dist, artifact) {
+  const archive = readVerified(dist, artifact);
+  const name = quote(artifact.name);
+  const extension = Object.keys(EXTRACTORS).find((ending) => artifact.name.endsWith(ending));
+  if (!extension) {
+    throw new Error(`${name} is not a ${Object.keys(EXTRACTORS).join(" or ")} archive`);
+  }
+  const executables = (Array.isArray(artifact.assets) ? artifact.assets : []).filter(
+    (asset) => asset?.kind === "executable",
+  );
+  if (executables.length !== 1 || typeof executables[0].path !== "string") {
+    throw new Error(`the plan must name exactly one executable in ${name}`);
+  }
+  const [{ path }] = executables;
+
+  // realpath, because the temp directory itself may sit behind a link (macOS)
+  const work = realpathSync(mkdtempSync(join(tmpdir(), "logcraft-pack-")));
+  try {
+    // A copy under a fixed name: the bytes that were verified, and no file name that
+    // tar or unzip could take for an option, a remote host or a pattern.
+    writeFileSync(join(work, `archive${extension}`), archive);
+    const files = join(work, "files");
+    mkdirSync(files);
+    const [command, args] = EXTRACTORS[extension](`../archive${extension}`);
+    runTool(command, args, { cwd: files, subject: name });
+
+    const stem = artifact.name.slice(0, -extension.length);
+    const found = [join(files, stem, path), join(files, path)].find(existsSync);
+    // A path that is its own realpath and starts in `files` went through no link and no `..`.
+    const inside = found?.startsWith(join(files, "/")) && realpathSync(found) === found;
+    if (!inside || !statSync(found).isFile()) {
+      throw new Error(`${name} does not contain the executable ${quote(path)}`);
+    }
+    return readFileSync(found);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** The release mode: every platform package gets the executable from its archive. */
+function loadRelease({ "--dist": dist, "--plan": planFile }) {
+  const { version, archives } = readPlan(planFile);
+  const binaries = Object.keys(targets).map((target) => [
+    target,
+    extractExecutable(dist, archives.get(target)),
+  ]);
+  return { version, binaries: Object.fromEntries(binaries) };
+}
+
+/** The local mode: the given binary for this platform, a placeholder for the others. */
+function loadHostBinary({ "--host-binary": path, "--version": version }) {
+  checkVersion(version, "--version");
+  const isHost = ({ os, cpu }) => os === process.platform && cpu === process.arch;
+  if (!Object.values(targets).some(isHost)) {
+    throw new Error(`npm/targets.json has no package for ${process.platform}-${process.arch}`);
+  }
+  const binary = readFileSync(path);
+  const binaries = Object.entries(targets).map(([target, platform]) => [
+    target,
+    isHost(platform) ? binary : `placeholder: this local build has no binary for ${target}\n`,
+  ]);
+  return { version, binaries: Object.fromEntries(binaries) };
+}
+
+const SHARED_FIELDS = {
+  files: ["bin", "README.md", "LICENSE"],
+  license: "MIT",
+  homepage: "https://mekanics.github.io/logcraft/",
+  repository: {
+    type: "git",
+    url: "git+https://github.com/mekanics/logcraft.git",
+    directory: "npm",
+  },
+};
+
+/** Writes one package directory. `bin` maps the file names in `bin/` to their content. */
+function writePackage(dir, manifest, readme, bin) {
+  const write = (path, content, mode) => {
+    const file = join(dir, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    chmodSync(file, mode); // the mode option of writeFileSync is subject to the umask
+  };
+  write("package.json", `${JSON.stringify(manifest, null, 2)}\n`, 0o644);
+  write("README.md", readme, 0o644);
+  write("LICENSE", readSource("../LICENSE"), 0o644);
+  for (const [name, content] of Object.entries(bin)) {
+    write(join("bin", name), content, name.endsWith(".json") ? 0o644 : 0o755);
+  }
+}
+
+/** Writes the package directories. Returns the package names, the main package last. */
+function writePackages(packagesDir, { version, binaries }) {
+  const platforms = Object.entries(targets);
+  for (const [target, { package: name, os, cpu, exe }] of platforms) {
+    const description = `The logcraft binary for ${OS_NAMES[os]} ${cpu}. Install ${MAIN} instead.`;
+    const manifest = {
+      name,
+      version,
+      description,
+      os: [os],
+      cpu: [cpu],
+      preferUnplugged: true,
+      ...SHARED_FIELDS,
+    };
+    writePackage(join(packagesDir, name), manifest, `# ${name}\n\n${description}\n`, {
+      [exe]: binaries[target],
+    });
+  }
+
+  const manifest = {
+    name: MAIN,
+    version,
+    description: "Conflict-free changelog management for teams",
+    bin: { [APP]: "bin/logcraft.js", [MAIN]: "bin/logcraft.js" },
+    engines: { node: ">=18" },
+    optionalDependencies: Object.fromEntries(
+      platforms.map(([, platform]) => [platform.package, version]),
+    ),
+    ...SHARED_FIELDS,
+  };
+  writePackage(join(packagesDir, MAIN), manifest, readSource("README.md"), {
+    "logcraft.js": readSource("launcher/logcraft.js"),
+    "targets.json": readSource("targets.json"),
+  });
+  return [...platforms.map(([, platform]) => platform.package), MAIN];
+}
+
+/** Runs `npm pack` on one package directory. Returns the path of the tarball. */
+function packTarball(out, packageDir, name, version) {
+  runTool("npm", ["pack", "--pack-destination", relative(packageDir, out)], {
+    cwd: packageDir,
+    subject: name,
+  });
+  const tarball = join(out, `${name.replace("@", "").replace("/", "-")}-${version}.tgz`);
+  // npm can succeed without writing a file, for example with npm_config_dry_run=true.
+  if (!existsSync(tarball)) throw new Error(`npm pack wrote no ${tarball}`);
+  return tarball;
+}
+
+/** Removes what this or an earlier run wrote to `out`, and nothing else. */
+function removeOutput(out) {
+  if (!existsSync(out)) return;
+  for (const file of readdirSync(out)) {
+    if (file.startsWith(`${MAIN}-`) && file.endsWith(".tgz")) rmSync(join(out, file));
+  }
+  const names = [MAIN, ...Object.values(targets).map((platform) => platform.package)];
+  for (const name of names) {
+    rmSync(join(out, "packages", name), { recursive: true, force: true });
+  }
+}
+
+/** Packs everything. Returns the lines for stdout. */
+function pack(flags) {
+  const out = resolve(flags["--out"]);
+  try {
+    const release = flags["--dist"] ? loadRelease(flags) : loadHostBinary(flags);
+    removeOutput(out);
+    const packagesDir = join(out, "packages");
+    const names = writePackages(packagesDir, release);
+    return names.map((name) => {
+      const tarball = packTarball(out, join(packagesDir, name), name, release.version);
+      return `packed ${name}@${release.version} ${tarball}`;
+    });
+  } catch (error) {
+    try {
+      removeOutput(out);
+    } catch (cleanup) {
+      error.message += `; also cannot clean up ${out}: ${cleanup.message}`;
+    }
+    throw error;
+  }
+}
+
+try {
+  for (const line of pack(parseFlags(process.argv.slice(2)))) console.log(oneLine(line));
+} catch (error) {
+  console.error(oneLine(`pack.mjs: ${error.message}`));
+  process.exitCode = error instanceof UsageError ? 2 : 1;
+}
