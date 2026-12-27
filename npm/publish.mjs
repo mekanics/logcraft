@@ -8,7 +8,7 @@
 
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, stripVTControlCharacters } from "node:util";
 
@@ -52,8 +52,19 @@ export function distTagFor(version) {
  *
  * Returns the exit code: 0 when every package is on the registry, 1 at the first
  * failure, 2 when an option is missing or wrong.
+ *
+ * `run` runs one npm command. The default one starts npm with `spawn`, in the way that
+ * `platform` and the Node at `execPath` need.
  */
-export function publish({ dir, tag, registry, run = runNpm }) {
+export function publish({
+  dir,
+  tag,
+  registry,
+  spawn = spawnSync,
+  platform = process.platform,
+  execPath = process.execPath,
+  run = npmRunner({ spawn, platform, execPath }),
+}) {
   try {
     checkOptions({ dir, tag, registry });
     const registryArgs = registry === undefined ? [] : ["--registry", registry];
@@ -63,7 +74,7 @@ export function publish({ dir, tag, registry, run = runNpm }) {
       version,
       publishArgs: ["publish", tarball, "--access", "public", "--tag", tag, ...registryArgs],
     }));
-    for (const { publishArgs } of release) spawnPlan(process.platform, "npm", publishArgs);
+    for (const { publishArgs } of release) spawnPlan("npm", publishArgs, { platform, execPath });
 
     // The registry is asked about every package first: one unclear answer publishes nothing.
     const published = new Set(
@@ -263,22 +274,29 @@ function npmReason({ status, stderr }) {
 }
 
 /**
- * What to spawn for a command: `{ command, args, shell }`.
+ * What to spawn for an npm command: `{ command, args, shell }`.
  *
- * On Windows npm is `npm.cmd`, which Node only starts through a shell. The arguments are
- * then part of one command line, because Node joins an array without quoting it.
+ * On Windows npm is `npm.cmd`, which Node only starts through a shell. The script behind it
+ * ships beside Node there and needs none, so no argument has to be quoted. Without that
+ * script, the arguments are part of one command line, because Node joins an array without
+ * quoting it.
  */
-export function spawnPlan(platform, command, args) {
+function spawnPlan(command, args, { platform, execPath }) {
   if (platform !== "win32") return { command, args, shell: false };
+  const npmCli = join(dirname(execPath), "node_modules", "npm", "bin", "npm-cli.js");
+  if (existsSync(npmCli)) return { command: execPath, args: [npmCli, ...args], shell: false };
   return { command: [command, ...args.map(quoteForCmd)].join(" "), args: [], shell: true };
 }
 
-/** Between double quotes, cmd.exe leaves everything alone but a quote, `%` and a line break. */
+/**
+ * Between double quotes, cmd.exe leaves everything alone but a quote, `%`, a line break and,
+ * where delayed expansion is on, `!`.
+ */
 function quoteForCmd(argument) {
-  if (/["%\u0000-\u001f]/.test(argument)) {
+  if (/["%!\u0000-\u001f]/.test(argument)) {
     const name = isHttpUrl(argument) ? "the value of --registry" : `"${argument}"`;
     throw new PublishError(
-      `cannot pass ${name} to npm on Windows, where the shell gives a meaning to quotes, % and control characters. Use a directory and a registry URL without them.`,
+      `cannot pass ${name} to npm on Windows, where the shell gives a meaning to quotes, %, ! and control characters. Use a directory and a registry URL without them.`,
     );
   }
   // The program reads \" as a quote inside the argument, so a last backslash is doubled.
@@ -286,20 +304,24 @@ function quoteForCmd(argument) {
 }
 
 /** Runs npm. In a terminal, `npm publish` gets it, so that npm can ask for a one-time password. */
-function runNpm(command, args) {
-  const interactive = args[0] === "publish" && process.stdin.isTTY && process.stdout.isTTY;
-  const plan = spawnPlan(process.platform, command, args);
-  const { status, signal, stdout, stderr, error } = spawnSync(plan.command, plan.args, {
-    shell: plan.shell,
-    encoding: "utf8",
-    maxBuffer: Infinity,
-    stdio: interactive ? "inherit" : ["ignore", "pipe", "pipe"],
-  });
-  const failure = error ? `cannot run ${command}: ${error.message}` : signal && `killed by ${signal}`;
-  return {
-    status: error ? null : status,
-    stdout: stdout ?? "",
-    stderr: [stderr, failure].filter(Boolean).join("\n"),
+function npmRunner({ spawn, platform, execPath }) {
+  return (command, args) => {
+    const interactive = args[0] === "publish" && process.stdin.isTTY && process.stdout.isTTY;
+    const plan = spawnPlan(command, args, { platform, execPath });
+    const { status, signal, stdout, stderr, error } = spawn(plan.command, plan.args, {
+      shell: plan.shell,
+      encoding: "utf8",
+      maxBuffer: Infinity,
+      stdio: interactive ? "inherit" : ["ignore", "pipe", "pipe"],
+    });
+    const failure = error
+      ? `cannot run ${command}: ${error.message}`
+      : signal && `killed by ${signal}`;
+    return {
+      status: error ? null : status,
+      stdout: stdout ?? "",
+      stderr: [stderr, failure].filter(Boolean).join("\n"),
+    };
   };
 }
 
