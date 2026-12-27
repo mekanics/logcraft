@@ -123,7 +123,8 @@ function checkOptions({ dir, tag, registry }) {
 
 /** The value is never printed: a password in it need not follow the rules of a URL. */
 function isHttpUrl(text) {
-  return URL.canParse(text) && ["http:", "https:"].includes(new URL(text).protocol);
+  if (!URL.canParse(text) || /[\u0000-\u001f\u007f]/.test(text)) return false;
+  return ["http:", "https:"].includes(new URL(text).protocol);
 }
 
 /** Returns `{ name, version, tarball }` of each package of the release, in publish order. */
