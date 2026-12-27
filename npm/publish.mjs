@@ -24,7 +24,7 @@ import {
   statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -163,17 +163,18 @@ function readRelease(dir, tag) {
   const { location, files } = listTarballs(dir);
   for (const file of files) {
     const tarball = join(location, file);
-    const manifest = readManifest(tarball, join(dir, file));
+    const shown = shownPath(dir, file);
+    const manifest = readManifest(tarball, shown);
     const { name, version } = manifest;
     if (!PUBLISH_ORDER.includes(name)) {
       throw new PublishError(
-        `${join(dir, file)} holds a package that npm/targets.json does not list. Remove it. ${NOTHING_PUBLISHED}`,
+        `${shown} holds a package that npm/targets.json does not list. Remove it. ${NOTHING_PUBLISHED}`,
       );
     }
     const refusal = overrideIn(manifest) ?? refusalOfNpm(manifest);
     if (refusal) {
       throw new PublishError(
-        `${join(dir, file)} (${name}): ${refusal}. Change its package.json and pack it again. ${NOTHING_PUBLISHED}`,
+        `${shown} (${name}): ${refusal}. Change its package.json and pack it again. ${NOTHING_PUBLISHED}`,
       );
     }
     if (packages.has(name)) {
@@ -228,6 +229,11 @@ function listTarballs(dir) {
       "check its permissions";
     throw new PublishError(`cannot read the directory ${dir}: ${reason}. ${NOTHING_PUBLISHED}`);
   }
+}
+
+/** The path of `file` for a message, in the words of `--dir`; `join` would drop `link/..`. */
+function shownPath(dir, file) {
+  return dir.split(/[\\/]/).includes("..") ? `${dir}${sep}${file}` : join(dir, file);
 }
 
 /** The manifest in a tarball, with a name and a version npm can publish. Messages say `shown`. */
