@@ -225,10 +225,12 @@ test("each platform tarball holds the executable of its own target, mode 755", (
 test("an archive that does not match its checksum is refused by name", (t) => {
   const release = buildRelease(t);
   const { name } = release.artifact("x86_64-unknown-linux-musl");
-  const bytes = readFileSync(join(release.dist, name));
-  bytes[bytes.length - 1] ^= 1;
-  writeFileSync(join(release.dist, name), bytes);
-  assertRefused(release.pack(), release.out, name);
+  const archive = join(release.dist, name);
+  const bytes = readFileSync(archive);
+  bytes[4] ^= 1; // the modification time in the gzip header: tar still extracts the archive
+  writeFileSync(archive, bytes);
+  run("tar", ["-tzf", archive]);
+  assertRefused(release.pack(), release.out, `"${name}" does not match its checksum`);
 });
 
 // T9
@@ -344,8 +346,11 @@ test("an output directory with anything the packer did not write is refused, unt
     ["notes.txt", (path) => writeFileSync(path, "notes\n")],
     ["evil\nname", (path) => writeFileSync(path, "evil\n")],
     ["logcraft-cli-9.9.9.tgz", (path) => mkdirSync(path)],
+    ["logcraft-cli-9.9.9.tgz", (path) => symlinkSync(join(release.dist, "kept"), path)],
     ["packages", (path) => symlinkSync(release.dist, path)],
   ]) {
+    writeFileSync(join(release.dist, "kept"), "kept\n");
+    const distBefore = snapshot(release.dist);
     rmSync(release.out, { recursive: true, force: true });
     mkdirSync(release.out);
     writeFileSync(join(release.out, "logcraft-cli-1.0.0.tgz"), "an earlier run\n");
@@ -353,7 +358,51 @@ test("an output directory with anything the packer did not write is refused, unt
     const before = snapshot(release.out);
     assertOneLineFailure(release.pack(), foreign.split("\n")[0]);
     assert.deepEqual(snapshot(release.out), before);
+    assert.deepEqual(snapshot(release.dist), distBefore);
   }
+});
+
+// T10
+test("an output directory that is a link is refused, and nothing behind it changes", (t) => {
+  const dir = tempDir(t);
+  const behind = join(dir, "behind");
+  const out = join(dir, "out");
+  const binary = join(dir, "built");
+  writeFileSync(binary, "the host binary\n");
+  mkdirSync(join(behind, "packages"), { recursive: true });
+  writeFileSync(join(behind, "packages", "kept"), "kept\n");
+  writeFileSync(join(behind, "logcraft-cli-0.0.1.tgz"), "kept\n");
+  symlinkSync(behind, out);
+  symlinkSync(join(dir, "missing"), join(dir, "dangling"));
+
+  const before = snapshot(dir);
+  for (const [path, version] of [
+    [out, "9.9.9"],
+    [out, "not-a-version"],
+    [`${out}/`, "9.9.9"],
+    [join(dir, "dangling"), "9.9.9"],
+  ]) {
+    const result = pack(["--host-binary", binary, "--version", version, "--out", path]);
+    assertOneLineFailure(result, "link");
+    assert.deepEqual(snapshot(dir), before);
+  }
+});
+
+// T10
+test("a link inside the packages of an earlier run is removed, not followed", (t) => {
+  const dir = tempDir(t);
+  const outside = join(dir, "outside");
+  const out = join(dir, "out");
+  const binary = join(dir, "built");
+  writeFileSync(binary, "the host binary\n");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "kept"), "kept\n");
+  mkdirSync(join(out, "packages"), { recursive: true });
+  symlinkSync(outside, join(out, "packages", "logcraft-cli"));
+
+  assertPacked(pack(["--host-binary", binary, "--version", "9.9.9", "--out", out]));
+  assert.deepEqual(readdirSync(outside), ["kept"]);
+  assert.equal(manifest(out, "logcraft-cli").version, "9.9.9");
 });
 
 // T10
