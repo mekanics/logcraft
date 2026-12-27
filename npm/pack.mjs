@@ -289,7 +289,6 @@ function loadHostBinary({ "--host-binary": path, "--version": version }, { platf
 const SHARED_FIELDS = {
   files: ["bin", "README.md", "LICENSE"],
   license: "MIT",
-  homepage: "https://mekanics.github.io/logcraft/",
   repository: {
     type: "git",
     url: "git+https://github.com/mekanics/logcraft.git",
@@ -336,6 +335,7 @@ function writePackages(packagesDir, { version, binaries }) {
     name: MAIN,
     version,
     description: "Conflict-free changelog management for teams",
+    homepage: "https://mekanics.github.io/logcraft/",
     bin: { [APP]: "bin/logcraft.js", [MAIN]: "bin/logcraft.js" },
     engines: { node: ">=18" },
     optionalDependencies: Object.fromEntries(
