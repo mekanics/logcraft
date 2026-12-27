@@ -147,22 +147,33 @@ jobs:
       # The platform packages too: they are optional dependencies, so one the registry does not
       # list yet is skipped without an error, and logcraft-cli then has no binary to run.
       - name: Wait until npm lists this version of every package
+        timeout-minutes: 10 # stops a lookup that hangs; the script gives up before that
         run: |
           set -euo pipefail
           packages=$(node -p 'const { main, targets } = require("./npm/targets.json"); [main, ...Object.values(targets).map((target) => target.package)].join("\n")')
-          deadline=$((SECONDS + 600))
+          # One deadline for all packages, 30 seconds before the step is stopped: enough for the
+          # last lookup to end, so that the error below names the package that is missing.
+          deadline=$((SECONDS + 570))
           delay=5
           for package in $packages; do
-            until [ "$(npm view "$package@$VERSION" version)" = "$VERSION" ]; do
-              if [ $((SECONDS + delay)) -gt "$deadline" ]; then
-                echo "::error::npm did not list $package@$VERSION within 10 minutes"
+            pause=0
+            while :; do
+              if [ $((SECONDS + pause)) -ge "$deadline" ]; then
+                echo "::error::npm did not list $package@$VERSION in time: the wait for all packages is limited to 10 minutes"
                 exit 1
               fi
-              echo "npm does not list $package@$VERSION yet; retrying in ${delay}s"
-              sleep "$delay"
+              if [ "$pause" -gt 0 ]; then
+                echo "npm does not list $package@$VERSION yet; retrying in ${pause}s"
+                sleep "$pause"
+              fi
+              # npm's own limits are 5 minutes per request and 2 more tries; this loop retries.
+              if [ "$(npm view "$package@$VERSION" version --fetch-timeout=20000 --fetch-retries=0)" = "$VERSION" ]; then
+                echo "npm lists $package@$VERSION"
+                break
+              fi
+              pause=$delay
               delay=$((delay * 2 > 60 ? 60 : delay * 2))
             done
-            echo "npm lists $package@$VERSION"
           done
       - name: Install and run with npm
         run: node npm/test/e2e.mjs --registry https://registry.npmjs.org --version "$VERSION" --pm npm
