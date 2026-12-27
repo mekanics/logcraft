@@ -145,10 +145,17 @@ function isHttpUrl(text) {
 function readRelease(dir, tag) {
   const packages = new Map();
   for (const file of listTarballs(dir)) {
-    const { name, version } = readManifest(join(dir, file));
+    const manifest = readManifest(join(dir, file));
+    const { name, version } = manifest;
     if (!PUBLISH_ORDER.includes(name)) {
       throw new PublishError(
         `${join(dir, file)} holds a package that npm/targets.json does not list. Remove it. ${NOTHING_PUBLISHED}`,
+      );
+    }
+    const refusal = overrideIn(manifest) ?? refusalOfNpm(manifest);
+    if (refusal) {
+      throw new PublishError(
+        `${join(dir, file)} (${name}): ${refusal}. Change its package.json and pack it again. ${NOTHING_PUBLISHED}`,
       );
     }
     if (packages.has(name)) {
@@ -198,7 +205,7 @@ function listTarballs(dir) {
   }
 }
 
-/** The name and version a tarball declares, whatever its file is called. */
+/** The manifest in a tarball, with a name and a version npm can publish. */
 function readManifest(tarball) {
   const fail = (reason) =>
     new PublishError(
@@ -222,19 +229,27 @@ function readManifest(tarball) {
   if (!isVersion(version)) {
     throw fail("its version is not one npm can publish, such as 1.0.0 or 1.0.0-rc.1");
   }
-  const refusal = refusalOfNpm(manifest);
-  if (refusal) {
-    throw new PublishError(
-      `${tarball}: ${refusal}. Change its package.json and pack it again. ${NOTHING_PUBLISHED}`,
-    );
-  }
-  return { name, version };
+  return manifest;
 }
 
-/** Why `npm publish` would refuse this manifest or publish it otherwise than asked, if it would. */
-function refusalOfNpm({ private: isPrivate, tag, main: entry, readme, publishConfig }) {
+/**
+ * The field of a manifest that decides where or under which tag it is published, if there
+ * is one. npm can take it over the command line, so the lookup would ask another registry.
+ */
+function overrideIn({ tag, publishConfig }) {
+  const settings = Object.keys(publishConfig ?? {});
+  const setting = ["registry", "tag", "access"].find((key) => settings.includes(key));
+  let field;
+  if (tag !== undefined) field = "tag";
+  else if (setting) field = `publishConfig.${setting}`;
+  // npm takes `@scope:registry` even over --registry.
+  else if (settings.some((key) => /:registry$/i.test(key))) field = "publishConfig.<scope>:registry";
+  return field && `it sets "${field}", which only the command line may decide`;
+}
+
+/** Why `npm publish` would refuse this manifest, if it would. */
+function refusalOfNpm({ private: isPrivate, main: entry, readme, publishConfig }) {
   if (isPrivate) return 'it is marked "private", which npm refuses to publish';
-  if (tag) return 'it sets "tag", which npm uses instead of --tag';
   if (entry && typeof entry !== "string") return '"main" must be a string';
   if (readme && typeof readme !== "string") return '"readme" must be a string';
   const { ACTIONS_ID_TOKEN_REQUEST_URL, SIGSTORE_ID_TOKEN } = process.env;
