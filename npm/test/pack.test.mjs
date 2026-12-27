@@ -207,7 +207,7 @@ test("each platform tarball holds the executable of its own target, mode 755", (
   const release = buildRelease(t);
   assertPacked(release.pack());
 
-  for (const [target, { package: name, os, cpu, exe }] of Object.entries(targets)) {
+  for (const [target, { package: name, exe }] of Object.entries(targets)) {
     const tarball = join(release.out, tarballName(name, "1.2.3"));
     const entry = `package/bin/${exe}`;
     assert.equal(run("tar", ["-xOzf", tarball, entry]), fakeBinary(target));
@@ -216,8 +216,37 @@ test("each platform tarball holds the executable of its own target, mode 755", (
       listing.find((line) => line.endsWith(entry)),
       /^-rwxr-xr-x/,
     );
-    assert.deepEqual(manifest(release.out, name).os, [os]);
-    assert.deepEqual(manifest(release.out, name).cpu, [cpu]);
+  }
+});
+
+// Packer interface: generated manifests
+test("the manifests have exactly the fields of the interface", (t) => {
+  const release = buildRelease(t);
+  assertPacked(release.pack());
+  const shared = {
+    version: "1.2.3",
+    files: ["bin", "README.md", "LICENSE"],
+    license: "MIT",
+    repository: {
+      type: "git",
+      url: "git+https://github.com/mekanics/logcraft.git",
+      directory: "npm",
+    },
+  };
+
+  assert.deepEqual(manifest(release.out, "logcraft-cli"), {
+    ...shared,
+    name: "logcraft-cli",
+    description: "Conflict-free changelog management for teams",
+    homepage: "https://mekanics.github.io/logcraft/",
+    bin: { logcraft: "bin/logcraft.js", "logcraft-cli": "bin/logcraft.js" },
+    engines: { node: ">=18" },
+    optionalDependencies: Object.fromEntries(PLATFORM_PACKAGES.map((name) => [name, "1.2.3"])),
+  });
+  for (const { package: name, os, cpu } of Object.values(targets)) {
+    const { description, ...fields } = manifest(release.out, name);
+    assert.match(description, /^The logcraft binary for .+\. Install logcraft-cli instead\.$/);
+    assert.deepEqual(fields, { ...shared, name, os: [os], cpu: [cpu], preferUnplugged: true });
   }
 });
 
@@ -318,7 +347,7 @@ PATH="\${PATH#*:}" exec npm "$@"
   assertRefused(result, release.out, targets["x86_64-pc-windows-msvc"].package, "boom");
 });
 
-// T10
+// Packer interface: the packer owns <out>
 test("a refused plan leaves no tarball of an earlier run in the same directory", (t) => {
   const release = buildRelease(t);
   assertPacked(release.pack());
@@ -326,7 +355,7 @@ test("a refused plan leaves no tarball of an earlier run in the same directory",
   assertRefused(release.pack(), release.out, "release");
 });
 
-// T10
+// Packer interface: the packer owns <out>
 test("a new version replaces the tarballs of an earlier run", (t) => {
   const release = buildRelease(t, { version: "1.2.3" });
   assertPacked(release.pack());
@@ -338,7 +367,7 @@ test("a new version replaces the tarballs of an earlier run", (t) => {
   );
 });
 
-// T10
+// Packer interface: the packer owns <out>
 test("an output directory with anything the packer did not write is refused, untouched", (t) => {
   const release = buildRelease(t);
   for (const [foreign, create] of [
@@ -362,7 +391,7 @@ test("an output directory with anything the packer did not write is refused, unt
   }
 });
 
-// T10
+// Packer interface: the packer owns <out>
 test("an output directory that is a link is refused, and nothing behind it changes", (t) => {
   const dir = tempDir(t);
   const behind = join(dir, "behind");
@@ -388,7 +417,7 @@ test("an output directory that is a link is refused, and nothing behind it chang
   }
 });
 
-// T10
+// Packer interface: the packer owns <out>
 test("a link inside the packages of an earlier run is removed, not followed", (t) => {
   const dir = tempDir(t);
   const outside = join(dir, "outside");
@@ -405,7 +434,7 @@ test("a link inside the packages of an earlier run is removed, not followed", (t
   assert.equal(manifest(out, "logcraft-cli").version, "9.9.9");
 });
 
-// T10
+// Packer interface: a usage error changes nothing
 test("a usage error leaves the output of an earlier run untouched", (t) => {
   const dir = tempDir(t);
   const out = join(dir, "out");
@@ -542,6 +571,7 @@ test("on macOS and Linux npm starts without a shell", async (t) => {
   }
 });
 
+// Packer interface: flags, exit 2
 test("a missing, unknown, or misplaced flag exits 2 and is named", (t) => {
   const out = join(tempDir(t), "out");
   for (const [args, flag] of [
