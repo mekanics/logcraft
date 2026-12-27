@@ -305,8 +305,8 @@ function isNotFoundReport(stderr, { id, name, version }) {
   const [first, ...rest] = npmLines(stderr).filter((line) => line !== "");
   return (
     /^npm (?:error|ERR!) code E404$/.test(first) &&
+    !rest.some((line) => CONTROL.test(line)) &&
     rest.every((line) => {
-      // `.` matches no line break of any kind, so nothing can hide behind one.
       const text = /^npm (?:error|ERR!) (.*?) ?$/.exec(line)?.[1];
       return text !== undefined && (known.has(text) || isNotFoundRequest(text, name) || isLogFileLine(text));
     })
