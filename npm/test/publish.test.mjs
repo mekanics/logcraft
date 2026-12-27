@@ -7,8 +7,10 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,8 +35,9 @@ const NAMES = [main, ...Object.values(targets).map((target) => target.package)];
 const NOT_FOUND = { status: 1, stdout: "", stderr: "npm error code E404\n" };
 const OK = { status: 0, stdout: "", stderr: "" };
 
+/** Its real path, because npm is given real paths and the macOS temp directory is a link. */
 function tempDir(t) {
-  const dir = mkdtempSync(join(tmpdir(), "logcraft-publish-"));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "logcraft-publish-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -1128,6 +1131,41 @@ test("a directory that cannot be read exits 1 and is named", (t) => {
   const { status, stderr } = cli(t, ["--dir", "/missing/tarballs", "--tag", "next"]);
   assert.equal(status, 1);
   assert.match(stderr, /\/missing\/tarballs/);
+});
+
+const linkParent = {
+  skip: process.platform === "win32" && "Windows itself drops `link/..` from a path as text",
+};
+
+/**
+ * Two releases with the same file names: 1.0.0 in `actual/out`, and 2.0.0 in `out`, which has
+ * one more file. `dir` names the first one for the operating system, and the second one when
+ * `alias/..` is dropped as text, as join() would do here.
+ */
+function releaseBehindLink(t) {
+  const root = tempDir(t);
+  const named = join(root, "actual", "out");
+  const other = join(root, "out");
+  mkdirSync(join(root, "actual", "child"), { recursive: true });
+  symlinkSync(join("actual", "child"), join(root, "alias"));
+  for (const [dir, version] of [[named, "1.0.0"], [other, "2.0.0"]]) {
+    mkdirSync(dir);
+    NAMES.forEach((name, index) => pack(t, dir, `${index}.tgz`, { name, version }));
+  }
+  writeFileSync(join(other, "7.tgz"), "not an archive");
+  return { dir: `${root}/alias/../out`, named };
+}
+
+// Publish script: the directory
+test("--dir through link/.. publishes the tarballs the operating system finds there", linkParent, (t) => {
+  output(t);
+  const { dir, named } = releaseBehindLink(t);
+  const npm = fakeNpm();
+  assert.equal(publish({ dir, tag: "latest", run: npm.run }), 0);
+  const publishes = [1, 2, 3, 4, 5, 6, 0].map((index) =>
+    ["publish", join(named, `${index}.tgz`), "--access", "public", "--tag", "latest"],
+  );
+  assert.deepEqual(npm.calls, [...lookups(), ...publishes]);
 });
 
 const posix = {
