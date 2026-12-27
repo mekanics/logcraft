@@ -12,9 +12,18 @@
 // value stays out of every message.
 
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { constants } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -24,6 +33,7 @@ const { main, targets } = JSON.parse(
 const PUBLISH_ORDER = [...Object.values(targets).map((target) => target.package), main];
 
 const USAGE = "Usage: node npm/publish.mjs --dir <tarballs> --tag latest|next [--registry <url>]";
+const PUBLIC_REGISTRY = "https://registry.npmjs.org";
 const NOTHING_PUBLISHED = "Nothing was published.";
 const RUN_AGAIN =
   "Fix the cause and run the same command again: packages already published are skipped.";
@@ -67,7 +77,8 @@ function isVersion(text) {
  * Returns the exit code: 0 when every package is on the registry, 1 at the first
  * failure, 2 when an option is missing or wrong.
  *
- * `run` runs one npm command. The default one starts npm with `spawn`, in the way that
+ * `run` runs one npm command; a lookup also gives it the environment to use, as `env` in a
+ * third argument. The default one starts npm with `spawn`, in the way that
  * `platform` and the Node at `execPath` need.
  */
 export function publish({
@@ -81,19 +92,18 @@ export function publish({
 }) {
   try {
     checkOptions({ dir, tag, registry });
-    const registryArgs = registry === undefined ? [] : ["--registry", registry];
     // Every tarball and command is checked before the first package is published.
     const release = readRelease(dir, tag).map(({ name, version, tarball }) => ({
       id: `${name}@${version}`,
       name,
       version,
-      publishArgs: ["publish", tarball, "--access", "public", "--tag", tag, ...registryArgs],
+      publishArgs: ["publish", tarball, "--access", "public", "--tag", tag, ...registryArgs(registry)],
     }));
     for (const { publishArgs } of release) spawnPlan("npm", publishArgs, { platform, execPath });
 
     // The registry is asked about every package first: one unclear answer publishes nothing.
     const published = new Set(
-      release.filter((entry) => isPublished(run, entry, registryArgs)).map(({ id }) => id),
+      release.filter((entry) => isPublished(run, entry, registry)).map(({ id }) => id),
     );
 
     for (const { id, publishArgs } of release) {
@@ -103,7 +113,7 @@ export function publish({
       }
       const result = run("npm", publishArgs);
       if (result.status !== 0 || result.signal) {
-        throw new PublishError(`${id}: npm publish failed: ${describeFailure(result)} ${RUN_AGAIN}`);
+        throw new PublishError(`${id}: npm publish failed: ${describeFailure(result, "npm keeps it in the _logs folder of its cache")} ${RUN_AGAIN}`);
       }
       print("log", `${id}: published under ${tag}`);
     }
@@ -113,6 +123,10 @@ export function publish({
     print("error", `publish: ${error.message}`);
     return error.exitCode;
   }
+}
+
+function registryArgs(registry) {
+  return registry === undefined ? [] : ["--registry", registry];
 }
 
 function checkOptions({ dir, tag, registry }) {
@@ -234,29 +248,20 @@ function readManifest(tarball) {
 }
 
 /**
- * The field of a manifest that decides where or under which tag it is published, if there
- * is one. npm can take it over the command line, so the lookup would ask another registry.
+ * The field of a manifest that decides how it is published, if there is one. npm takes it
+ * over its own settings and in part over the command line, and refuses some values only when
+ * it publishes. The packer writes neither field.
  */
-function overrideIn({ tag, publishConfig }) {
-  const settings = Object.keys(publishConfig ?? {});
-  const setting = ["registry", "tag", "access"].find((key) => settings.includes(key));
-  let field;
-  if (tag !== undefined) field = "tag";
-  else if (setting) field = `publishConfig.${setting}`;
-  // npm takes `@scope:registry` even over --registry.
-  else if (settings.some((key) => /:registry$/i.test(key))) field = "publishConfig.<scope>:registry";
-  return field && `it sets "${field}", which only the command line may decide`;
+function overrideIn(manifest) {
+  const field = ["tag", "publishConfig"].find((name) => Object.hasOwn(manifest, name));
+  return field && `it sets "${field}", but only the command line may decide how it is published`;
 }
 
 /** Why `npm publish` would refuse this manifest, if it would. */
-function refusalOfNpm({ private: isPrivate, main: entry, readme, publishConfig }) {
+function refusalOfNpm({ private: isPrivate, main: entry, readme }) {
   if (isPrivate) return 'it is marked "private", which npm refuses to publish';
   if (entry && typeof entry !== "string") return '"main" must be a string';
   if (readme && typeof readme !== "string") return '"readme" must be a string';
-  const { ACTIONS_ID_TOKEN_REQUEST_URL, SIGSTORE_ID_TOKEN } = process.env;
-  if (publishConfig?.provenance && !ACTIONS_ID_TOKEN_REQUEST_URL && !SIGSTORE_ID_TOKEN) {
-    return "it asks for provenance, which npm can only make in GitHub Actions or GitLab CI with an OIDC token";
-  }
   return undefined;
 }
 
@@ -283,117 +288,94 @@ function untarManifest(tarball) {
  * Asks the registry. Only two answers are clear: success with exactly the version, and
  * failure with nothing but an E404 report. Throws on any other one.
  */
-function isPublished(run, { id, name, version }, registryArgs) {
-  const result = run("npm", ["view", id, "version", ...registryArgs]);
+function isPublished(run, { id, name, version }, registry) {
+  const args = ["view", id, "version", ...registryArgs(registry)];
+  const { result, logsDir } = withLogsDir((dir) => ({
+    result: run("npm", args, { env: lookupEnv(process.env, dir) }),
+    logsDir: dir,
+  }));
   const { status, signal, stdout, stderr } = result;
-  const finished = Number.isInteger(status) && !signal;
-  if (finished && status === 0 && stderr.trim() === "" && stdout.replace(/\r?\n$/, "") === version) {
-    return true;
-  }
-  if (
-    finished &&
-    status !== 0 &&
-    stdout.trim() === "" &&
-    isNotFoundReport(stderr, { id, name, version }) &&
-    // A version can look like an error code itself, such as 1.0.0-e500.
-    namesOnlyE404(`${stdout}\n${stderr}`.replaceAll(version, "-"))
-  ) {
-    return false;
+  if (Number.isInteger(status) && !signal) {
+    if (status === 0 && stderr === "" && stdout.replace(/\r?\n$/, "") === version) return true;
+    const known = { id, name, version, registry, logsDir };
+    if (status !== 0 && stdout === "" && isNotFoundReport(npmLines(stderr), known)) return false;
   }
   const problem =
     status === 0
       ? "npm view did not answer with the version."
-      : `npm view failed: ${describeFailure(result)}`;
+      : `npm view failed: ${describeFailure(result, `run npm view ${id} version with the same registry to see it`)}`;
+  const hint =
+    registry === undefined ? " If npm is set to another registry, name it with --registry." : "";
   throw new PublishError(
-    `${id}: ${problem} Cannot tell whether it is already published. ${NOTHING_PUBLISHED} ${RUN_AGAIN}`,
+    `${id}: ${problem} Cannot tell whether it is already published.${hint} ${NOTHING_PUBLISHED} ${RUN_AGAIN}`,
   );
 }
 
+/** Calls `use` with a new, empty folder for npm's log, and removes the folder afterwards. */
+function withLogsDir(use) {
+  let dir;
+  try {
+    // An absolute path, because that is how npm writes it.
+    dir = mkdtempSync(resolve(tmpdir(), "logcraft-npm-logs-"));
+  } catch {
+    throw new PublishError(
+      `cannot create a folder for npm's log in the temporary directory of the system. Check that TMPDIR (TEMP on Windows) names one that can be written to. ${NOTHING_PUBLISHED}`,
+    );
+  }
+  try {
+    return use(dir);
+  } finally {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // A log left behind in the temporary directory is no reason to stop.
+    }
+  }
+}
+
+// The name npm gives a log file: the time and a number, and no words.
+const LOG_NAME = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}_[0-9]{2}_[0-9]{2}_[0-9]{3}Z-debug-0\.log$/;
+
 /**
- * Whether every line is one that npm 10 to 12 write when a package or a version does not
- * exist. A line this function does not know makes the report unclear, whatever it says.
+ * Whether `lines` are npm's report that a package or a version does not exist. Every line
+ * must equal one that is built here, from the fixed text of npm 10 to 12 and from values
+ * this script knows. Only the name of the log file varies.
  */
-function isNotFoundReport(stderr, { id, name, version }) {
-  const known = new Set([
-    "404",
-    "404 Not Found",
+function isNotFoundReport(lines, { id, name, version, registry, logsDir }) {
+  const request = `404 Not Found - GET ${writtenByNpm(registry ?? PUBLIC_REGISTRY)}/${name.replace("/", "%2f")}`;
+  const texts = [
+    // The package does not exist, in the words of npmjs.com, of Verdaccio, and of neither.
+    `${request} - Not found`,
+    `${request} - no such package available`,
+    request,
+    // The package exists, without this version.
     `404 No match found for version ${version}`,
     `404  '${id}' is not in this registry.`,
     `404  The requested resource '${id}' could not be found or you do not have permission to access it.`,
     "404 Note that you can also install from a",
     "404 tarball, folder, http url, or git url.",
-    "Log files were not written due to the config logs-max=0",
-    "You can rerun the command with `--loglevel=verbose` to see the logs in your terminal",
-  ]);
-  const [first, ...rest] = npmLines(stderr).filter((line) => line !== "");
-  return (
-    /^npm (?:error|ERR!) code E404$/.test(first) &&
-    !rest.some((line) => CONTROL.test(line)) &&
-    rest.every((line) => {
-      const text = /^npm (?:error|ERR!) (.*?) ?$/.exec(line)?.[1];
-      return text !== undefined && (known.has(text) || isNotFoundRequest(text, name) || isLogFileLine(text));
-    })
-  );
+  ];
+  const [first, ...rest] = lines;
+  const matches = (prefix, separator) => {
+    const known = new Set(["", `${prefix} ${separator}`, ...texts.map((text) => `${prefix} ${text}`)]);
+    const logFile = `${prefix} A complete log of this run can be found in: ${logsDir}${sep}`;
+    return (
+      first === `${prefix} code E404` &&
+      rest.every(
+        (line) =>
+          known.has(line) || (line.startsWith(logFile) && LOG_NAME.test(line.slice(logFile.length))),
+      )
+    );
+  };
+  // npm 10.0 to 10.5 begin a line in another way, and end an empty one with a space.
+  return matches("npm error", "404") || matches("npm ERR!", "404 ");
 }
 
-// The URL and the path are the only free text in a report. Both are held to a narrow form, so
-// that no sentence fits into them: a path has single spaces only, and none in its last part.
-const URL_FORM = "https?://[A-Za-z0-9._~:@*%/[\\]-]+";
-const WORD = "[\\p{L}\\p{M}\\p{N}._~@+()-]+";
-const PATH_FORM = `(?:[A-Za-z]:)?(?:[\\\\/]${WORD}(?: ${WORD})*)*[\\\\/]${WORD}`;
-// With the reasons of npmjs.com and Verdaccio.
-const NOT_FOUND_REQUEST = new RegExp(
-  `^404 Not Found - GET (${URL_FORM})(?: - (?:[Nn]ot[ _]found|no such package available))?$`,
-);
-const LOG_FILE = new RegExp(
-  `^A complete log of this run can be found in: ${PATH_FORM}[\\\\/][0-9T_-]+Z-debug-[0-9]+\\.log$`,
-  "u",
-);
-const NO_LOG_FILE = new RegExp(
-  `^Log files were not written due to an error writing to the directory: ${PATH_FORM}$`,
-  "u",
-);
-
-/** `404 Not Found - GET <url of the package> - <reason>` */
-function isNotFoundRequest(text, name) {
-  const url = NOT_FOUND_REQUEST.exec(text)?.[1];
-  return url !== undefined && url.replace(/%2f/i, "/").endsWith(`/${name}`);
-}
-
-/** Where npm wrote its log, or could not. */
-function isLogFileLine(text) {
-  return LOG_FILE.test(text) || NO_LOG_FILE.test(text);
-}
-
-// Every way to name an error code, in any letter case and at any place: a word such as `code`
-// with what follows it, also on the next line; an HTTP status; a known name standing alone.
-const NAMES = [
-  ...Object.keys(constants.errno),
-  // The codes of npm 10 to 12 and of the packages it ships with, by family.
-  "EAI_[A-Z]+",
-  "E(?:BAD|CONN|INVALID|NO|PATCH|PUBLISH|QUERY|TOOMANY|UNKNOWN|UNSUPPORTED)[A-Z]{3,}",
-  "E(?:AUTHIP|INTEGRITY|JSONPARSE|MAXREDIRECT|NEEDAUTH|OTP|PRIVATE|RESOLVE|TARGET|USAGE)",
-  "E[A-Z]+TIMEOUT",
-  "[A-Z_]*ERR_[A-Z_]+",
-  "[A-Z_]+_ERROR",
-  "FETCH_ABORTED|CERT_[A-Z_]+|DEPTH_ZERO_[A-Z_]+|SELF_SIGNED_[A-Z_]+|UNABLE_TO_[A-Z_]+",
-].join("|");
-const ERROR_CODE_MENTIONS = [
-  /(?:code|errno)[\s"'`:=,;()[\]{}<>|*]+([^\s"'`:=,;()[\]{}<>|*]*)/gi,
-  /(?<![a-z0-9])(e[0-9]{3}(?:e[a-z0-9]*)?)(?![a-z0-9])/gi,
-  new RegExp(`(?<![a-z0-9])(${NAMES})(?![a-z0-9])`, "gi"),
-  /(?<![A-Za-z0-9])(E[A-Z]{3,}[A-Z0-9_]*)/g,
-  // `npm error <text>` within a line, where only the start of a line may have it.
-  /[^\r\n]\b((?:npm|yarn|pnpm)\s+(?:err|warn))/gi,
-];
-
-/** Whether E404 is the only error code in an output, however another one would be written. */
-function namesOnlyE404(output) {
-  // Brings letters that only look different, such as full-width ones, to their plain form.
-  const plain = output.normalize("NFKC");
-  return ERROR_CODE_MENTIONS.every((mention) =>
-    [...plain.matchAll(mention)].every(([, code]) => code === "E404"),
-  );
+/** A registry address as npm writes it: normalised, without a last slash, the password hidden. */
+function writtenByNpm(registry) {
+  const url = new URL(registry);
+  if (url.password) url.password = "***";
+  return url.href.replace(/\/+$/, "");
 }
 
 /** npm's stderr, one element per line npm wrote. */
@@ -401,8 +383,11 @@ function npmLines(stderr) {
   return stderr.split(/\r?\n/);
 }
 
-/** What is known about a failed npm: its exit status and error codes, never its own words. */
-function describeFailure({ status, signal, stderr, notStarted, shown }) {
+/**
+ * What is known about a failed npm: its exit status and error codes, never its own words.
+ * `whereToLook` tells how to find those.
+ */
+function describeFailure({ status, signal, stderr, notStarted, shown }, whereToLook) {
   if (notStarted) return `${notStarted}.`;
   const ended =
     Number.isInteger(status) && !signal ? `exit status ${status}` : "it was stopped before it ended";
@@ -412,7 +397,7 @@ function describeFailure({ status, signal, stderr, notStarted, shown }) {
   const named = codes.size > 0 ? `, error code ${[...codes].join(", ")}` : "";
   const output = shown
     ? "What npm said is above."
-    : "What npm said is not shown, because it may hold credentials; npm keeps it in the _logs folder of its cache.";
+    : `What npm said is not shown, because it may hold credentials; ${whereToLook}.`;
   return `${ended}${named}. ${output}`;
 }
 
@@ -446,21 +431,22 @@ function quoteForCmd(argument) {
   return `"${argument.replace(/\\+$/, "$&$&")}"`;
 }
 
-// npm settings that change how a lookup is reported. isPublished() knows only one form.
-const LOOKUP_SETTINGS = {
-  npm_config_color: "false",
-  npm_config_heading: "npm",
-  npm_config_json: "false",
-  npm_config_loglevel: "error",
-  npm_config_update_notifier: "false",
-};
-
-/** The environment of a lookup. npm reads a setting in any letter case, with `-` or `_`. */
-function lookupEnv(env) {
+/** The environment of a lookup, with the npm settings that decide how it is reported. */
+function lookupEnv(env, logsDir) {
+  const settings = {
+    npm_config_color: "false",
+    npm_config_heading: "npm",
+    npm_config_json: "false",
+    npm_config_loglevel: "error",
+    npm_config_logs_dir: logsDir,
+    npm_config_logs_max: "10",
+    npm_config_update_notifier: "false",
+  };
+  // npm reads a setting in any letter case, with `-` or `_`.
   const others = Object.entries(env).filter(
-    ([name]) => !(name.toLowerCase().replaceAll("-", "_") in LOOKUP_SETTINGS),
+    ([name]) => !(name.toLowerCase().replaceAll("-", "_") in settings),
   );
-  return { ...Object.fromEntries(others), ...LOOKUP_SETTINGS, NODE_NO_WARNINGS: "1" };
+  return { ...Object.fromEntries(others), ...settings, NODE_NO_WARNINGS: "1" };
 }
 
 /**
@@ -468,14 +454,14 @@ function lookupEnv(env) {
  * password; what npm writes there goes to the person at the keyboard, not through here.
  */
 function npmRunner({ spawn, platform, execPath }) {
-  return (command, args) => {
+  return (command, args, { env = process.env } = {}) => {
     const shown = args[0] === "publish" && Boolean(process.stdin.isTTY && process.stderr.isTTY);
     const plan = spawnPlan(command, args, { platform, execPath });
     let result;
     try {
       result = spawn(plan.command, plan.args, {
         shell: plan.shell,
-        env: args[0] === "view" ? lookupEnv(process.env) : process.env,
+        env,
         encoding: "utf8",
         maxBuffer: Infinity,
         stdio: shown ? "inherit" : ["ignore", "pipe", "pipe"],
