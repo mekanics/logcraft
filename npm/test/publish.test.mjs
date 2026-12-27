@@ -243,6 +243,43 @@ test("an E404 quoted inside another npm view error does not count as not publish
   }
 });
 
+test("an E404 beside another error code does not count as not published", (t) => {
+  output(t);
+  const others = [
+    "npm error code E500",
+    "npm error errno ECONNRESET",
+    "npm error   code: 'ECONNRESET',",
+    "npm error quoted\rnpm error code E500",
+    "npm error 500 Internal Server Error, E500",
+  ];
+  for (const other of others) {
+    for (const stderr of [`npm error code E404\n${other}\n`, `${other}\nnpm error code E404\n`]) {
+      const npm = fakeNpm({ view: () => ({ status: 1, stdout: "", stderr }) });
+      assert.equal(publish({ dir: release(t), tag: "latest", run: npm.run }), 1, stderr);
+      assert.deepEqual(npm.published, []);
+    }
+  }
+});
+
+test("an E404 of an npm view that was interrupted does not count as not published", (t) => {
+  output(t);
+  for (const end of [{ status: null }, { status: null, signal: "SIGTERM" }, { status: 0 }]) {
+    const npm = fakeNpm({ view: () => ({ ...NOT_FOUND, ...end }) });
+    assert.equal(publish({ dir: release(t), tag: "latest", run: npm.run }), 1);
+    assert.deepEqual(npm.published, []);
+  }
+});
+
+// T15
+test("an unclear npm view of the last package stops the run before anything is published", (t) => {
+  const { err } = output(t);
+  const unclear = { status: 1, stdout: "", stderr: "npm error code E500\n" };
+  const npm = fakeNpm({ view: (spec) => (spec === `${main}@1.0.0` ? unclear : NOT_FOUND) });
+  assert.equal(publish({ dir: release(t), tag: "latest", run: npm.run }), 1);
+  assert.deepEqual(npm.published, []);
+  assertOneLine(err, /logcraft-cli@1\.0\.0: npm view failed.*E500/);
+});
+
 test("an npm view that answers something else than the version stops the run", (t) => {
   const { err } = output(t);
   const npm = fakeNpm({ view: () => ({ status: 0, stdout: "9.9.9\nfoo\n", stderr: "" }) });
