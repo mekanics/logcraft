@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mekanics/logcraft/v0.3.0/schemas/entry.schema.json
+title: 'Make counts agree with their noun in `check` and `bundle` output: `OK: 1 entry checked`, `FAILED: 2 problems`, `Deleted 1 entry file`'
+type: fix
+bump: patch
+author: Alexandre Joly
+issue_ref: '#140'

@@ -123,19 +123,19 @@ These changes need a changelog entry and none was added:
   src/index.js
 Add one with: logcraft gen --title "<what changed for users>" --type <feat|fix|breaking|chore|docs>
 Or add a `Changelog: skip` trailer to a commit in the range.
-FAILED: 1 problem(s)
+FAILED: 1 problem
 
 $ logcraft gen --title "Greet users by name" --type feat
 Created .changelogs/20261207140529-1-greet-users-by-name.yml
 
 $ logcraft check --base main
 Entry requirement satisfied.
-OK: 1 entries checked
+OK: 1 entry checked
 
 $ logcraft bundle
 Updated CHANGELOG.md
 Updated package.json
-Deleted 1 entry file(s) from .changelogs/
+Deleted 1 entry file from .changelogs/
 ```
 
 Between the second `check` and `bundle`, the session committed the entry and
@@ -343,7 +343,7 @@ $ logcraft check
 .changelogs/bad-three.yaml: not a valid entry: title: invalid type: sequence, expected a string at line 1 column 8
 .changelogs/bad-two.yml: bump `patch` is lower than the default `major` for type `breaking`
 .changelogs/config.yaml: logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml
-FAILED: 5 problem(s)
+FAILED: 5 problems
 # exit 1
 ```
 
@@ -422,7 +422,7 @@ title: [unclosed
 }
 ```
 
-stderr adds `Error: check failed: 5 problem(s)`; exit 1.
+stderr adds `Error: check failed: 5 problems`; exit 1.
 
 ### `check --base` with a missing entry (JSON)
 

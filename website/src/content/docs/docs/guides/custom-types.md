@@ -69,7 +69,7 @@ $ logcraft bundle --dry-run
 - Speed up export
 
 
-[dry-run] Would delete 3 entry file(s):
+[dry-run] Would delete 3 entry files:
   .changelogs/20261207143305-fix-the-login-redirect-loop-after-a-sess.yml
   .changelogs/20261207143305-rotate-session-keys.yml
   .changelogs/perf.yml

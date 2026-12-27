@@ -116,7 +116,7 @@ $ logcraft bundle --dry-run
 
 [dry-run] Would update package.json to 2.0.0
 
-[dry-run] Would delete 3 entry file(s):
+[dry-run] Would delete 3 entry files:
   .changelogs/20261207142949-123-add-dark-mode-to-the-dashboard.yml
   .changelogs/20261207142949-124-fix-the-login-redirect-loop-after-a-sess.yml
   .changelogs/20261207142949-PROJ-101-require-node-js-20-or-newer.yml
@@ -132,10 +132,10 @@ The `# Changelog` line appears only when the changelog file has no file heading 
 $ logcraft bundle
 Updated CHANGELOG.md
 Updated package.json
-Deleted 3 entry file(s) from .changelogs/
+Deleted 3 entry files from .changelogs/
 ```
 
-With `--keep`, `Kept <n> entry file(s) (--keep flag set)` replaces the `Deleted` or `Moved` line. A final release with carried entries prints `Moved <n> carried entry file(s) back to .changelogs/` right after it. Then, with an empty `version_files`, comes `Set current_version: "<version>" in .changelogs/config.yml`, and with `commit: true` a last line `Committed chore: release <version>`; the commit records each move back as a rename. The dry run of a final `--keep` with carried entries prints `[dry-run] Would move <n> carried entry file(s) back to .changelogs/` followed by each carried path.
+With `--keep`, `Kept <n> entry files (--keep flag set)` replaces the `Deleted` or `Moved` line. With a count of 1, each of these lines says `entry file`. A final release with carried entries prints `Moved <n> carried entry files back to .changelogs/` right after it. Then, with an empty `version_files`, comes `Set current_version: "<version>" in .changelogs/config.yml`, and with `commit: true` a last line `Committed chore: release <version>`; the commit records each move back as a rename. The dry run of a final `--keep` with carried entries prints `[dry-run] Would move <n> carried entry files back to .changelogs/` followed by each carried path.
 
 `bundle --pre rc`:
 
@@ -143,7 +143,7 @@ With `--keep`, `Kept <n> entry file(s) (--keep flag set)` replaces the `Deleted`
 $ logcraft bundle --pre rc
 Updated CHANGELOG.md
 Updated package.json
-Moved 1 entry file(s) to .changelogs/prerelease/
+Moved 1 entry file to .changelogs/prerelease/
 ```
 
 With an empty `version_files`, a prerelease bundle also prints a reminder to update `current_version`:
@@ -151,7 +151,7 @@ With an empty `version_files`, a prerelease bundle also prints a reminder to upd
 ```console
 $ logcraft bundle --pre rc
 Updated CHANGELOG.md
-Moved 1 entry file(s) to .changelogs/prerelease/
+Moved 1 entry file to .changelogs/prerelease/
 Set current_version: "0.10.0-rc.1" in .changelogs/config.yml
 ```
 

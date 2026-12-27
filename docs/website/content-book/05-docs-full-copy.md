@@ -115,7 +115,7 @@ These changes need a changelog entry and none was added:
   src/index.js
 Add one with: logcraft gen --title "<what changed for users>" --type <feat|fix|breaking|chore|docs>
 Or add a `Changelog: skip` trailer to a commit in the range.
-FAILED: 1 problem(s)
+FAILED: 1 problem
 ```
 
 The check fails with exit code 1. It lists the file that needs an entry and
@@ -163,7 +163,7 @@ git add .changelogs && git commit -m "Add changelog entry"
 ```console
 $ logcraft check --base main
 Entry requirement satisfied.
-OK: 1 entries checked
+OK: 1 entry checked
 ```
 
 The check passes with exit code 0.
@@ -199,7 +199,7 @@ $ logcraft bundle --dry-run
 
 [dry-run] Would update package.json to 0.2.0
 
-[dry-run] Would delete 1 entry file(s):
+[dry-run] Would delete 1 entry file:
   .changelogs/<timestamp>-1-greet-users-by-name.yml
 
 [dry-run] No files were changed.
@@ -213,7 +213,7 @@ The date is today's date in your time zone.
 $ logcraft bundle
 Updated CHANGELOG.md
 Updated package.json
-Deleted 1 entry file(s) from .changelogs/
+Deleted 1 entry file from .changelogs/
 ```
 
 Look at the result:

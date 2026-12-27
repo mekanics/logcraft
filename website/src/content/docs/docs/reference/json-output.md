@@ -205,7 +205,7 @@ A missing entry, with `--base`:
 }
 ```
 
-Both exit 1, and stderr adds `Error: check failed: <n> problem(s)`.
+Both exit 1, and stderr adds `Error: check failed: <n> problems`.
 
 ## `logcraft bundle`
 

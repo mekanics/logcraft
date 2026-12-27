@@ -103,7 +103,7 @@ $ logcraft check
 .changelogs/bad-three.yaml: not a valid entry: title: invalid type: sequence, expected a string at line 1 column 8
 .changelogs/bad-two.yml: bump `patch` is lower than the default `major` for type `breaking`
 .changelogs/config.yaml: logcraft reads .changelogs/config.yml, so this file is ignored; rename it to config.yml
-FAILED: 5 problem(s)
+FAILED: 5 problems
 ```
 
 The files behind this output:
@@ -144,10 +144,10 @@ These changes need a changelog entry and none was added:
   src/index.ts
 Add one with: logcraft gen --title "<what changed for users>" --type <feat|fix|breaking|chore|docs>
 Or add a `Changelog: skip` trailer to a commit in the range.
-FAILED: 1 problem(s)
+FAILED: 1 problem
 ```
 
-The summary line is `OK: <n> entries checked` when the check passes, and `FAILED: <n> problem(s)` when it fails. A missing entry counts as one problem. The whole report is on stdout; in text format a failed check prints nothing on stderr.
+The summary line is `OK: <n> entries checked` when the check passes, and `FAILED: <n> problems` when it fails. With a count of 1 the noun is singular: `OK: 1 entry checked`, `FAILED: 1 problem`. A missing entry counts as one problem. The whole report is on stdout; in text format a failed check prints nothing on stderr.
 
 ### JSON
 
@@ -178,7 +178,7 @@ The summary line is `OK: <n> entries checked` when the check passes, and `FAILED
 | `entry_required.skipped_by` | `"trailer"` or `"allow_missing"` when `status` is `skipped`, otherwise `null` |
 | `remedy` | The `logcraft gen` command to run; set only when `status` is `missing` |
 
-On exit 1, stdout is still exactly that one JSON value, and stderr adds a line for whoever reads the log: `Error: check failed: <n> problem(s)`.
+On exit 1, stdout is still exactly that one JSON value, and stderr adds a line for whoever reads the log: `Error: check failed: <n> problems`.
 
 See [JSON output](../../json-output/#logcraft-check) for an example with entry problems.
 

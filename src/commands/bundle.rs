@@ -8,8 +8,8 @@ use crate::entry::{
 };
 use crate::error::ChangelogError;
 use crate::format::{
-    compose_changelog, group_entries, has_file_heading, render_markdown, to_json, BundleOutput,
-    EntryView, FILE_HEADING,
+    compose_changelog, counted, group_entries, has_file_heading, render_markdown, to_json,
+    BundleOutput, EntryView, FILE_HEADING,
 };
 use crate::git;
 use crate::release::next_release;
@@ -22,6 +22,14 @@ pub struct BundleArgs {
     pub dry_run: bool,
     pub keep: bool,
     pub format: OutputFormat,
+}
+
+fn entry_files(count: usize) -> String {
+    counted(count, "entry file", "entry files")
+}
+
+fn carried_entry_files(count: usize) -> String {
+    counted(count, "carried entry file", "carried entry files")
 }
 
 /// Everything one bundle will do, decided before the first write (R4).
@@ -135,13 +143,13 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         if !plan.moves.is_empty() {
             if plan.is_prerelease() {
                 println!(
-                    "\n[dry-run] Would move {} entry file(s) to {PRERELEASE_DIR}/",
-                    plan.moves.len()
+                    "\n[dry-run] Would move {} to {PRERELEASE_DIR}/",
+                    entry_files(plan.moves.len())
                 );
             } else {
                 println!(
-                    "\n[dry-run] Would move {} carried entry file(s) back to {CHANGELOGS_DIR}/",
-                    plan.moves.len()
+                    "\n[dry-run] Would move {} back to {CHANGELOGS_DIR}/",
+                    carried_entry_files(plan.moves.len())
                 );
             }
             for (from, _) in &plan.moves {
@@ -150,8 +158,8 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         }
         if !plan.deletes.is_empty() {
             println!(
-                "\n[dry-run] Would delete {} entry file(s):",
-                plan.deletes.len()
+                "\n[dry-run] Would delete {}:",
+                entry_files(plan.deletes.len())
             );
             for path in &plan.deletes {
                 println!("  {}", path.display());
@@ -183,7 +191,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
     }
 
     if args.keep {
-        println!("Kept {listed} entry file(s) (--keep flag set)");
+        println!("Kept {} (--keep flag set)", entry_files(listed));
         // A final release moves carried entries back, so they stay unreleased.
         if !moves.is_empty() {
             for (from, to) in &moves {
@@ -193,8 +201,8 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
                 std::fs::remove_dir(PRERELEASE_DIR)?;
             }
             println!(
-                "Moved {} carried entry file(s) back to {CHANGELOGS_DIR}/",
-                moves.len()
+                "Moved {} back to {CHANGELOGS_DIR}/",
+                carried_entry_files(moves.len())
             );
         }
     } else if is_prerelease {
@@ -202,7 +210,7 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
         for (from, to) in &moves {
             std::fs::rename(from, to)?;
         }
-        println!("Moved {} entry file(s) to {PRERELEASE_DIR}/", moves.len());
+        println!("Moved {} to {PRERELEASE_DIR}/", entry_files(moves.len()));
     } else {
         for path in &deletes {
             std::fs::remove_file(path)?;
@@ -211,8 +219,8 @@ pub fn run(args: BundleArgs) -> Result<(), ChangelogError> {
             std::fs::remove_dir(PRERELEASE_DIR)?;
         }
         println!(
-            "Deleted {} entry file(s) from {CHANGELOGS_DIR}/",
-            deletes.len()
+            "Deleted {} from {CHANGELOGS_DIR}/",
+            entry_files(deletes.len())
         );
     }
 

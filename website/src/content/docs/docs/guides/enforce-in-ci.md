@@ -131,7 +131,7 @@ These changes need a changelog entry and none was added:
   src/index.ts
 Add one with: logcraft gen --title "<what changed for users>" --type <feat|fix|breaking|chore|docs>
 Or add a `Changelog: skip` trailer to a commit in the range.
-FAILED: 1 problem(s)
+FAILED: 1 problem
 ```
 
 With `--format json`, the same failure reports `"status": "missing"` and the matching paths:
@@ -157,7 +157,7 @@ After the entry is committed on the branch, the check passes:
 ```console
 $ logcraft check --base main
 Entry requirement satisfied.
-OK: 1 entries checked
+OK: 1 entry checked
 ```
 
 `check` never passes when it cannot compute the diff. With `--base`, it always runs git, even when the config has no `entry_required`, so a CI job without full history fails on its first run instead of passing by accident. See [Exit codes and errors](../../reference/exit-codes/) for every message.

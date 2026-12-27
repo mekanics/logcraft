@@ -8,6 +8,11 @@ use crate::config::Config;
 use crate::entry::{resolve_heading, resolve_order, BumpLevel, Entry, EntryType};
 use crate::error::ChangelogError;
 
+/// `count` and the noun that agrees with it: `1 entry`, `2 entries`. Zero takes the plural.
+pub fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
 /// One pending entry as every JSON command reports it.
 ///
 /// `author` and `issue_ref` are always present: null when the entry has none.
