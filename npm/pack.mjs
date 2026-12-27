@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, resolve, win32 } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const APP = "logcraft";
@@ -97,8 +97,8 @@ function parseFlags(args) {
 }
 
 /** Runs a tool that must succeed. `subject` is what it works on, for the message. */
-function runTool({ command, args, options }, subject) {
-  const result = spawnSync(command, args, {
+function runTool(spawn, { command, args, options }, subject) {
+  const result = spawn(command, args, {
     encoding: "utf8",
     stdio: ["ignore", "ignore", "pipe"],
     ...options,
@@ -217,7 +217,7 @@ function findMember(dir, [name, ...rest]) {
 }
 
 /** The bytes of the executable the plan names, out of a verified archive. */
-function extractExecutable(dist, artifact) {
+function extractExecutable(dist, artifact, { spawn }) {
   const archive = readVerified(dist, artifact);
   const name = quote(artifact.name);
   const extension = Object.keys(EXTRACTORS).find((ending) => artifact.name.endsWith(ending));
@@ -246,7 +246,7 @@ function extractExecutable(dist, artifact) {
     const files = join(work, "files");
     mkdirSync(files);
     const [command, args] = EXTRACTORS[extension](`../archive${extension}`);
-    runTool({ command, args, options: { cwd: files } }, name);
+    runTool(spawn, { command, args, options: { cwd: files } }, name);
 
     const stem = artifact.name.slice(0, -extension.length);
     const member = findMember(files, [stem, ...segments]) ?? findMember(files, segments);
@@ -260,26 +260,26 @@ function extractExecutable(dist, artifact) {
 }
 
 /** The release mode: every platform package gets the executable from its archive. */
-function loadRelease({ "--dist": dist, "--plan": planFile }) {
+function loadRelease({ "--dist": dist, "--plan": planFile }, system) {
   const { version, archives } = readPlan(planFile);
   const binaries = Object.keys(targets).map((target) => [
     target,
-    extractExecutable(dist, archives.get(target)),
+    extractExecutable(dist, archives.get(target), system),
   ]);
   return { version, binaries: Object.fromEntries(binaries) };
 }
 
 /** The local mode: the given binary for this platform, a placeholder for the others. */
-function loadHostBinary({ "--host-binary": path, "--version": version }) {
+function loadHostBinary({ "--host-binary": path, "--version": version }, { platform, arch }) {
   checkVersion(version, "--version");
-  const isHost = ({ os, cpu }) => os === process.platform && cpu === process.arch;
+  const isHost = ({ os, cpu }) => os === platform && cpu === arch;
   if (!Object.values(targets).some(isHost)) {
-    throw new Error(`npm/targets.json has no package for ${process.platform}-${process.arch}`);
+    throw new Error(`npm/targets.json has no package for ${platform}-${arch}`);
   }
   const binary = readFileSync(path);
-  const binaries = Object.entries(targets).map(([target, platform]) => [
+  const binaries = Object.entries(targets).map(([target, entry]) => [
     target,
-    isHost(platform) ? binary : `placeholder: this local build has no binary for ${target}\n`,
+    isHost(entry) ? binary : `placeholder: this local build has no binary for ${target}\n`,
   ]);
   return { version, binaries: Object.fromEntries(binaries) };
 }
@@ -349,26 +349,20 @@ function writePackages(packagesDir, { version, binaries }) {
 }
 
 /**
- * How to start `npm pack` for one package directory below `out`: what `spawnSync` takes.
+ * Runs `npm pack` on one package directory below `out`. Returns the path of the tarball.
  *
  * On Windows npm is `npm.cmd`, which Node only starts through a shell, and a shell splits
  * and interprets its line. So the line holds no path from outside: the package directory is
- * the working directory, and `out` is written relative to it (`..\..`).
+ * the working directory, and `out` is written relative to it (`../..`).
  */
-export function npmPackCommand({ platform, packageDir, out }) {
-  const { relative } = platform === "win32" ? win32 : posix;
+function packTarball(out, packageDir, { name, version }, { platform, spawn }) {
   const args = ["pack", "--pack-destination", relative(packageDir, out)];
-  if (platform !== "win32") {
-    return { command: "npm", args, options: { cwd: packageDir, shell: false } };
-  }
-  // One string, because Node warns on stderr about arguments next to `shell: true`.
-  const command = ["npm", ...args].join(" ");
-  return { command, args: [], options: { cwd: packageDir, shell: true } };
-}
-
-/** Runs `npm pack` on one package directory. Returns the path of the tarball. */
-function packTarball(out, packageDir, name, version) {
-  runTool(npmPackCommand({ platform: process.platform, packageDir, out }), name);
+  const invocation =
+    platform === "win32"
+      ? // One string, because Node warns on stderr about arguments next to `shell: true`.
+        { command: ["npm", ...args].join(" "), args: [], options: { cwd: packageDir, shell: true } }
+      : { command: "npm", args, options: { cwd: packageDir } };
+  runTool(spawn, invocation, name);
   const tarball = join(out, `${name.replace("@", "").replace("/", "-")}-${version}.tgz`);
   // npm can succeed without writing a file, for example with npm_config_dry_run=true.
   if (!existsSync(tarball)) throw new Error(`npm pack wrote no ${tarball}`);
@@ -387,17 +381,24 @@ function removeOutput(out) {
   }
 }
 
-/** Packs everything. Returns the lines for stdout. */
-function pack(flags) {
+const THIS_SYSTEM = { platform: process.platform, arch: process.arch, spawn: spawnSync };
+
+/**
+ * Packs everything for the given command line. Returns the lines for stdout, throws when it
+ * refuses. `system` is the machine it runs on: tests pass another platform and spawn function.
+ */
+export function pack(argv, system = THIS_SYSTEM) {
+  const flags = parseFlags(argv);
   const out = resolve(flags["--out"]);
   try {
-    const release = flags["--dist"] ? loadRelease(flags) : loadHostBinary(flags);
+    const release = flags["--dist"] ? loadRelease(flags, system) : loadHostBinary(flags, system);
     removeOutput(out);
     const packagesDir = join(out, "packages");
     const names = writePackages(packagesDir, release);
     return names.map((name) => {
-      const tarball = packTarball(out, join(packagesDir, name), name, release.version);
-      return `packed ${name}@${release.version} ${tarball}`;
+      const { version } = release;
+      const tarball = packTarball(out, join(packagesDir, name), { name, version }, system);
+      return `packed ${name}@${version} ${tarball}`;
     });
   } catch (error) {
     try {
@@ -411,7 +412,7 @@ function pack(flags) {
 
 function run(args) {
   try {
-    for (const line of pack(parseFlags(args))) console.log(oneLine(line));
+    for (const line of pack(args)) console.log(oneLine(line));
     return 0;
   } catch (error) {
     console.error(oneLine(`pack.mjs: ${error.message}`));
