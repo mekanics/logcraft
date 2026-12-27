@@ -32,7 +32,7 @@ Three constraints shape the design:
 
 `logcraft-cli` lists the six platform packages as `optionalDependencies` pinned to the exact release version. No package has an install script. Each platform package declares `os`, `cpu`, and `preferUnplugged: true`, so the package manager installs only the package for the current machine.
 
-A small JavaScript launcher (`npm/launcher/logcraft.js`, requiring Node 18 or newer) is installed as `logcraft` and `logcraft-cli`. It resolves the platform package's binary (or `LOGCRAFT_BINARY`, which must be a path to a real binary) and spawns it with arguments, stdin, stdout, stderr, and exit code passed through unchanged. If the binary is killed by a signal, the launcher exits 128 plus the signal number.
+A small JavaScript launcher (`npm/launcher/logcraft.js`, requiring Node 18 or newer) is installed as `logcraft` and `logcraft-cli`. It resolves the platform package's binary (or `LOGCRAFT_BINARY`, which must be a path to a real binary) and spawns it with arguments, stdin, stdout, stderr, and exit code passed through unchanged. If the binary is killed by a signal, the launcher exits 128 plus the signal number (or 128 when Node cannot name the signal, such as some Linux real-time signals).
 
 ### D2: Main package `logcraft-cli`; platform packages under `@logcraft-cli`
 
@@ -63,8 +63,8 @@ Stable versions publish under the dist-tag `latest`. Prereleases publish under `
 
 `dist-workspace.toml` adds `"./npm-verify"` to `publish-jobs` (next to `"./release-verify"`) and `"./publish-npm"` to `post-announce-jobs` (next to `"./publish-crate"`).
 
-- `.github/workflows/npm-verify.yml` (`custom-npm-verify`) runs before `announce`. Job `pack` builds the seven tarballs from the release archives using `node npm/pack.mjs` (verifying every archive against its `.sha256` and checking that every platform package in `npm/targets.json` is covered) and uploads the `npm-tarballs` artifact. Job `verify` installs them from a local Verdaccio registry with npm and pnpm on `ubuntu-latest`, `ubuntu-22.04-arm`, `macos-latest`, `macos-15-intel`, and `windows-latest`. `@logcraft-cli/win32-arm64` is built, not executed (no arm64 Windows runner). If it fails, `announce` does not run, no GitHub Release is created, and nothing is published anywhere.
-- `.github/workflows/publish-npm.yml` (`custom-publish-npm`) runs after `announce`. Job `publish` runs in the GitHub environment `release` with npm trusted publishing (OIDC; no stored token) and runs `node npm/publish.mjs`, which looks up all seven packages first, publishes the six platform packages before `logcraft-cli`, and skips any version already on the registry. Job `smoke` waits up to 10 minutes until the public registry lists all seven packages, installs the published version with npm and pnpm on `ubuntu-latest`, `macos-latest`, and `windows-latest`, and checks on Linux that provenance is attached.
+- `.github/workflows/npm-verify.yml` (`custom-npm-verify`) runs before `announce`. Job `pack` builds the seven tarballs from the six release archives shipped to npm using `node npm/pack.mjs` (checking each of those six archives against its `.sha256`, skipping the two glibc Linux archives, and checking that every platform package in `npm/targets.json` is covered) and uploads the `npm-tarballs` artifact. Job `verify` installs and runs five of the six platform packages from a local Verdaccio registry with npm and pnpm on `ubuntu-latest`, `ubuntu-22.04-arm`, `macos-latest`, `macos-15-intel`, and `windows-latest`. `@logcraft-cli/win32-arm64` is built, not executed (no arm64 Windows runner). If it fails, `announce` does not run, no GitHub Release is created, and nothing is published anywhere.
+- `.github/workflows/publish-npm.yml` (`custom-publish-npm`) runs after `announce`. Job `publish` runs in the GitHub environment `release` with npm trusted publishing (OIDC; no stored token) and runs `node npm/publish.mjs`, which looks up all seven packages first, publishes the six platform packages before `logcraft-cli`, and skips any version already on the registry. Job `smoke` waits up to 10 minutes until the public registry lists all seven packages, installs and runs three platform packages with npm and pnpm on `ubuntu-latest`, `macos-latest`, and `windows-latest` (the other three are checked for being listed, not executed), and checks on Linux that provenance is attached.
 
 ### D7: Zero npm dependencies; manifests generated at pack time
 
@@ -90,7 +90,7 @@ npm matches the top-level workflow (`release.yml`), not the reusable `publish-np
 - JS/TS projects can install `logcraft-cli` as a devDependency or run `npx logcraft-cli` without a Rust toolchain and with dependency install scripts blocked.
 - No publishing secret is stored; npm attaches provenance to every OIDC-authenticated publish.
 - Publishing is idempotent: `npm/publish.mjs` skips packages already on the registry and publishes `logcraft-cli` last, so a failed job can be re-run safely and users never see a half-published version.
-- Every release tarball is verified on a local registry before `announce` and smoke-tested from the public registry after publish.
+- Five of the six platform packages are installed and run from a local registry before `announce` (`@logcraft-cli/win32-arm64` is built, not executed), and after publish all seven packages are verified as listed on the public registry with three installed and run in smoke tests.
 
 ### Negative / Trade-offs
 
