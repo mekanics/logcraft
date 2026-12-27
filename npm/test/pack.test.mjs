@@ -113,6 +113,21 @@ function buildRelease(t, { version = "1.2.3", putExecutable } = {}) {
   };
 }
 
+/**
+ * Replaces the `.tar.gz` of one target by one with its files at the top level, checksum
+ * included. `put(dir)` writes the files; the plan then names `exe` as the executable.
+ */
+function repackFlat(t, release, target, exe, put) {
+  const { name, checksum, assets } = release.artifact(target);
+  const staged = tempDir(t);
+  put(staged);
+  const archive = join(release.dist, name);
+  run("tar", ["-czf", archive, "-C", staged, ...readdirSync(staged)]);
+  const digest = createHash("sha256").update(readFileSync(archive)).digest("hex");
+  writeFileSync(join(release.dist, checksum), `${digest} *${name}\n`);
+  assets.find(({ kind }) => kind === "executable").path = exe;
+}
+
 const manifest = (out, name) =>
   JSON.parse(readFileSync(join(out, "packages", name, "package.json"), "utf8"));
 
@@ -291,6 +306,41 @@ test("a link in place of the executable is refused, not followed out of the arch
         : writeFileSync(path, fakeBinary(target)),
   });
   assertRefused(release.pack(), release.out, release.artifact("aarch64-apple-darwin").name);
+});
+
+// T9
+test("a top-level executable named like its archive is packed", (t) => {
+  const release = buildRelease(t);
+  const target = "aarch64-apple-darwin";
+  const exe = `logcraft-${target}`;
+  repackFlat(t, release, target, exe, (dir) => {
+    writeFileSync(join(dir, exe), "named like the archive\n", { mode: 0o755 });
+    writeFileSync(join(dir, "LICENSE"), "license\n");
+  });
+  assertPacked(release.pack());
+  assert.equal(tarballs(release.out).length, 7);
+  const tarball = join(release.out, tarballName(targets[target].package, "1.2.3"));
+  assert.equal(run("tar", ["-xOzf", tarball, "package/bin/logcraft"]), "named like the archive\n");
+});
+
+// T9
+test("a top-level link named like the archive is refused, not followed", (t) => {
+  const target = "aarch64-apple-darwin";
+  const stem = `logcraft-${target}`;
+  const outside = join(tempDir(t), "outside");
+  writeFileSync(outside, "not from the archive\n");
+  for (const [destination, exe] of [
+    [outside, stem], // the link is the executable
+    ["logcraft", stem],
+    [".", "logcraft"], // the link is the directory around the executable
+  ]) {
+    const release = buildRelease(t);
+    repackFlat(t, release, target, exe, (dir) => {
+      writeFileSync(join(dir, "logcraft"), "the executable\n", { mode: 0o755 });
+      symlinkSync(destination, join(dir, stem));
+    });
+    assertRefused(release.pack(), release.out, release.artifact(target).name);
+  }
 });
 
 // T9
