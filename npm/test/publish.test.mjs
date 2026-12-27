@@ -260,6 +260,7 @@ test("a private package stops the run before anything is published", (t) => {
   }
 });
 
+// Publish script: knowable problems rule
 test("a package that says it is not private is published", (t) => {
   output(t);
   const npm = fakeNpm();
@@ -304,6 +305,7 @@ test("provenance that npm cannot make here stops the run before anything is publ
   assert.equal(publish({ dir, tag: "latest", run: npm.run }), 0);
 });
 
+// Publish script: skip rule
 test("a package that is already on the registry is skipped", (t) => {
   const { out } = output(t);
   const done = NAMES[2];
@@ -315,6 +317,7 @@ test("a package that is already on the registry is skipped", (t) => {
   assert.deepEqual([...npm.published].sort(), NAMES.filter((name) => name !== done).sort());
 });
 
+// Publish script: reading npm view
 test("an npm view that fails without E404 stops the run", (t) => {
   const { err } = output(t);
   // The text mentions E404, but the error code is another one.
@@ -325,6 +328,7 @@ test("an npm view that fails without E404 stops the run", (t) => {
   assertOneLine(err, /npm view failed.*ECONNREFUSED/);
 });
 
+// Publish script: reading npm view
 test("an E404 quoted inside another npm view error does not count as not published", (t) => {
   output(t);
   for (const lineBreak of ["\r", "\u2028"]) {
@@ -353,6 +357,7 @@ const report = (id, reason = "Not Found - GET https://registry.npmjs.org/logcraf
   "npm error A complete log of this run can be found in: /home/me/.npm/_logs/2026-12-27T07_45_03_907Z-debug-0.log",
 ];
 
+// Publish script: reading npm view
 test("every E404 report that npm writes counts as not published", (t) => {
   output(t);
   const id = `${main}@1.0.0`;
@@ -381,6 +386,7 @@ test("every E404 report that npm writes counts as not published", (t) => {
   }
 });
 
+// Publish script: reading npm view
 test("an E404 report with anything else in it does not count as not published", (t) => {
   output(t);
   const id = `${main}@1.0.0`;
@@ -420,6 +426,7 @@ test("an E404 report with anything else in it does not count as not published", 
   }
 });
 
+// Publish script: reading npm view
 test("a success of npm view with more than the version does not count as published", (t) => {
   output(t);
   const dir = release(t);
@@ -437,6 +444,7 @@ test("a success of npm view with more than the version does not count as publish
   }
 });
 
+// Publish script: reading npm view
 test("npm settings of the user do not change how a lookup is reported", (t) => {
   output(t);
   const user = { npm_config_json: "true", NPM_CONFIG_LOGLEVEL: "silly", "npm_config_update-notifier": "true" };
@@ -460,6 +468,7 @@ test("npm settings of the user do not change how a lookup is reported", (t) => {
   ]);
 });
 
+// Publish script: reading npm view
 test("an E404 of an npm view that was interrupted does not count as not published", (t) => {
   output(t);
   for (const end of [{ status: null }, { status: null, signal: "SIGTERM" }, { status: 0 }]) {
@@ -479,6 +488,7 @@ test("an unclear npm view of the last package stops the run before anything is p
   assertOneLine(err, /logcraft-cli@1\.0\.0: npm view failed.*E500/);
 });
 
+// Publish script: reading npm view
 test("an npm view that answers something else than the version stops the run", (t) => {
   const { err } = output(t);
   const npm = fakeNpm({ view: () => ({ status: 0, stdout: "9.9.9\nfoo\n", stderr: "" }) });
@@ -491,6 +501,7 @@ test("an npm view that answers something else than the version stops the run", (
 const lookups = (...registryArgs) =>
   [...NAMES.slice(1), main].map((name) => ["view", `${name}@1.0.0`, "version", ...registryArgs]);
 
+// Publish script: npm view arguments
 test("the registry is asked for the version of every package", (t) => {
   output(t);
   const npm = fakeNpm();
@@ -498,6 +509,7 @@ test("the registry is asked for the version of every package", (t) => {
   assert.deepEqual(npm.calls.filter(([verb]) => verb === "view"), lookups());
 });
 
+// Publish script: --registry rule
 test("--registry is passed to npm view and npm publish", (t) => {
   output(t);
   const npm = fakeNpm();
@@ -510,6 +522,7 @@ test("--registry is passed to npm view and npm publish", (t) => {
 
 // What publish() hands to the operating system. On Windows npm is npm.cmd, which Node only
 // starts through cmd.exe; the npm script beside Node needs no shell.
+// Publish script: starting npm on Windows
 test("on Windows the npm beside Node is started without a shell, arguments unchanged", (t) => {
   output(t);
   const { options, npmCli } = windows(t, { npmBesideNode: true });
@@ -534,6 +547,7 @@ test("on Windows the npm beside Node is started without a shell, arguments uncha
   });
 });
 
+// Publish script: Windows fallback
 test("on Windows without an npm beside Node, npm is started through the shell, quoted", (t) => {
   output(t);
   const { options } = windows(t, { npmBesideNode: false });
@@ -555,6 +569,7 @@ test("on Windows without an npm beside Node, npm is started through the shell, q
   });
 });
 
+// Publish script: starting npm
 test("on other platforms npm is started without a shell, arguments unchanged", (t) => {
   output(t);
   const { options } = windows(t, { npmBesideNode: true });
@@ -598,6 +613,7 @@ const onlyWindows = {
   skip: process.platform !== "win32" && "needs cmd.exe and npm.cmd, which only Windows has",
 };
 
+// Publish script: Windows fallback
 test("cmd.exe and npm.cmd pass every argument on whole", onlyWindows, (t) => {
   output(t);
   const bin = tempDir(t);
@@ -641,18 +657,21 @@ function cli(t, args, npm = "process.exit(99)") {
   });
 }
 
+// Publish script: missing flag rule
 test("a missing --tag exits 2 and is named", (t) => {
   const { status, stderr } = cli(t, ["--dir", "x"]);
   assert.equal(status, 2);
   assert.match(stderr, /--tag/);
 });
 
+// Publish script: missing flag rule
 test("a missing --dir exits 2 and is named", (t) => {
   const { status, stderr } = cli(t, ["--tag", "next"]);
   assert.equal(status, 2);
   assert.match(stderr, /--dir/);
 });
 
+// Publish script: --tag rule
 test("a tag other than latest or next exits 2", (t) => {
   const { status, stderr } = cli(t, ["--dir", "x", "--tag", "beta"]);
   assert.equal(status, 2);
@@ -660,6 +679,7 @@ test("a tag other than latest or next exits 2", (t) => {
 });
 
 // npm ignores a registry it cannot parse and publishes to the public one instead.
+// Publish script: --registry rule
 test("a --registry that is not a URL exits 2", (t) => {
   for (const registry of ["", "localhost:4873"]) {
     const { status, stderr } = cli(t, ["--dir", "x", "--tag", "next", "--registry", registry]);
@@ -687,6 +707,7 @@ const LEAKS = [
   `npm error code E403\r${SECRET}`,
 ];
 
+// Publish script: what it may print
 test("what npm says is not printed, only its exit status and error codes", (t) => {
   const { out, err } = output(t);
   const dir = release(t);
@@ -710,6 +731,7 @@ test("what npm says is not printed, only its exit status and error codes", (t) =
   assertNoSecret([...out, ...err].join("\n"));
 });
 
+// Publish script: what it may print
 test("a manifest that is refused is not quoted", (t) => {
   const { err } = output(t);
   const run = fakeNpm();
@@ -729,6 +751,7 @@ test("a manifest that is refused is not quoted", (t) => {
   assertNoSecret(err.join("\n"));
 });
 
+// Publish script: what it may print
 test("a manifest that is not JSON is refused and not quoted", (t) => {
   const { err } = output(t);
   const npm = fakeNpm();
@@ -740,6 +763,7 @@ test("a manifest that is not JSON is refused and not quoted", (t) => {
   assertNoSecret(err[0]);
 });
 
+// Publish script: what it may print
 test("a version that looks like a credential is printed as it is", (t) => {
   const { out } = output(t);
   for (const version of ["1.0.0-token", "1.0.0-eyJhbGciOi.eyJzdWIi.c2ln", "1.0.0-npm-abc"]) {
@@ -754,6 +778,7 @@ test("a version that looks like a credential is printed as it is", (t) => {
   }
 });
 
+// Publish script: what it may print
 test("a wrong command line exits 2 and is not quoted", (t) => {
   const wrong = [
     ["--registry", `ftp://user:${SECRET}@registry.example`],
@@ -774,6 +799,7 @@ test("a wrong command line exits 2 and is not quoted", (t) => {
   }
 });
 
+// Publish script: missing flag rule
 test("a flag without its value exits 2 and is named", (t) => {
   for (const [flag, args] of [
     ["--tag", ["--dir", "x", "--tag"]],
@@ -815,6 +841,7 @@ function failingPublish(t) {
 
 const CAPTURED = ["ignore", "pipe", "pipe"];
 
+// Publish script: terminal rule
 test("in a terminal, npm publish gets the terminal, to ask for a one-time password", (t) => {
   const { out, err } = output(t);
   terminal(t, "stdin", "stderr");
@@ -823,6 +850,7 @@ test("in a terminal, npm publish gets the terminal, to ask for a one-time passwo
   assertOneLine(err, /^publish: @logcraft-cli\/darwin-arm64@1\.0\.0: npm publish failed.*exit status 1/);
 });
 
+// Publish script: terminal rule
 test("without a terminal, what npm publish writes is captured and not shown", (t) => {
   const { out, err } = output(t);
   for (const names of [[], ["stdin"], ["stderr"], ["stdin", "stdout"]]) {
@@ -833,6 +861,7 @@ test("without a terminal, what npm publish writes is captured and not shown", (t
   assertNoSecret([...out, ...err].join("\n"));
 });
 
+// Publish script: stop at the first failure
 test("an npm that cannot be started stops the run", (t) => {
   const { err } = output(t);
   const dir = release(t);
@@ -851,6 +880,7 @@ test("an npm that cannot be started stops the run", (t) => {
 });
 
 // Node refuses to start a program with such an argument, and its error quotes the argument.
+// Publish script: what it may print
 test("a registry with a control character is refused without printing it", (t) => {
   const { err } = output(t);
   const registry = `https://user:${SECRET}@registry.example/\0`;
@@ -859,6 +889,7 @@ test("a registry with a control character is refused without printing it", (t) =
   assertNoSecret(err[0]);
 });
 
+// Publish script: Windows fallback
 test("a registry that Windows cannot take is refused and not quoted", (t) => {
   const { err } = output(t);
   const { options } = windows(t, { npmBesideNode: false });
@@ -872,6 +903,7 @@ test("a registry that Windows cannot take is refused and not quoted", (t) => {
   assertNoSecret(err.join("\n"));
 });
 
+// Publish script: --dir rule
 test("a directory that cannot be read exits 1 and is named", (t) => {
   const { status, stderr } = cli(t, ["--dir", "/missing/tarballs", "--tag", "next"]);
   assert.equal(status, 1);
@@ -884,6 +916,7 @@ const posix = {
     "the stand-in for npm is a script with a shebang, which Windows cannot start",
 };
 
+// Publish script: starting npm
 test("a whole release is published by the npm on the PATH", posix, (t) => {
   const npm = `if (process.argv[2] === "view") {
     console.error("npm error code E404");
