@@ -1168,6 +1168,24 @@ test("--dir through link/.. publishes the tarballs the operating system finds th
   assert.deepEqual(npm.calls, [...lookups(), ...publishes]);
 });
 
+// Publish script: the directory. "Remove it" must not send the reader to the other directory.
+test("a refused tarball behind link/.. is named by the path that was given", linkParent, (t) => {
+  const { err } = output(t);
+  const npm = fakeNpm();
+  const { dir, named } = releaseBehindLink(t);
+  const refuse = () => {
+    assert.equal(publish({ dir, tag: "latest", run: npm.run }), 1);
+    return err.at(-1);
+  };
+  pack(t, named, "3.tgz", { name: "unknown", version: "1.0.0" });
+  assert.ok(refuse().startsWith(`publish: ${dir}/3.tgz holds a package`), err.at(-1));
+  pack(t, named, "3.tgz", { name: NAMES[3], version: "1.0.0", private: true });
+  assert.ok(refuse().startsWith(`publish: ${dir}/3.tgz (${NAMES[3]}): `), err.at(-1));
+  packText(t, named, "3.tgz", "{");
+  assert.ok(refuse().startsWith(`publish: ${dir}/3.tgz: cannot read package/package.json`), err.at(-1));
+  assert.deepEqual(npm.calls, []);
+});
+
 // Publish script: --dir rule
 test("a --dir that goes through a file exits 1 and says it is not a directory", linkParent, (t) => {
   const { err } = output(t);
